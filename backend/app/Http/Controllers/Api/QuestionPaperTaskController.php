@@ -348,11 +348,25 @@ final class QuestionPaperTaskController extends Controller
             return response()->json(['success' => false, 'message' => 'Only submitted question papers can be verified.'], 422);
         }
 
+        $oldStatus = (string) $task->status;
         $task->update([
             'status' => 'VERIFIED',
             'verified_at' => now(),
             'verified_by_user_id' => $user->id,
         ]);
+
+        if ($oldStatus !== 'VERIFIED') {
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'QuestionPaperTask',
+                'entity_id' => $task->id,
+                'action' => 'QUESTION_PAPER_VERIFIED',
+                'old_values' => ['status' => $oldStatus],
+                'new_values' => ['status' => 'VERIFIED'],
+                'reason' => "Verified question paper task \"{$task->title}\".",
+                'created_at' => now(),
+            ]);
+        }
 
         $fresh = $task->fresh(['campus:id,code,name', 'faculty:id,faculty_code,name,subject,home_campus_id', 'assignedBy:id,name', 'verifiedBy:id,name', 'delayPenaltyEntry:id,rule_code,status,total_points', 'correctionPenaltyEntry:id,rule_code,status,total_points', 'linkedNotice:id,reference_no,title,reply_status']);
 

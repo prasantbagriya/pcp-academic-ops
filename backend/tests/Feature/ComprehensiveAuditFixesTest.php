@@ -547,4 +547,80 @@ final class ComprehensiveAuditFixesTest extends TestCase
         $previewRes = $this->getJson("/api/v1/reports/overview?scope=ALL&date_from={$today}&date_to={$today}&include_drafts=1")->assertOk();
         $this->assertSame(2, (int) $previewRes->json('data.headline_kpis.total_tasks'));
     }
+
+    public function test_wing_admin_cannot_view_super_admin_or_support_owner_via_faculty_profile_endpoint(): void
+    {
+        $saFaculty = Faculty::query()->create([
+            'user_id' => $this->superAdmin->id,
+            'faculty_code' => 'FSA01',
+            'name' => 'Super Admin Faculty',
+            'subject' => 'Physics',
+            'home_campus_id' => $this->wingA->id,
+            'visibility_mode' => 'WING_SCOPED',
+        ]);
+
+        $owner = $this->makeUser('Support Owner', 'owner.audit@pcp.edu', UserRole::PLATFORM_OWNER, null, false, 'GLOBAL');
+        $ownerFaculty = Faculty::query()->create([
+            'user_id' => $owner->id,
+            'faculty_code' => 'FOWN1',
+            'name' => 'Owner Faculty',
+            'subject' => 'Ops',
+            'home_campus_id' => $this->wingA->id,
+            'visibility_mode' => 'WING_SCOPED',
+        ]);
+
+        $wingAdmin = $this->makeUser('Wing Admin', 'wa.profile@pcp.edu', UserRole::ACADEMIC_HEAD, $this->wingA->id);
+        $wingAdmin->permissions = ['profile_directory'];
+        $wingAdmin->save();
+
+        Sanctum::actingAs($wingAdmin);
+        $this->getJson("/api/v1/profiles/faculty/{$saFaculty->id}")->assertForbidden();
+        $this->getJson("/api/v1/profiles/faculty/{$ownerFaculty->id}")->assertForbidden();
+
+        // Super Admin can still view own linked faculty profile.
+        Sanctum::actingAs($this->superAdmin);
+        $this->getJson("/api/v1/profiles/faculty/{$saFaculty->id}")->assertOk();
+    }
+
+    public function test_question_paper_verify_records_audit_trail_once(): void
+    {
+        $fac = Faculty::query()->create([
+            'faculty_code' => 'FQPV1',
+            'name' => 'QP Verify Faculty',
+            'subject' => 'Chemistry',
+            'home_campus_id' => $this->wingA->id,
+            'visibility_mode' => 'WING_SCOPED',
+        ]);
+        $task = QuestionPaperTask::query()->create([
+            'campus_id' => $this->wingA->id,
+            'faculty_id' => $fac->id,
+            'assigned_by_user_id' => $this->superAdmin->id,
+            'title' => 'Audit Verify Test Paper',
+            'exam_type' => 'Minor Test',
+            'due_at' => Carbon::now('Asia/Kolkata')->addDay()->setTimezone(config('app.timezone')),
+            'submitted_at' => Carbon::now('Asia/Kolkata')->setTimezone(config('app.timezone')),
+            'status' => 'SUBMITTED_ON_TIME',
+        ]);
+
+        Sanctum::actingAs($this->superAdmin);
+        $this->postJson("/api/v1/question-papers/{$task->id}/verify")->assertOk();
+        $this->postJson("/api/v1/question-papers/{$task->id}/verify")->assertOk();
+
+        $this->assertSame(1, DB::table('audit_trails')
+            ->where('entity_type', 'QuestionPaperTask')
+            ->where('entity_id', $task->id)
+            ->where('action', 'QUESTION_PAPER_VERIFIED')
+            ->count());
+    }
+
+    public function test_hourly_otp_quota_enforces_limit_atomically(): void
+    {
+        $controller = app(\App\Http\Controllers\Api\AuthController::class);
+        $method = new \ReflectionMethod($controller, 'consumeHourlyOtpQuota');
+        $key = 'test_atomic_otp_quota_'.uniqid('', true);
+
+        $this->assertTrue($method->invoke($controller, $key, 2));
+        $this->assertTrue($method->invoke($controller, $key, 2));
+        $this->assertFalse($method->invoke($controller, $key, 2));
+    }
 }

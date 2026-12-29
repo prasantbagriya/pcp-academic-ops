@@ -1181,17 +1181,19 @@ final class AuthController extends Controller
 
     private function consumeHourlyOtpQuota(string $key, int $maxPerHour): bool
     {
-        $count = (int) Cache::get($key, 0);
-        if ($count >= $maxPerHour) {
-            return false;
-        }
-        if ($count === 0) {
-            Cache::put($key, 1, now()->addHour());
-        } else {
-            Cache::increment($key);
-        }
+        return (bool) Cache::lock("lock_{$key}", 5)->block(3, function () use ($key, $maxPerHour): bool {
+            $count = (int) Cache::get($key, 0);
+            if ($count >= $maxPerHour) {
+                return false;
+            }
+            if ($count === 0) {
+                Cache::put($key, 1, now()->addHour());
+            } else {
+                Cache::increment($key);
+            }
 
-        return true;
+            return true;
+        });
     }
 
     private function canUsePasswordlessEmailOtp(User $user, Request $request): bool

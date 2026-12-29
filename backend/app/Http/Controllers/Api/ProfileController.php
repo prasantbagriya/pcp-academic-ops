@@ -436,11 +436,21 @@ final class ProfileController extends Controller
                 ], 403);
             }
 
-            $faculty = Faculty::query()->with(['campusAssignments'])->findOrFail($id);
-            if ($wingCampusId !== null && $viewer->faculty?->id !== $id && ! $faculty->isVisibleInCampus($wingCampusId)) {
+            $faculty = Faculty::query()->with(['campusAssignments', 'user'])->findOrFail($id);
+            if ($faculty->user?->isSupportOwner() && ! $viewer->isSupportOwner()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin cannot view faculty profiles scoped outside their assigned wing.',
+                    'message' => 'Forbidden: Support Owner account is outside institute profile access.',
+                ], 403);
+            }
+            if (
+                $wingCampusId !== null
+                && $viewer->faculty?->id !== $id
+                && (($faculty->user !== null && $faculty->user->isSuperAdmin()) || ! $faculty->isVisibleInCampus($wingCampusId))
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot view Super Admin or out-of-wing faculty profiles.',
                 ], 403);
             }
 
