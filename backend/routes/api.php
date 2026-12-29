@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\ResolutionAndNoticeController;
 use App\Http\Controllers\Api\RoomBreakSlotController;
 use App\Http\Controllers\Api\SettingsAndGovernanceController;
 use App\Http\Controllers\Api\StaffNoticeController;
+use App\Http\Controllers\Api\StaffPenaltyController;
 use App\Http\Controllers\Api\TeacherPortalController;
 use Illuminate\Support\Facades\Route;
 
@@ -231,6 +232,21 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self');
         Route::get('/staff/notices/{staffNotice}/pdf', [StaffNoticeController::class, 'downloadPdf'])
             ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self,notices_dispatch,resolutions_approval');
+
+        // Separate Staff Fault Points & CL Statement System (Floor Incharge / Building Incharge / OCS Scheduler; default OFF)
+        Route::get('/staff/penalty-summary', [StaffPenaltyController::class, 'selfSummary'])
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_dispatch,resolutions_approval');
+        Route::get('/staff/penalty-notice/{user}/pdf', [StaffPenaltyController::class, 'downloadNoticePdf'])
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_dispatch,resolutions_approval,ca_payroll_approval');
+        Route::prefix('governance')->middleware('perm:user_access_management,notices_dispatch,resolutions_approval,reports_all_faculty')->group(function (): void {
+            Route::get('/staff-penalty-rules', [StaffPenaltyController::class, 'rulesIndex']);
+            Route::post('/staff-penalty-rules', [StaffPenaltyController::class, 'storeRule']);
+            Route::put('/staff-penalty-rules/{rule}', [StaffPenaltyController::class, 'updateRule']);
+            Route::get('/staff-penalties', [StaffPenaltyController::class, 'index']);
+            Route::post('/staff-penalties', [StaffPenaltyController::class, 'store']);
+            Route::post('/staff-penalties/{entry}/waive', [StaffPenaltyController::class, 'waive']);
+            Route::post('/staff-penalties/generate-monthly', [StaffPenaltyController::class, 'generateMonthly']);
+        });
 
         // Super Admin User, Role, Module Permission & Operational Policy Settings
         Route::middleware('perm:user_access_management')->prefix('admin')->group(function (): void {

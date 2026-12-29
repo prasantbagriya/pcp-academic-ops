@@ -407,7 +407,7 @@ final class FloorMonitoringController extends Controller
                     'is_locked_to_floor' => $lockedFloorLabel !== null,
                     'is_building_incharge' => $isBuildingViewer,
                     'is_floor_incharge' => $isFloorViewer,
-                    'can_fix_missed_slots' => $user->isAdminHead() || $isBuildingViewer,
+                    'can_fix_missed_slots' => $user->isAdminHead() || $user->isAcademicHead() || $isBuildingViewer,
                     'assigned_buildings' => $isBuildingViewer ? $buildings->values() : [],
                     'self_leave' => $selfLeave ? [
                         'id' => $selfLeave->id,
@@ -449,7 +449,7 @@ final class FloorMonitoringController extends Controller
 
                     $canFloorLog = ! ($isFloorViewer && ($isCompleted || $entryExpired || $exitExpired));
                     $canFloorEscalate = $isFloorViewer && ! $isCompleted && ($entryExpired || $exitExpired);
-                    $canBuildingFix = ($user->isAdminHead() || ($user->isBuildingIncharge() && ! $user->isAdminHead()))
+                    $canBuildingFix = ($user->isAdminHead() || $user->isAcademicHead() || $user->isBuildingIncharge())
                         && ($entryExpired || $exitExpired || ! $isCompleted);
 
                     $escalation = $t->missedEscalation;
@@ -750,8 +750,8 @@ final class FloorMonitoringController extends Controller
         );
 
         $policy = OperationalPolicy::current();
-        $isFloorManagerOnly = $user->isFloorIncharge() && ! $user->isAdminHead() && ! $user->isBuildingIncharge();
-        $canFixOrOverride = $user->isAdminHead() || $user->isBuildingIncharge();
+        $isFloorManagerOnly = $user->isFloorIncharge() && ! $user->isAdminHead() && ! $user->isAcademicHead() && ! $user->isBuildingIncharge();
+        $canFixOrOverride = $user->isAdminHead() || $user->isAcademicHead() || $user->isBuildingIncharge();
 
         $existing = MonitoringLog::query()->where('dpr_task_id', $task->id)->first();
         $win = $this->evaluateTaskWindow($task, $existing, $policy, $nowIst);
@@ -830,7 +830,7 @@ final class FloorMonitoringController extends Controller
             ], 423);
         }
 
-        if ($isWindowMissedFix && $user->isBuildingIncharge() && ! $user->isAdminHead() && mb_strlen($providedMissReason) < 5) {
+        if ($isWindowMissedFix && ($user->isBuildingIncharge() || $user->isAcademicHead()) && ! $user->isAdminHead() && mb_strlen($providedMissReason) < 5) {
             return response()->json([
                 'success' => false,
                 'message' => 'Floor Delay / Missed Reason (min 5 characters) is required when logging an overdue Floor Manager slot.',
@@ -1120,7 +1120,9 @@ final class FloorMonitoringController extends Controller
                 'actor_user_id' => $user->id,
                 'entity_type' => 'MonitoringLog',
                 'entity_id' => $log->id,
-                'action' => $user->isAdminHead() ? 'ADMIN_OVERRIDE_MONITORING' : 'BUILDING_FIXED_FLOOR_MISS',
+                'action' => $user->isAdminHead()
+                    ? 'ADMIN_OVERRIDE_MONITORING'
+                    : ($user->isAcademicHead() ? 'AH_OVERRIDE_MONITORING' : 'BUILDING_FIXED_FLOOR_MISS'),
                 'old_values' => $existing?->toArray(),
                 'new_values' => $log->fresh()->toArray(),
                 'reason' => $floorMissReasonFinal ?: ($data['remark'] ?? 'Oversight correction'),
@@ -1371,17 +1373,25 @@ final class FloorMonitoringController extends Controller
         ]);
 
         $targetFloorUser = User::query()->with(['pushSubscriptions', 'assignedBuildings'])->findOrFail((int) $validated['floor_user_id']);
-        if (! $targetFloorUser->isFloorIncharge()) {
+        $isActorAhOrSa = $actor->isAdminHead() || $actor->isAcademicHead();
+        $isValidTarget = $targetFloorUser->isFloorIncharge()
+            || ($isActorAhOrSa && $targetFloorUser->isBuildingIncharge());
+        if (! $isValidTarget) {
             return response()->json([
                 'success' => false,
-                'message' => 'Floor warnings can only be issued to Floor Incharge accounts.',
+                'message' => $isActorAhOrSa
+                    ? 'Warnings can be issued only to Floor Incharge or Building Incharge accounts.'
+                    : 'Building Incharge can issue floor warnings only to Floor Incharge accounts.',
             ], 422);
         }
 
         $task = ! empty($validated['dpr_task_id'])
             ? FacultyDprTask::query()->find((int) $validated['dpr_task_id'])
             : null;
-        $buildingId = $validated['building_id'] ?? $task?->building_id ?? $targetFloorUser->assigned_building_id;
+        $buildingId = $validated['building_id']
+            ?? $task?->building_id
+            ?? $targetFloorUser->assigned_building_id
+            ?? ($targetFloorUser->assignedBuildingIds()[0] ?? null);
         $warnDate = ! empty($validated['warning_date'])
             ? (string) $validated['warning_date']
             : ($task?->schedule_date?->toDateString() ?? now('Asia/Kolkata')->toDateString());
@@ -1481,25 +1491,27 @@ final class FloorMonitoringController extends Controller
             'reason' => $warning->reason,
         ]);
 
+        $targetUrl = $targetFloorUser->isBuildingIncharge() ? '/reports' : '/floor?tab=weekly_report';
+        $roleLabelText = $targetFloorUser->isBuildingIncharge() ? 'Building Incharge' : 'Floor Incharge';
         $this->notificationService->notifyChange(
             faculty: null,
             targetUser: $targetFloorUser,
             scheduleDate: $warningDate->toDateString(),
             eventType: 'FLOOR_INCHARGE_WARNING',
-            eventLabel: 'Floor Incharge Warning',
-            title: "Floor Warning ({$warning->category})",
+            eventLabel: "{$roleLabelText} Warning",
+            title: "{$roleLabelText} Warning ({$warning->category})",
             reason: $warning->reason,
             changes: [
                 ['field' => 'Category', 'old' => 'Normal', 'new' => $warning->category],
                 ['field' => 'Issued By', 'old' => '—', 'new' => $actor->name],
             ],
             actor: $actor,
-            targetUrl: '/floor?tab=weekly_report',
+            targetUrl: $targetUrl,
         );
 
         return response()->json([
             'success' => true,
-            'message' => "Warning issued to {$targetFloorUser->name} and delivered to their Floor Manager panel.",
+            'message' => "Warning issued to {$targetFloorUser->name} and delivered to their panel.",
             'data' => $warning->load(['floorUser:id,name', 'issuedBy:id,name', 'building:id,code,name']),
         ], 201);
     }

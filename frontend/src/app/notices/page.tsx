@@ -100,6 +100,7 @@ export default function NoticesPage() {
   const [studioTemplateId, setStudioTemplateId] = useState<number | null>(null);
   const [studioTargetRole, setStudioTargetRole] = useState<NoticeTargetRole>("TEACHER");
   const [studioFacultyId, setStudioFacultyId] = useState<number | null>(null);
+  const [studioStaffUserId, setStudioStaffUserId] = useState<number | null>(null);
   const [archiveBusyId, setArchiveBusyId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -107,8 +108,20 @@ export default function NoticesPage() {
     const sp = new URLSearchParams(window.location.search);
     if (sp.get("compose") === "1") {
       const fid = Number(sp.get("faculty_id") || 0);
+      const suid = Number(sp.get("recipient_user_id") || 0);
+      const rParam = (sp.get("role") || "").toUpperCase();
       Promise.resolve().then(() => {
-        if (fid > 0) setStudioFacultyId(fid);
+        if (
+          rParam === "FLOOR_INCHARGE" ||
+          rParam === "BUILDING_INCHARGE" ||
+          rParam === "SCHEDULER"
+        ) {
+          setAdminScope("STAFF");
+          setStudioTargetRole(rParam);
+          if (suid > 0) setStudioStaffUserId(suid);
+        } else if (fid > 0) {
+          setStudioFacultyId(fid);
+        }
         setStudioOpen(true);
       });
     }
@@ -811,11 +824,13 @@ export default function NoticesPage() {
           onClose={() => {
             setStudioOpen(false);
             setStudioFacultyId(null);
+            setStudioStaffUserId(null);
           }}
           meta={meta}
           user={user}
           defaultDate={date}
           presetFacultyId={studioFacultyId ?? undefined}
+          presetStaffUserId={studioStaffUserId ?? undefined}
           initialTemplateId={studioTemplateId}
           initialTargetRole={studioTargetRole}
           onIssued={async (msg) => {

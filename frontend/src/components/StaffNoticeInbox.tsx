@@ -5,8 +5,8 @@ import { FileText, Search, X } from "lucide-react";
 import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
-import { apiRequest, downloadStaffNoticePdf } from "@/lib/api";
-import type { StaffNoticeItem, TeacherNoticeItem } from "@/lib/types";
+import { apiRequest, downloadStaffClNoticePdf, downloadStaffNoticePdf } from "@/lib/api";
+import type { StaffNoticeItem, StaffPenaltySummary, TeacherNoticeItem } from "@/lib/types";
 
 export function staffNoticeToDisplayItem(n: StaffNoticeItem): TeacherNoticeItem {
   return {
@@ -74,6 +74,7 @@ export function StaffNoticeInbox({
   onChanged?: () => Promise<void> | void;
 }) {
   const [items, setItems] = useState<StaffNoticeItem[]>([]);
+  const [penaltySummary, setPenaltySummary] = useState<StaffPenaltySummary | null>(null);
   const [busy, setBusy] = useState(true);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [query, setQuery] = useState("");
@@ -85,8 +86,12 @@ export function StaffNoticeInbox({
   const loadOwn = useCallback(async () => {
     setBusy(true);
     try {
-      const res = await apiRequest<{ success: boolean; data: StaffNoticeItem[] }>("/staff/notices");
+      const [res, penRes] = await Promise.all([
+        apiRequest<{ success: boolean; data: StaffNoticeItem[] }>("/staff/notices"),
+        apiRequest<{ success: boolean; data: StaffPenaltySummary }>("/staff/penalty-summary").catch(() => null),
+      ]);
       setItems(res.data || []);
+      if (penRes?.data) setPenaltySummary(penRes.data);
     } catch (err) {
       setBanner({
         type: "err",
@@ -202,6 +207,39 @@ export function StaffNoticeInbox({
             </div>
           )}
         </div>
+        {penaltySummary && (
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-[#010440]">
+              Fault Points ({penaltySummary.billing_month}):{" "}
+              <span className="font-mono">{penaltySummary.gross_points} pts</span> ·{" "}
+              {penaltySummary.staff_cl_deduction_enabled ? (
+                <span className="text-rose-700 font-bold">
+                  Projected CL: {penaltySummary.projected_cl_deduction} CL
+                </span>
+              ) : (
+                <span className="text-amber-800 font-semibold">
+                  CL Deduction: OFF (Tracking Only · 0 CL)
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const uid =
+                  items[0]?.recipient_user_id ??
+                  penaltySummary.entries[0]?.recipient_user_id;
+                if (uid) void downloadStaffClNoticePdf(uid, penaltySummary.billing_month, "SELF");
+              }}
+              disabled={
+                !items[0]?.recipient_user_id &&
+                !penaltySummary.entries[0]?.recipient_user_id
+              }
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[#010440] disabled:opacity-45"
+            >
+              CL Statement PDF
+            </button>
+          </div>
+        )}
       </div>
 
       {banner && (

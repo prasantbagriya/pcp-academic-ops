@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   AlertTriangle,
@@ -38,6 +39,8 @@ interface FloorBuildingOversightViewProps {
   dateFrom?: string;
   dateTo?: string;
   canExportExcel?: boolean;
+  canIssueNotices?: boolean;
+  canWarnBuildingIncharges?: boolean;
   showLedger?: boolean;
   onWarningIssued?: () => void;
 }
@@ -65,6 +68,8 @@ export function FloorBuildingOversightView({
   dateFrom,
   dateTo,
   canExportExcel = false,
+  canIssueNotices = false,
+  canWarnBuildingIncharges = false,
   showLedger = true,
   onWarningIssued,
 }: FloorBuildingOversightViewProps) {
@@ -719,6 +724,9 @@ export function FloorBuildingOversightView({
                   <th className="px-2 py-2 text-center">Defaults / Warn</th>
                   <th className="px-2 py-2 text-center">Resolutions (Time)</th>
                   <th className="px-2.5 py-2 text-right">Compliance</th>
+                  {(canWarnBuildingIncharges || canIssueNotices) && (
+                    <th className="px-2.5 py-2 text-right">Action</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -784,6 +792,48 @@ export function FloorBuildingOversightView({
                     <td className="px-3 py-2 text-right font-bold text-[#010440]">
                       {row.kpis.compliance_rate_pct}%
                     </td>
+                    {(canWarnBuildingIncharges || canIssueNotices) && (
+                      <td
+                        className="px-3 py-2 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1">
+                          {canWarnBuildingIncharges && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openWarningDrawer({
+                                  floorUserId: row.incharge.id,
+                                  floorUserName: row.incharge.name,
+                                  buildingId: row.assigned_buildings[0]?.id ?? null,
+                                  category:
+                                    (row.uncovered_floor_faults_count ?? 0) > 0
+                                      ? "INCOMPLETE_SLOT"
+                                      : "MANUAL",
+                                  defaultReason:
+                                    (row.uncovered_floor_faults_count ?? 0) > 0
+                                      ? `${row.uncovered_floor_faults_count} uncovered floor leave fault(s) recorded during ${report.week_label}.`
+                                      : "",
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 btn-tactile"
+                            >
+                              <ShieldAlert className="w-3 h-3" />
+                              Warn
+                            </button>
+                          )}
+                          {canIssueNotices && (
+                            <Link
+                              href={`/notices?compose=1&role=BUILDING_INCHARGE&recipient_user_id=${row.incharge.id}`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] btn-tactile"
+                            >
+                              <FileText className="w-3 h-3" />
+                              Notice
+                            </Link>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                   );
                 })}
@@ -953,31 +1003,42 @@ export function FloorBuildingOversightView({
                           className="px-3 py-2 text-right whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openWarningDrawer({
-                                floorUserId: row.incharge.id,
-                                floorUserName: row.incharge.name,
-                                buildingId:
-                                  selectedBuildingId > 0
-                                    ? selectedBuildingId
-                                    : report.assigned_buildings[0]?.id ?? null,
-                                category:
-                                  (row.kpis.floor_defaults_count ?? 0) > 0
-                                    ? "MISSED_ENTRY"
-                                    : "MANUAL",
-                                defaultReason:
-                                  (row.kpis.floor_defaults_count ?? 0) > 0
-                                    ? `${row.kpis.floor_defaults_count} missed ${report.floor_submission_window_minutes ?? 30}-min submission window defaults during ${report.week_label}.`
-                                    : "",
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 whitespace-nowrap btn-tactile"
-                          >
-                            <ShieldAlert className="w-3 h-3" />
-                            Warn
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openWarningDrawer({
+                                  floorUserId: row.incharge.id,
+                                  floorUserName: row.incharge.name,
+                                  buildingId:
+                                    selectedBuildingId > 0
+                                      ? selectedBuildingId
+                                      : report.assigned_buildings[0]?.id ?? null,
+                                  category:
+                                    (row.kpis.floor_defaults_count ?? 0) > 0
+                                      ? "MISSED_ENTRY"
+                                      : "MANUAL",
+                                  defaultReason:
+                                    (row.kpis.floor_defaults_count ?? 0) > 0
+                                      ? `${row.kpis.floor_defaults_count} missed ${report.floor_submission_window_minutes ?? 30}-min submission window defaults during ${report.week_label}.`
+                                      : "",
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 whitespace-nowrap btn-tactile"
+                            >
+                              <ShieldAlert className="w-3 h-3" />
+                              Warn
+                            </button>
+                            {canIssueNotices && (
+                              <Link
+                                href={`/notices?compose=1&role=FLOOR_INCHARGE&recipient_user_id=${row.incharge.id}`}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] whitespace-nowrap btn-tactile"
+                              >
+                                <FileText className="w-3 h-3" />
+                                Notice
+                              </Link>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -1251,8 +1312,9 @@ export function FloorBuildingOversightView({
                     {canIssueWarnings && (
                       <td className="px-3 py-2 text-right whitespace-nowrap">
                         {ev.logged_by_user_id ? (
-                          <button
-                            type="button"
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
                               onClick={() =>
                                 openWarningDrawer({
                                   floorUserId: ev.logged_by_user_id as number,
@@ -1263,15 +1325,25 @@ export function FloorBuildingOversightView({
                                       ? selectedBuildingId
                                       : report.assigned_buildings[0]?.id ?? null),
                                   dprTaskId: ev.task_id,
-                                category: ev.floor_default_type === "MISSED_EXIT" ? "MISSED_EXIT" : "MISSED_ENTRY",
-                                defaultReason: `${ev.date} ${ev.scheduled_slot} (${ev.room_no}): ${ev.floor_miss_reason || ev.floor_default_type}`,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 btn-tactile"
-                          >
-                            <ShieldAlert className="w-3 h-3" />
-                            Warn
-                          </button>
+                                  category: ev.floor_default_type === "MISSED_EXIT" ? "MISSED_EXIT" : "MISSED_ENTRY",
+                                  defaultReason: `${ev.date} ${ev.scheduled_slot} (${ev.room_no}): ${ev.floor_miss_reason || ev.floor_default_type}`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 btn-tactile"
+                            >
+                              <ShieldAlert className="w-3 h-3" />
+                              Warn
+                            </button>
+                            {canIssueNotices && (
+                              <Link
+                                href={`/notices?compose=1&role=FLOOR_INCHARGE&recipient_user_id=${ev.logged_by_user_id}`}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] btn-tactile"
+                              >
+                                <FileText className="w-3 h-3" />
+                                Notice
+                              </Link>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-[10px] text-slate-400">—</span>
                         )}

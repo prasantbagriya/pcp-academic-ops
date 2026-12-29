@@ -30,6 +30,7 @@ import {
   type PromptConfirmDialogConfig,
 } from "@/components/PromptConfirmDialog";
 import { SideDrawer } from "@/components/SideDrawer";
+import { StaffPenaltyPanel } from "@/components/StaffPenaltyPanel";
 import {
   SessionHistoryStrip,
   TopicProgressList,
@@ -277,7 +278,7 @@ interface ComplianceLogItem {
   occurred_at: string;
 }
 
-type GovTab = "dsp" | "penalties" | "leaves" | "compliance";
+type GovTab = "dsp" | "penalties" | "staff_penalties" | "leaves" | "compliance";
 type DspView = "batches" | "masters" | "comparison";
 type DspStatusFilter = "ALL" | "ALERT" | "RUNNING" | "COMPLETED" | "PENDING";
 type PenaltyStatusFilter = "ALL" | "PENDING_APPROVAL" | "ACTIVE" | "OTHER";
@@ -295,6 +296,9 @@ export default function GovernancePage() {
   });
 
   const canManagePenalties = Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD");
+  const canManageStaffPenalties = Boolean(
+    user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD"
+  );
   const canAccessDsp = user
     ? userHasPermission(user, "ocs_scheduler", "faculty_dpr", "reports_all_faculty", "user_access_management")
     : false;
@@ -1129,6 +1133,12 @@ export default function GovernancePage() {
       show: canManagePenalties,
       badge: pendingPenalties.length > 0 ? pendingPenalties.length : undefined,
       tone: "amber",
+    },
+    {
+      id: "staff_penalties",
+      label: "Staff Faults & CL",
+      icon: <ShieldAlert className="w-3.5 h-3.5 shrink-0" />,
+      show: canManageStaffPenalties,
     },
     {
       id: "leaves",
@@ -2431,6 +2441,11 @@ export default function GovernancePage() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* TAB 2B: STAFF FAULT POINTS & CL (SEPARATE FROM TEACHERS; DEFAULT OFF) */}
+        {tab === "staff_penalties" && canManageStaffPenalties && (
+          <StaffPenaltyPanel billingMonth={billingMonth} />
         )}
 
         {/* TAB 3: LEAVES & FLOOR COVERAGE */}

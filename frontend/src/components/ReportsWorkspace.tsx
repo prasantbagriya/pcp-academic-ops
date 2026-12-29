@@ -1500,6 +1500,8 @@ export function ReportsWorkspace({
                       dateFrom={activeDateFrom}
                       dateTo={activeDateTo}
                       canExportExcel={canExportExcel}
+                      canIssueNotices={Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD")}
+                      canWarnBuildingIncharges={Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD")}
                       onWarningIssued={() => void loadFloorOversight()}
                     />
                   ) : (

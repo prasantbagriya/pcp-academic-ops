@@ -323,4 +323,94 @@ final class RoleNoticesAndStaffTemplatesTest extends TestCase
         $this->deleteJson("/api/v1/admin/users/{$this->buildingParc->id}")
             ->assertStatus(422);
     }
+
+    public function test_staff_fault_points_cl_system_defaults_off_toggles_cleanly_and_supports_ah_warnings(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+        $month = substr($today, 0, 7);
+
+        // 1. Default policy has staff_cl_deduction_enabled = FALSE
+        Sanctum::actingAs($this->superAdmin);
+        $this->getJson('/api/v1/meta/policies')
+            ->assertOk()
+            ->assertJsonPath('data.staff_cl_deduction_enabled', false);
+
+        // 2. 11 separate staff fault rules seed cleanly (Teacher penalty_rules untouched)
+        $rulesRes = $this->getJson('/api/v1/governance/staff-penalty-rules')->assertOk();
+        $this->assertCount(11, $rulesRes->json('data'));
+        $fiRule = collect($rulesRes->json('data'))->firstWhere('code', 'FI_MISSED_WINDOW');
+        $this->assertNotNull($fiRule);
+
+        // 3. AH can warn Building Incharge inside own wing; BI cannot warn BI
+        Sanctum::actingAs($this->wingAdminParc);
+        $this->postJson('/api/v1/floor/warnings', [
+            'floor_user_id' => $this->buildingParc->id,
+            'building_id' => $this->parcB1->id,
+            'category' => 'MANUAL',
+            'reason' => 'Follow up on pending floor defaults in PB.',
+        ])->assertCreated();
+
+        Sanctum::actingAs($this->buildingParc);
+        $this->postJson('/api/v1/floor/warnings', [
+            'floor_user_id' => $this->buildingParc->id,
+            'building_id' => $this->parcB1->id,
+            'category' => 'MANUAL',
+            'reason' => 'Should be blocked for BI target.',
+        ])->assertStatus(422);
+
+        // 4. Record 12 pts for Floor Incharge while staff CL deduction is OFF -> 0 CL deducted
+        Sanctum::actingAs($this->wingAdminParc);
+        $this->postJson('/api/v1/governance/staff-penalties', [
+            'recipient_user_id' => $this->floorParc->id,
+            'staff_penalty_rule_id' => $fiRule['id'],
+            'entry_date' => $today,
+            'quantity' => 12,
+            'reason' => 'Repeated missed window events tracked for policy review.',
+        ])->assertCreated();
+
+        $genOff = $this->postJson('/api/v1/governance/staff-penalties/generate-monthly', [
+            'billing_month' => $month,
+        ])->assertOk();
+        $this->assertSame(0.0, (float) $genOff->json('data.0.cl_deducted'));
+        $this->assertSame(12, (int) $genOff->json('data.0.gross_points'));
+
+        // PDF renders cleanly while OFF
+        $pdfOff = $this->get("/api/v1/staff/penalty-notice/{$this->floorParc->id}/pdf?billing_month={$month}")->assertOk();
+        $this->assertStringStartsWith('%PDF', $pdfOff->getContent());
+
+        // Cross-user isolation: PiRC Floor Incharge cannot download Ravi's statement PDF
+        Sanctum::actingAs($this->floorPirc);
+        $this->get("/api/v1/staff/penalty-notice/{$this->floorParc->id}/pdf?billing_month={$month}")->assertStatus(403);
+
+        // Self summary works
+        Sanctum::actingAs($this->floorParc);
+        $this->getJson("/api/v1/staff/penalty-summary?billing_month={$month}")
+            ->assertOk()
+            ->assertJsonPath('data.staff_cl_deduction_enabled', false)
+            ->assertJsonPath('data.gross_points', 12)
+            ->assertJsonPath('data.projected_cl_deduction', 0);
+
+        // 5. Turn ON Staff CL deduction later (6 pts = 0.5 CL) -> 12 pts calculates 1.0 CL
+        Sanctum::actingAs($this->superAdmin);
+        $this->putJson('/api/v1/admin/settings', [
+            'lunch_window_start' => '13:00',
+            'lunch_window_end' => '13:40',
+            'mid_break_max_minutes' => 40,
+            'lunch_break_late_alert_minutes' => 5,
+            'single_class_late_flag_minutes' => 5,
+            'weekly_late_days_threshold' => 3,
+            'weekly_late_total_minutes_threshold' => 8,
+            'staff_cl_deduction_enabled' => true,
+            'staff_penalty_points_per_half_cl' => 6,
+            'staff_penalty_cl_step' => 0.5,
+            'staff_penalty_cycle_day' => 10,
+            'staff_penalty_carry_forward_enabled' => true,
+        ])->assertOk()->assertJsonPath('data.staff_cl_deduction_enabled', true);
+
+        $genOn = $this->postJson('/api/v1/governance/staff-penalties/generate-monthly', [
+            'billing_month' => $month,
+        ])->assertOk();
+        $this->assertSame(1.0, (float) $genOn->json('data.0.cl_deducted'));
+        $this->assertSame(0, \Illuminate\Support\Facades\DB::table('faculty_penalty_entries')->count());
+    }
 }

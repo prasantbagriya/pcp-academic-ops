@@ -543,6 +543,18 @@ export async function downloadStaffNoticePdf(noticeId: number, tag = "STAFF_NOTI
   return downloadAuthorizedFile(`/staff/notices/${noticeId}/pdf`, `PCP_Staff_Notice_${safeTag}.pdf`);
 }
 
+export async function downloadStaffClNoticePdf(
+  userId: number,
+  billingMonth: string,
+  tag = "STAFF"
+): Promise<void> {
+  const safeTag = tag.replace(/[^A-Za-z0-9_-]/g, "_");
+  return downloadAuthorizedFile(
+    `/staff/penalty-notice/${userId}/pdf?billing_month=${encodeURIComponent(billingMonth)}`,
+    `PCP_Staff_CL_Statement_${safeTag}_${billingMonth}.pdf`
+  );
+}
+
 export async function previewStaffNoticePdf(
   payload: Record<string, unknown>,
   fallbackFilename = "PCP_Staff_Notice_Preview.pdf"

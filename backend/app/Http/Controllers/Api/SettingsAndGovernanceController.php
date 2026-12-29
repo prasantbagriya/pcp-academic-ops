@@ -80,6 +80,11 @@ final class SettingsAndGovernanceController extends Controller
             'eod_after_last_class_minutes' => ['sometimes', 'integer', 'min:5', 'max:720'],
             'auto_publish_enabled' => ['sometimes', 'boolean'],
             'cl_deduction_enabled' => ['sometimes', 'boolean'],
+            'staff_cl_deduction_enabled' => ['sometimes', 'boolean'],
+            'staff_penalty_points_per_half_cl' => ['sometimes', 'integer', 'min:0', 'max:50'],
+            'staff_penalty_cl_step' => ['sometimes', 'numeric', 'min:0', 'max:5'],
+            'staff_penalty_carry_forward_enabled' => ['sometimes', 'boolean'],
+            'staff_penalty_cycle_day' => ['sometimes', 'integer', 'min:0', 'max:28'],
             'penalty_points_per_half_cl' => ['sometimes', 'integer', 'min:0', 'max:50'],
             'penalty_cl_step' => ['sometimes', 'numeric', 'min:0', 'max:5'],
             'penalty_carry_forward_enabled' => ['sometimes', 'boolean'],
@@ -181,6 +186,33 @@ final class SettingsAndGovernanceController extends Controller
                         ? filter_var($data['cl_deduction_enabled'], FILTER_VALIDATE_BOOLEAN)
                         : (bool) ($policy->cl_deduction_enabled ?? true))
                     : true,
+                'staff_cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'staff_cl_deduction_enabled')
+                    ? (array_key_exists('staff_cl_deduction_enabled', $data)
+                        ? filter_var($data['staff_cl_deduction_enabled'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->staff_cl_deduction_enabled ?? false))
+                    : false,
+                'staff_penalty_points_per_half_cl' => Schema::hasColumn('operational_policies', 'staff_penalty_points_per_half_cl')
+                    ? (array_key_exists('staff_penalty_points_per_half_cl', $data)
+                        ? max(1, (int) $data['staff_penalty_points_per_half_cl'] ?: (int) ($policy->staff_penalty_points_per_half_cl ?? 9))
+                        : (int) ($policy->staff_penalty_points_per_half_cl ?? 9))
+                    : 9,
+                'staff_penalty_cl_step' => Schema::hasColumn('operational_policies', 'staff_penalty_cl_step')
+                    ? (array_key_exists('staff_penalty_cl_step', $data)
+                        ? ((float) $data['staff_penalty_cl_step'] >= 0.25
+                            ? round((float) $data['staff_penalty_cl_step'], 2)
+                            : (float) ($policy->staff_penalty_cl_step ?? 0.50))
+                        : (float) ($policy->staff_penalty_cl_step ?? 0.50))
+                    : 0.50,
+                'staff_penalty_carry_forward_enabled' => Schema::hasColumn('operational_policies', 'staff_penalty_carry_forward_enabled')
+                    ? (array_key_exists('staff_penalty_carry_forward_enabled', $data)
+                        ? filter_var($data['staff_penalty_carry_forward_enabled'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->staff_penalty_carry_forward_enabled ?? true))
+                    : true,
+                'staff_penalty_cycle_day' => Schema::hasColumn('operational_policies', 'staff_penalty_cycle_day')
+                    ? (array_key_exists('staff_penalty_cycle_day', $data)
+                        ? max(1, (int) $data['staff_penalty_cycle_day'] ?: (int) ($policy->staff_penalty_cycle_day ?? 10))
+                        : (int) ($policy->staff_penalty_cycle_day ?? 10))
+                    : 10,
                 'penalty_points_per_half_cl' => array_key_exists('penalty_points_per_half_cl', $data)
                     ? max(1, (int) $data['penalty_points_per_half_cl'] ?: (int) ($policy->penalty_points_per_half_cl ?? 9))
                     : ($policy->penalty_points_per_half_cl ?? 9),
@@ -541,6 +573,21 @@ final class SettingsAndGovernanceController extends Controller
             'cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
                 ? (bool) ($policy->cl_deduction_enabled ?? true)
                 : true,
+            'staff_cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'staff_cl_deduction_enabled')
+                ? (bool) ($policy->staff_cl_deduction_enabled ?? false)
+                : false,
+            'staff_penalty_points_per_half_cl' => Schema::hasColumn('operational_policies', 'staff_penalty_points_per_half_cl')
+                ? (int) ($policy->staff_penalty_points_per_half_cl ?? 9)
+                : 9,
+            'staff_penalty_cl_step' => Schema::hasColumn('operational_policies', 'staff_penalty_cl_step')
+                ? (float) ($policy->staff_penalty_cl_step ?? 0.50)
+                : 0.50,
+            'staff_penalty_carry_forward_enabled' => Schema::hasColumn('operational_policies', 'staff_penalty_carry_forward_enabled')
+                ? (bool) ($policy->staff_penalty_carry_forward_enabled ?? true)
+                : true,
+            'staff_penalty_cycle_day' => Schema::hasColumn('operational_policies', 'staff_penalty_cycle_day')
+                ? (int) ($policy->staff_penalty_cycle_day ?? 10)
+                : 10,
             'penalty_cl_step' => (float) ($policy->penalty_cl_step ?? 0.50),
             'penalty_carry_forward_enabled' => (bool) ($policy->penalty_carry_forward_enabled ?? true),
             'ca_dispatch_day' => (int) ($policy->ca_dispatch_day ?? 1),

@@ -92,6 +92,21 @@ export default function SettingsPage() {
   const [weeklyRequireBoth, setWeeklyRequireBoth] = useState(false);
   const [floorWindowMinutes, setFloorWindowMinutes] = useState("30");
   const [clDeductionEnabled, setClDeductionEnabled] = useState(true);
+  const [staffClDeductionEnabled, setStaffClDeductionEnabled] = useState(false);
+  const [staffPenaltyPointsPerHalfCl, setStaffPenaltyPointsPerHalfCl] = useState("9");
+  const [staffPenaltyClStep, setStaffPenaltyClStep] = useState("0.5");
+  const [staffPenaltyCarryForwardEnabled, setStaffPenaltyCarryForwardEnabled] = useState(true);
+  const [staffPenaltyCycleDay, setStaffPenaltyCycleDay] = useState("10");
+  const [staffPenaltyRules, setStaffPenaltyRules] = useState<
+    Array<{
+      id: number;
+      code: string;
+      name: string;
+      target_role: string;
+      default_points: number;
+      is_active: boolean;
+    }>
+  >([]);
   const [penaltyPointsPerHalfCl, setPenaltyPointsPerHalfCl] = useState("9");
   const [penaltyClStep, setPenaltyClStep] = useState("0.5");
   const [penaltyCarryForwardEnabled, setPenaltyCarryForwardEnabled] = useState(true);
@@ -195,6 +210,11 @@ export default function SettingsPage() {
       setWeeklyRequireBoth(Boolean(p.weekly_flag_require_both));
       setFloorWindowMinutes(String(p.floor_submission_window_minutes ?? 30));
       setClDeductionEnabled(p.cl_deduction_enabled !== false);
+      setStaffClDeductionEnabled(Boolean(p.staff_cl_deduction_enabled ?? false));
+      setStaffPenaltyPointsPerHalfCl(String(p.staff_penalty_points_per_half_cl ?? 9));
+      setStaffPenaltyClStep(String(p.staff_penalty_cl_step ?? 0.5));
+      setStaffPenaltyCarryForwardEnabled(p.staff_penalty_carry_forward_enabled !== false);
+      setStaffPenaltyCycleDay(String(p.staff_penalty_cycle_day ?? 10));
       setPenaltyPointsPerHalfCl(String(p.penalty_points_per_half_cl ?? 9));
       setPenaltyClStep(String(p.penalty_cl_step ?? 0.5));
       setPenaltyCarryForwardEnabled(p.penalty_carry_forward_enabled !== false);
@@ -231,6 +251,22 @@ export default function SettingsPage() {
       } catch {
         setCanEditPenaltyRules(false);
         // Non-super-admin users won't edit penalty rules
+      }
+      try {
+        const staffRulesRes = await apiRequest<{
+          success: boolean;
+          data: Array<{
+            id: number;
+            code: string;
+            name: string;
+            target_role: string;
+            default_points: number;
+            is_active: boolean;
+          }>;
+        }>("/governance/staff-penalty-rules");
+        setStaffPenaltyRules(staffRulesRes.data || []);
+      } catch {
+        setStaffPenaltyRules([]);
       }
       setShowEmpInPdf(Boolean(p.show_emp_in_pdf ?? false));
       setRequireRoomToPublish(p.require_room_to_publish !== false);
@@ -338,6 +374,14 @@ export default function SettingsPage() {
           weekly_flag_require_both: weeklyRequireBoth,
           floor_submission_window_minutes: Number(floorWindowMinutes),
           cl_deduction_enabled: clDeductionEnabled,
+          staff_cl_deduction_enabled: staffClDeductionEnabled,
+          staff_penalty_points_per_half_cl:
+            Number(staffPenaltyPointsPerHalfCl) >= 1 ? Number(staffPenaltyPointsPerHalfCl) : 9,
+          staff_penalty_cl_step:
+            Number(staffPenaltyClStep) >= 0.25 ? Number(staffPenaltyClStep) : 0.5,
+          staff_penalty_carry_forward_enabled: staffPenaltyCarryForwardEnabled,
+          staff_penalty_cycle_day:
+            Number(staffPenaltyCycleDay) >= 1 ? Number(staffPenaltyCycleDay) : 10,
           penalty_points_per_half_cl: Number(penaltyPointsPerHalfCl) >= 1 ? Number(penaltyPointsPerHalfCl) : 9,
           penalty_cl_step: Number(penaltyClStep) >= 0.25 ? Number(penaltyClStep) : 0.5,
           penalty_carry_forward_enabled: penaltyCarryForwardEnabled,
@@ -1662,6 +1706,159 @@ export default function SettingsPage() {
                       </span>
                     </span>
                   </label>
+
+                  {/* Separate Staff (Floor / Building / OCS) CL Deduction Policy — Default OFF */}
+                  <div className="md:col-span-3 pt-3 border-t border-slate-200/70 space-y-3">
+                    <div className="rounded-[4px] border border-slate-200 bg-[#F6F8FA] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={staffClDeductionEnabled}
+                          onChange={(e) => setStaffClDeductionEnabled(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                        />
+                        <span>
+                          <strong className="text-[#010440] block">
+                            Enable CL Deduction for Staff (Floor / Building / OCS Scheduler)
+                          </strong>
+                          <span className="text-[11px] text-slate-500">
+                            Separate from Teacher CL. Default OFF — fault rules &amp; CL PDF format stay ready so you can decide later whether and how much CL to deduct.
+                          </span>
+                        </span>
+                      </label>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#010440]">
+                        {staffClDeductionEnabled
+                          ? `ON · ${staffPenaltyPointsPerHalfCl || 9} pts = ${staffPenaltyClStep || 0.5} CL`
+                          : "OFF · Tracking Format Ready"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Staff Pts / CL Step
+                        </span>
+                        <input
+                          type="number"
+                          min={staffClDeductionEnabled ? 1 : 0}
+                          max={50}
+                          value={staffPenaltyPointsPerHalfCl}
+                          onChange={(e) => setStaffPenaltyPointsPerHalfCl(e.target.value)}
+                          disabled={!staffClDeductionEnabled}
+                          required={staffClDeductionEnabled}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                        />
+                      </label>
+                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Staff CL Step
+                        </span>
+                        <input
+                          type="number"
+                          step="0.25"
+                          min={staffClDeductionEnabled ? 0.25 : 0}
+                          max={5}
+                          value={staffPenaltyClStep}
+                          onChange={(e) => setStaffPenaltyClStep(e.target.value)}
+                          disabled={!staffClDeductionEnabled}
+                          required={staffClDeductionEnabled}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                        />
+                      </label>
+                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Staff Cycle Day (1–28)
+                        </span>
+                        <input
+                          type="number"
+                          min={staffClDeductionEnabled ? 1 : 0}
+                          max={28}
+                          value={staffPenaltyCycleDay}
+                          onChange={(e) => setStaffPenaltyCycleDay(e.target.value)}
+                          disabled={!staffClDeductionEnabled}
+                          required={staffClDeductionEnabled}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                        />
+                      </label>
+                      <label className={`flex items-start gap-2 text-xs pb-2 ${!staffClDeductionEnabled ? "opacity-55 cursor-not-allowed" : "cursor-pointer"}`}>
+                        <input
+                          type="checkbox"
+                          checked={staffClDeductionEnabled && staffPenaltyCarryForwardEnabled}
+                          disabled={!staffClDeductionEnabled}
+                          onChange={(e) => setStaffPenaltyCarryForwardEnabled(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-[#3B4FBF]"
+                        />
+                        <span className="font-semibold text-[#010440]">Carry forward staff points</span>
+                      </label>
+                    </div>
+
+                    {staffPenaltyRules.length > 0 && (
+                      <details className="rounded-[4px] border border-slate-200 bg-[#F6F8FA] p-2.5">
+                        <summary className="cursor-pointer text-xs font-semibold text-[#010440]">
+                          4B. Staff Fault Point Rules Catalog ({staffPenaltyRules.length} rules — separate from Teachers)
+                        </summary>
+                        <div className="mt-2.5 overflow-x-auto ocs-scroll">
+                          <table className="w-full min-w-[600px] text-[11px] text-left bg-white border border-slate-200">
+                            <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440]">
+                              <tr>
+                                <th className="px-2.5 py-1.5">Code</th>
+                                <th className="px-2.5 py-1.5">Role</th>
+                                <th className="px-2.5 py-1.5">Rule Name</th>
+                                <th className="px-2.5 py-1.5 text-right">Points</th>
+                                <th className="px-2.5 py-1.5 text-right">Action</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {staffPenaltyRules.map((sr) => (
+                                <tr key={sr.id}>
+                                  <td className="px-2.5 py-1.5 font-mono font-semibold text-[#3B4FBF]">{sr.code}</td>
+                                  <td className="px-2.5 py-1.5 text-slate-600">{sr.target_role.replace(/_/g, " ")}</td>
+                                  <td className="px-2.5 py-1.5 font-medium text-[#010440]">{sr.name}</td>
+                                  <td className="px-2.5 py-1.5 text-right">
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={50}
+                                      value={sr.default_points}
+                                      disabled={!isSuperAdmin}
+                                      onChange={(e) => {
+                                        const v = Math.max(1, Math.min(50, Number(e.target.value) || 1));
+                                        setStaffPenaltyRules((prev) =>
+                                          prev.map((x) => (x.id === sr.id ? { ...x, default_points: v } : x))
+                                        );
+                                      }}
+                                      className="w-14 px-1.5 py-0.5 border border-slate-200 rounded-[4px] text-right font-mono font-bold"
+                                    />
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right">
+                                    {isSuperAdmin && (
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          try {
+                                            await apiRequest(`/governance/staff-penalty-rules/${sr.id}`, {
+                                              method: "PUT",
+                                              body: JSON.stringify({ default_points: sr.default_points }),
+                                            });
+                                            setBannerMsg({ type: "ok", text: `Saved ${sr.code} points (${sr.default_points} pt).` });
+                                          } catch (err) {
+                                            setBannerMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save rule." });
+                                          }
+                                        }}
+                                        className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold"
+                                      >
+                                        Save
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
+                    )}
+                  </div>
                 </div>
               </div>
 

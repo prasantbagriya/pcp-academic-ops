@@ -95,6 +95,7 @@ export function NoticeStudioDrawer({
   user,
   defaultDate,
   presetFacultyId,
+  presetStaffUserId,
   initialTemplateId,
   initialTargetRole,
   paperPrefill,
@@ -108,6 +109,7 @@ export function NoticeStudioDrawer({
   user: AuthUser;
   defaultDate: string;
   presetFacultyId?: number;
+  presetStaffUserId?: number;
   initialTemplateId?: number | null;
   initialTargetRole?: NoticeTargetRole;
   paperPrefill?: QuestionPaperNoticePrefill | null;
@@ -125,12 +127,13 @@ export function NoticeStudioDrawer({
     >
       {open ? (
         <NoticeStudioDrawerBody
-          key={`${presetFacultyId || "any"}-${initialTargetRole || "TEACHER"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${defaultDate}`}
+          key={`${presetFacultyId || "any"}-${presetStaffUserId || "any"}-${initialTargetRole || "TEACHER"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${defaultDate}`}
           onClose={onClose}
           meta={meta}
           user={user}
           defaultDate={defaultDate}
           presetFacultyId={presetFacultyId}
+          presetStaffUserId={presetStaffUserId}
           initialTemplateId={initialTemplateId}
           initialTargetRole={initialTargetRole}
           paperPrefill={paperPrefill}
@@ -149,6 +152,7 @@ function NoticeStudioDrawerBody({
   user,
   defaultDate,
   presetFacultyId,
+  presetStaffUserId,
   initialTemplateId,
   initialTargetRole,
   paperPrefill,
@@ -161,6 +165,7 @@ function NoticeStudioDrawerBody({
   user: AuthUser;
   defaultDate: string;
   presetFacultyId?: number;
+  presetStaffUserId?: number;
   initialTemplateId?: number | null;
   initialTargetRole?: NoticeTargetRole;
   paperPrefill?: QuestionPaperNoticePrefill | null;
@@ -174,7 +179,9 @@ function NoticeStudioDrawerBody({
   );
   const isStaffMode = targetRole !== "TEACHER";
   const [staffList, setStaffList] = useState<StaffNoticeRecipient[]>([]);
-  const [staffRecipientId, setStaffRecipientId] = useState<string>("");
+  const [staffRecipientId, setStaffRecipientId] = useState<string>(
+    presetStaffUserId ? String(presetStaffUserId) : ""
+  );
   const [staffRecipientIds, setStaffRecipientIds] = useState<number[]>([]);
   const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
   const [penaltyRules, setPenaltyRules] = useState<SelectablePenaltyRuleItem[]>([]);

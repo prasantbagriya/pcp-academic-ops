@@ -833,6 +833,74 @@ export interface StaffNoticeItem {
   } | null;
 }
 
+export interface StaffPenaltyRuleItem {
+  id: number;
+  code: string;
+  name: string;
+  target_role: "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER" | "ALL" | string;
+  default_points: number;
+  description: string | null;
+  is_active: boolean;
+  sort_order?: number;
+}
+
+export interface StaffPenaltyEntryItem {
+  id: number;
+  recipient_user_id: number;
+  recipient_name?: string | null;
+  recipient_role: string;
+  recipient_role_label?: string | null;
+  campus_code?: string | null;
+  building_code?: string | null;
+  entry_date: string;
+  billing_month: string;
+  rule_code: string;
+  rule_name: string;
+  points: number;
+  quantity: number;
+  total_points: number;
+  source: string;
+  status: string;
+  reason?: string | null;
+  waived_reason?: string | null;
+  notice_reference_no?: string | null;
+  recorded_by_name?: string | null;
+  waived_by_name?: string | null;
+}
+
+export interface StaffPenaltyMonthlyLedgerItem {
+  id: number;
+  recipient_user_id: number;
+  recipient_name?: string | null;
+  recipient_role: string;
+  recipient_role_label?: string | null;
+  campus_code?: string | null;
+  billing_month: string;
+  opening_carry_forward_points: number;
+  month_fault_points: number;
+  gross_points: number;
+  points_per_half_cl: number;
+  half_cl_units: number;
+  cl_deducted: number;
+  closing_carry_forward_points: number;
+  ca_status: string;
+}
+
+export interface StaffPenaltySummary {
+  billing_month: string;
+  staff_cl_deduction_enabled: boolean;
+  points_per_half_cl: number;
+  penalty_cl_step: number;
+  carry_forward_enabled: boolean;
+  cycle_day: number;
+  opening_carry_forward_points: number;
+  month_fault_points: number;
+  gross_points: number;
+  projected_cl_deduction: number;
+  projected_carry_forward_points: number;
+  entries: StaffPenaltyEntryItem[];
+}
+
 export interface NoticeTemplateItem {
   id: number;
   campus_id: number | null;
@@ -1987,6 +2055,11 @@ export interface OperationalPolicySettings {
   auto_publish_enabled?: boolean;
   scheduler_submission_cutoff?: string;
   cl_deduction_enabled?: boolean;
+  staff_cl_deduction_enabled?: boolean;
+  staff_penalty_points_per_half_cl?: number;
+  staff_penalty_cl_step?: number;
+  staff_penalty_carry_forward_enabled?: boolean;
+  staff_penalty_cycle_day?: number;
   penalty_points_per_half_cl?: number;
   penalty_cl_step?: number;
   penalty_carry_forward_enabled?: boolean;

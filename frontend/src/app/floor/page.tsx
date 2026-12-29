@@ -2068,6 +2068,8 @@ export default function FloorQueuePage() {
               dateFrom={weeklyReport.week_start}
               dateTo={weeklyReport.week_end}
               canExportExcel={userHasPermission(user, "audit_alerts")}
+              canIssueNotices={Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD")}
+              canWarnBuildingIncharges={Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD")}
               onWarningIssued={() => void loadWeeklyReport()}
             />
           ) : null}
