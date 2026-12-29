@@ -537,6 +537,12 @@ final class AcademicCalendarService
             $hw = $this->holidayWeightsMap($dateFrom, $dateTo, $c->id, false);
             $campusHolidayWeights[$c->id] = $hw;
             $campusHolidayDaysTotals[$c->id] = round(array_sum($hw), 2);
+            $nonSundayWingHolidayDays = 0.0;
+            foreach ($hw as $hd => $wt) {
+                if (! isset($sundayDates[$hd])) {
+                    $nonSundayWingHolidayDays += $wt;
+                }
+            }
             $wingEvents = $calendarDays->filter(fn (AcademicCalendarDay $d): bool => $d->campus_id === null || (int) $d->campus_id === (int) $c->id);
             $wingBreakdown[] = [
                 'campus_id' => $c->id,
@@ -546,7 +552,7 @@ final class AcademicCalendarService
                 'exam_days' => $wingEvents->where('day_type', 'EXAM_DAY')->count(),
                 'event_days' => $wingEvents->where('day_type', 'EVENT')->count(),
                 'working_overrides' => $wingEvents->where('day_type', 'WORKING_OVERRIDE')->count(),
-                'net_working_days' => max(0.0, round($totalCalendarDays - $campusHolidayDaysTotals[$c->id], 2)),
+                'net_working_days' => max(0.0, round($totalCalendarDays - $nonSundayWingHolidayDays - $sundaysOffCount, 2)),
             ];
         }
 

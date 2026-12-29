@@ -52,15 +52,32 @@ final class PenaltyLedgerService
                     ->lockForUpdate()
                     ->first();
 
+                $entryDate = $task->schedule_date->toDateString();
+                $billingMonth = substr($entryDate, 0, 7);
+                if ($this->waiveLockReasonForMonth($facultyId, $billingMonth) !== null) {
+                    return $activeExisting;
+                }
+
                 $rule = PenaltyRule::resolveAutoLateRuleForMinutes($lateMins);
                 if ($rule === null) {
                     if ($activeExisting !== null) {
                         $waiveReason = 'Auto-reversed after on-time verification, approved resolution, or updated late-minute range.';
+                        $oldVals = $activeExisting->toArray();
                         $activeExisting->update([
                             'status' => 'WAIVED',
                             'waived_reason' => $waiveReason,
                             'waived_by_user_id' => $actor->id,
                             'waived_at' => now(),
+                        ]);
+                        AuditTrail::query()->create([
+                            'actor_user_id' => $actor->id,
+                            'entity_type' => 'FacultyPenaltyEntry',
+                            'entity_id' => $activeExisting->id,
+                            'action' => 'AUTO_WAIVE_LATE_PENALTY',
+                            'old_values' => $oldVals,
+                            'new_values' => $activeExisting->fresh()?->toArray(),
+                            'reason' => $waiveReason,
+                            'created_at' => now(),
                         ]);
                         $this->withdrawLinkedNoticeForClearedEntry(
                             $activeExisting,
@@ -68,17 +85,17 @@ final class PenaltyLedgerService
                             $actor,
                             'AUTO_WITHDRAW_NOTICE_ON_RESOLUTION',
                         );
+                        $this->refreshDraftMonthlyLedgerForFaculty($facultyId, $billingMonth);
                     }
 
                     return null;
                 }
 
-                $entryDate = $task->schedule_date->toDateString();
-                $billingMonth = substr($entryDate, 0, 7);
                 $slotLabel = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
                 $reason = "Auto penalty: late by {$lateMins}m on {$slotLabel} ({$rule->name}).";
 
                 if ($activeExisting !== null) {
+                    $oldVals = $activeExisting->toArray();
                     $activeExisting->update([
                         'penalty_rule_id' => $rule->id,
                         'rule_code' => $rule->code,
@@ -88,6 +105,17 @@ final class PenaltyLedgerService
                         'total_points' => $rule->default_points,
                         'reason' => $reason,
                     ]);
+                    AuditTrail::query()->create([
+                        'actor_user_id' => $actor->id,
+                        'entity_type' => 'FacultyPenaltyEntry',
+                        'entity_id' => $activeExisting->id,
+                        'action' => 'AUTO_UPDATE_LATE_PENALTY',
+                        'old_values' => $oldVals,
+                        'new_values' => $activeExisting->fresh()?->toArray(),
+                        'reason' => $reason,
+                        'created_at' => now(),
+                    ]);
+                    $this->refreshDraftMonthlyLedgerForFaculty($facultyId, $billingMonth);
 
                     return $activeExisting;
                 }
@@ -174,6 +202,7 @@ final class PenaltyLedgerService
         ]);
 
         if ($isDirectAh) {
+            $this->refreshDraftMonthlyLedgerForFaculty($faculty->id, $billingMonth);
             $this->notificationService->notifyChange(
                 faculty: $faculty,
                 targetUser: $faculty->user,

@@ -178,6 +178,7 @@ final class OcsMatrixController extends Controller
             ->when($division !== null, fn ($q) => $q->where('id', $division->id))
             ->when($allowedWingIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedWingIds))
             ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($division === null && $campusId === 0 && $allowedWingIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedWingIds !== [] ? $allowedWingIds : [-1]))
             ->when($division === null && in_array($streamFilter, ['NEET', 'JEE'], true), fn ($q) => $q->where('stream', $streamFilter))
             ->get();
 
@@ -202,6 +203,7 @@ final class OcsMatrixController extends Controller
                 })
                 ->when($allowedWingIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedWingIds))
                 ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($division === null && $campusId === 0 && $allowedWingIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedWingIds !== [] ? $allowedWingIds : [-1]))
                 ->orderBy('start_time')
                 ->orderBy('slot_order')
                 ->get();
@@ -225,6 +227,7 @@ final class OcsMatrixController extends Controller
                     });
             })
             ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($division === null && $campusId === 0 && $allowedWingIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedWingIds !== [] ? $allowedWingIds : [-1]))
             ->when($division === null && in_array($streamFilter, ['NEET', 'JEE'], true), function ($q) use ($streamFilter): void {
                 $q->where(function ($sub) use ($streamFilter): void {
                     $sub->where('stream', $streamFilter)
@@ -1827,7 +1830,7 @@ final class OcsMatrixController extends Controller
     }
 
     /**
-     * Build official PDF "Buildings View" grouping Campus -> Building -> Floor -> Rooms (Class vs Self Study)
+     * Build official PDF "Buildings View" grouping Campus -> Building -> Floor -> Rooms (Scheduled vs Free Room)
      * paired with assigned Floor Incharges stationed on that floor.
      *
      * @param  Collection<int, Building>  $buildings
@@ -1944,11 +1947,11 @@ final class OcsMatrixController extends Controller
                     'room_id' => $room->id,
                     'room_no' => $room->room_no,
                     'room_type' => $room->room_type,
-                    'morning_status' => $mSlot ? ($mSlot->task_type === 'VIDEO_RECORDING' ? 'RECORDING' : TaskTypeOption::labelFor($mSlot->task_type)) : 'SELF_STUDY',
+                    'morning_status' => $mSlot ? ($mSlot->task_type === 'VIDEO_RECORDING' ? 'RECORDING' : TaskTypeOption::labelFor($mSlot->task_type)) : 'FREE',
                     'morning_batch' => $summarizeBatches($mSlots),
                     'morning_faculty' => $summarizeFac($mSlots),
                     'morning_slots_count' => $mSlots->count(),
-                    'evening_status' => $eSlot ? ($eSlot->task_type === 'VIDEO_RECORDING' ? 'RECORDING' : TaskTypeOption::labelFor($eSlot->task_type)) : 'SELF_STUDY',
+                    'evening_status' => $eSlot ? ($eSlot->task_type === 'VIDEO_RECORDING' ? 'RECORDING' : TaskTypeOption::labelFor($eSlot->task_type)) : 'FREE',
                     'evening_batch' => $summarizeBatches($eSlots),
                     'evening_faculty' => $summarizeFac($eSlots),
                     'evening_slots_count' => $eSlots->count(),

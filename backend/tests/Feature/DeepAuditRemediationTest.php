@@ -1228,4 +1228,258 @@ final class DeepAuditRemediationTest extends TestCase
 
         \Carbon\Carbon::setTestNow();
     }
+
+    public function test_deep_audit_rbac_cron_dsp_qp_ca_and_anonymity_fixes(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+        $month = substr($today, 0, 7);
+
+        $admin = $this->makeUser('sa.deep2@pcp.test', UserRole::ADMIN_HEAD, null, true);
+        $caUser = $this->makeUser('ca.deep2@pcp.test', UserRole::CA_ACCOUNTS, null, false, ['ca_payroll_approval']);
+        $wingAh = $this->makeUser('ah.deep2@pcp.test', UserRole::ACADEMIC_HEAD, $this->campus->id, false, [
+            'ocs_scheduler', 'building_incharge', 'floor_manager', 'user_access_management', 'reports_all_faculty', 'notices_dispatch',
+        ]);
+        $scheduler = $this->makeUser('sch.deep2@pcp.test', UserRole::SCHEDULER, $this->campus->id, false, ['ocs_scheduler', 'faculty_dpr']);
+        $bi = $this->makeUser('bi.deep2@pcp.test', UserRole::BUILDING_INCHARGE, $this->campus->id, false, ['building_incharge', 'floor_manager', 'reports_self']);
+        $bi->assigned_building_id = $this->building->id;
+        $bi->save();
+        $fi = $this->makeUser('fi.deep2@pcp.test', UserRole::FLOOR_INCHARGE, $this->campus->id, false, ['floor_manager', 'reports_self']);
+        $fi->assigned_building_id = $this->building->id;
+        $fi->assigned_floor = 'Ground Floor';
+        $fi->save();
+        $supportOwner = $this->makeUser('sup.deep2@pcp.test', UserRole::PLATFORM_OWNER, null, false, ['support_owner_panel']);
+
+        // 1. CA_ACCOUNTS receives full calendar summary (fixed ca_accounts -> ca_payroll_approval typo)
+        Sanctum::actingAs($caUser);
+        $calSum = $this->getJson("/api/v1/governance/calendar-days/summary?date_from={$today}&date_to={$today}")->assertOk();
+        $this->assertNotSame('SELF', $calSum->json('data.scope'));
+
+        // 2. CA_ACCOUNTS blocked from unrelated active notice PDF outside submitted payroll month
+        $unrelatedNotice = TeacherNotice::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'issued_by_user_id' => $admin->id,
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Unsubmitted month notice',
+            'message' => 'Should be hidden from CA.',
+            'notice_date' => $today,
+            'week_start_date' => \Carbon\Carbon::parse($today, 'Asia/Kolkata')->startOfWeek(\Carbon\Carbon::MONDAY)->toDateString(),
+            'reply_status' => 'NONE',
+        ]);
+        $this->get("/api/v1/notices/{$unrelatedNotice->id}/pdf")->assertForbidden();
+
+        // 3. PLATFORM_OWNER blocked from /meta/policies and /profile/deletion-request
+        Sanctum::actingAs($supportOwner);
+        $this->getJson('/api/v1/meta/policies')->assertForbidden();
+        $this->postJson('/api/v1/profile/deletion-request', ['reason' => 'test'])->assertForbidden();
+
+        // 4. Non-admin cannot self-approve leave via POST /governance/leaves or approve own leave via PUT
+        Sanctum::actingAs($scheduler);
+        $selfLeave = $this->postJson('/api/v1/governance/leaves', [
+            'user_id' => $scheduler->id,
+            'leave_date' => $today,
+            'leave_type' => 'CL',
+            'status' => 'APPROVED',
+        ]);
+        $selfLeave->assertForbidden();
+
+        $pendingSelf = \App\Models\FacultyLeave::query()->create([
+            'user_id' => $scheduler->id,
+            'leave_date' => $today,
+            'leave_type' => 'CL',
+            'leave_scope' => 'FULL_DAY',
+            'status' => 'PENDING',
+            'role_snapshot' => 'SCHEDULER',
+        ]);
+        $this->putJson("/api/v1/governance/leaves/{$pendingSelf->id}/status", [
+            'status' => 'APPROVED',
+        ])->assertForbidden();
+
+        // 5. SCHEDULER / BUILDING_INCHARGE cannot delegate staff-coverage overrides
+        $this->postJson('/api/v1/governance/staff-coverage', [
+            'coverage_date' => $today,
+            'role_type' => 'OCS_SCHEDULER',
+            'campus_id' => $this->campus->id,
+            'original_user_id' => $scheduler->id,
+            'replacement_user_id' => $bi->id,
+        ])->assertForbidden();
+
+        // 6. BUILDING_INCHARGE / FLOOR_INCHARGE cannot view other teachers' Question Paper reports
+        \App\Models\QuestionPaperTask::query()->create([
+            'campus_id' => $this->campus->id,
+            'faculty_id' => $this->faculty->id,
+            'assigned_by_user_id' => $admin->id,
+            'title' => 'Confidential NEET Paper',
+            'exam_type' => 'MAJOR',
+            'subject' => 'Physics',
+            'due_at' => now('Asia/Kolkata')->addDays(2),
+            'status' => 'ASSIGNED',
+        ]);
+        Sanctum::actingAs($bi);
+        $biQp = $this->getJson('/api/v1/question-papers/report')->assertOk();
+        $this->assertCount(0, $biQp->json('data.tasks') ?? []);
+
+        // 7. ACADEMIC_HEAD can issue warning & mark waiting in own wing (previously 403)
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::createFromFormat('Y-m-d H:i:s', "{$today} 09:05:00", 'Asia/Kolkata'));
+        $task = FacultyDprTask::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'credit_campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->room->id,
+            'schedule_date' => $today,
+            'task_type' => 'OFFLINE_CLASS',
+            'batch_display' => 'NEET-AH-1',
+            'subject' => 'Physics',
+            'start_time' => '09:00:00',
+            'end_time' => '10:00:00',
+            'duration_minutes' => 60,
+            'status' => ScheduleStatus::PUBLISHED,
+        ]);
+        Sanctum::actingAs($wingAh);
+        $this->postJson('/api/v1/floor/warnings', [
+            'floor_user_id' => $fi->id,
+            'building_id' => $this->building->id,
+            'warning_date' => $today,
+            'category' => 'MISSED_ENTRY',
+            'reason' => 'Follow up on delayed submission.',
+        ])->assertCreated();
+        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/mark-waiting", [
+            'waiting_reason' => 'Teacher ready outside room.',
+        ])->assertOk();
+
+        // 8. FLOOR_INCHARGE_ANONYMOUS redacts names in floor_warnings and blocks peer CSV sub_types
+        \App\Models\FloorInchargeWarning::query()->create([
+            'floor_user_id' => $fi->id,
+            'issued_by_user_id' => $admin->id,
+            'building_id' => $this->building->id,
+            'warning_date' => $today,
+            'week_start_date' => \Carbon\Carbon::parse($today, 'Asia/Kolkata')->startOfWeek(\Carbon\Carbon::MONDAY)->toDateString(),
+            'category' => 'MISSING_LOG',
+            'reason' => 'Self warning',
+            'status' => 'OPEN',
+        ]);
+        Sanctum::actingAs($fi);
+        $anonReport = $this->getJson("/api/v1/reports/floor-building?date_from={$today}&date_to={$today}")->assertOk();
+        $this->assertSame('FLOOR_INCHARGE_ANONYMOUS', $anonReport->json('data.viewer_mode'));
+        $this->assertSame('Self', $anonReport->json('data.floor_warnings.0.floor_user_name'));
+        $this->assertSame('Building Oversight', $anonReport->json('data.floor_warnings.0.issued_by_name'));
+        $this->assertSame([], $anonReport->json('data.room_delay_events'));
+
+        // 9. Re-submitting an on-time Question Paper after due_at keeps SUBMITTED_ON_TIME status
+        $teacherUser = $this->makeUser('t.qp@pcp.test', UserRole::TEACHER, $this->campus->id, false, ['teacher_portal']);
+        $this->faculty->forceFill(['user_id' => $teacherUser->id])->save();
+        $qpOnTime = \App\Models\QuestionPaperTask::query()->create([
+            'campus_id' => $this->campus->id,
+            'faculty_id' => $this->faculty->id,
+            'assigned_by_user_id' => $admin->id,
+            'title' => 'On-Time Paper',
+            'exam_type' => 'MINOR',
+            'subject' => 'Physics',
+            'due_at' => now('Asia/Kolkata')->subHour(),
+            'submitted_at' => now('Asia/Kolkata')->subHours(2),
+            'late_by_minutes' => 0,
+            'status' => 'SUBMITTED_ON_TIME',
+        ]);
+        Sanctum::actingAs($teacherUser);
+        $this->postJson("/api/v1/question-papers/{$qpOnTime->id}/submit", [
+            'submission_note' => 'Added final formatting note.',
+        ])->assertOk()->assertJsonPath('data.status', 'SUBMITTED_ON_TIME');
+
+        // 10. DispatchMonthlyCaLedgerCommand skips automatic re-dispatch when month already has RETURNED ledger
+        \App\Models\OperationalPolicy::current()->update([
+            'auto_send_ca_enabled' => true,
+            'ca_dispatch_day' => (int) now('Asia/Kolkata')->day,
+            'ca_dispatch_time' => '00:00',
+        ]);
+        \App\Models\FacultyPenaltyMonthlyLedger::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'billing_month' => $month,
+            'opening_carry_forward_points' => 0,
+            'month_fault_points' => 9,
+            'gross_points' => 9,
+            'points_per_half_cl' => 9,
+            'half_cl_units' => 1,
+            'cl_deducted' => 0.5,
+            'closing_carry_forward_points' => 0,
+            'ca_status' => 'RETURNED',
+            'sent_to_ca_at' => now()->subMinute(),
+        ]);
+        $this->artisan('penalties:dispatch-monthly-ca', ['--month' => $month])->assertSuccessful();
+        $this->assertSame(
+            'RETURNED',
+            \App\Models\FacultyPenaltyMonthlyLedger::query()
+                ->where('faculty_id', $this->faculty->id)
+                ->where('billing_month', $month)
+                ->value('ca_status')
+        );
+
+        // 11. Duplicate mail:sync schedule removed from routes/console.php (DomainMailServiceProvider owns it)
+        $mailSyncEvents = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())
+            ->filter(static fn ($ev): bool => str_contains((string) $ev->command, 'mail:sync'))
+            ->values();
+        $this->assertCount(2, $mailSyncEvents); // strictly --mode=shared + --mode=quotas
+
+        // 12. Teacher cannot submit DSP change request on a plan explicitly owned by another teacher
+        $otherTeacherUser = $this->makeUser('t.other@pcp.test', UserRole::TEACHER, $this->campus->id, false, ['teacher_portal']);
+        $otherFac = Faculty::query()->create([
+            'user_id' => $otherTeacherUser->id,
+            'home_campus_id' => $this->campus->id,
+            'faculty_code' => 'OTH-DSP-1',
+            'name' => 'Other DSP Teacher',
+            'subject' => 'Chemistry',
+            'monitoring_enabled' => true,
+        ]);
+        $ownedPlan = \App\Models\DspPlan::query()->create([
+            'campus_id' => $this->campus->id,
+            'owner_faculty_id' => $otherFac->id,
+            'batch_display' => 'OWNED-B1',
+            'subject' => 'Chemistry',
+            'title' => 'Owned Plan',
+            'start_date' => $today,
+            'total_lectures' => 1,
+            'total_planned_days' => 1,
+            'status' => 'ACTIVE',
+            'is_master_plan' => false,
+            'uploaded_by_user_id' => $admin->id,
+        ]);
+        Sanctum::actingAs($teacherUser);
+        $this->postJson('/api/v1/teacher/dsp-change-requests', [
+            'dsp_plan_id' => $ownedPlan->id,
+            'request_type' => 'EXTENSION',
+            'reason' => 'Trying to edit another teacher plan.',
+        ])->assertForbidden();
+
+        // 13. Approving EXTENSION change request also increments planned_minutes
+        $lec = \App\Models\DspLecture::query()->create([
+            'dsp_plan_id' => $ownedPlan->id,
+            'lecture_no' => 1,
+            'topic_name' => 'Mole Concept',
+            'topic_planned_days' => 1,
+            'planned_sessions' => 1,
+            'planned_minutes' => 80,
+            'planned_day_index' => 1,
+            'planned_date' => $today,
+        ]);
+        $changeReq = \App\Models\DspChangeRequest::query()->create([
+            'dsp_plan_id' => $ownedPlan->id,
+            'dsp_lecture_id' => $lec->id,
+            'requested_by_faculty_id' => $otherFac->id,
+            'request_type' => 'EXTENSION',
+            'requested_extra_sessions' => 2,
+            'reason' => 'Need 2 extra sessions.',
+            'status' => 'PENDING',
+        ]);
+        Sanctum::actingAs($admin);
+        $this->postJson("/api/v1/governance/dsp-change-requests/{$changeReq->id}/review", [
+            'decision' => 'APPROVED',
+        ])->assertOk();
+        $lec->refresh();
+        $this->assertSame(3, (int) $lec->planned_sessions);
+        $this->assertSame(240, (int) $lec->planned_minutes);
+
+        \Carbon\Carbon::setTestNow();
+    }
 }

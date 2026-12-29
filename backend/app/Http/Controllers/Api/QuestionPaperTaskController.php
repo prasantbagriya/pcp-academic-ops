@@ -259,21 +259,26 @@ final class QuestionPaperTaskController extends Controller
 
         $nowIst = Carbon::now(QuestionPaperTaskService::TZ);
         $dueIst = $task->due_at->copy()->setTimezone(QuestionPaperTaskService::TZ);
-        $isLate = $nowIst->greaterThan($dueIst);
-        $lateMins = $isLate ? max(1, (int) ceil($dueIst->diffInSeconds($nowIst) / 60)) : 0;
+        // Preserve original submission punctuality when an already-submitted paper's note/link is updated later.
+        $effectiveSubmitIst = $task->submitted_at !== null
+            ? $task->submitted_at->copy()->setTimezone(QuestionPaperTaskService::TZ)
+            : $nowIst;
+        $isLate = $effectiveSubmitIst->greaterThan($dueIst);
+        $lateMins = $isLate ? max(1, (int) ceil($dueIst->diffInSeconds($effectiveSubmitIst) / 60)) : 0;
         $newStatus = $isLate ? 'SUBMITTED_LATE' : 'SUBMITTED_ON_TIME';
 
         $effectiveLateMins = $task->status === 'VERIFIED'
             ? (int) $task->late_by_minutes
             : ($isLate ? ($task->submitted_at !== null ? (int) $task->late_by_minutes : $lateMins) : 0);
 
+        $isAlreadyVerified = $task->status === 'VERIFIED';
         $task->update([
-            'status' => $task->status === 'VERIFIED' ? 'VERIFIED' : $newStatus,
+            'status' => $isAlreadyVerified ? 'VERIFIED' : $newStatus,
             'submitted_at' => $task->submitted_at ?? QuestionPaperTaskService::toStorageTz($nowIst),
             'late_by_minutes' => $effectiveLateMins,
-            'submission_note' => isset($data['submission_note']) ? trim($data['submission_note']) : $task->submission_note,
-            'submission_link' => isset($data['submission_link']) && trim($data['submission_link']) !== '' ? trim($data['submission_link']) : $task->submission_link,
-            'question_count' => isset($data['question_count']) ? (int) $data['question_count'] : $task->question_count,
+            'submission_note' => (! $isAlreadyVerified && isset($data['submission_note'])) ? trim($data['submission_note']) : $task->submission_note,
+            'submission_link' => (! $isAlreadyVerified && isset($data['submission_link']) && trim($data['submission_link']) !== '') ? trim($data['submission_link']) : $task->submission_link,
+            'question_count' => (! $isAlreadyVerified && isset($data['question_count'])) ? (int) $data['question_count'] : $task->question_count,
         ]);
 
         if ($effectiveLateMins > 0) {
@@ -373,7 +378,11 @@ final class QuestionPaperTaskController extends Controller
 
         $updated = $this->paperService->recordCorrection($task, (int) $data['correction_count'], $data['correction_note'], $user);
         if (! empty($data['linked_notice_id'])) {
-            $notice = TeacherNotice::query()->find((int) $data['linked_notice_id']);
+            $noticeQuery = TeacherNotice::query()->whereKey((int) $data['linked_notice_id']);
+            if ($wingCampusId !== null) {
+                $noticeQuery->visibleInWing($wingCampusId);
+            }
+            $notice = $noticeQuery->first();
             if ($notice !== null && (int) $notice->faculty_id === (int) $task->faculty_id) {
                 $this->paperService->linkNotice($updated, $notice);
                 $updated = $updated->fresh(['campus:id,code,name', 'faculty:id,faculty_code,name,subject,home_campus_id', 'assignedBy:id,name', 'verifiedBy:id,name', 'delayPenaltyEntry:id,rule_code,status,total_points', 'correctionPenaltyEntry:id,rule_code,status,total_points', 'linkedNotice:id,reference_no,title,reply_status']);
@@ -456,7 +465,11 @@ final class QuestionPaperTaskController extends Controller
 
         $safeCsv = static function (mixed $v): string {
             $s = (string) ($v ?? '');
-            if ($s !== '' && in_array($s[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            $trimmed = ltrim($s, " \t\r\n");
+            if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@'], true)) {
+                return "'".$s;
+            }
+            if ($s !== '' && in_array($s[0], ["\t", "\r", "\n"], true)) {
                 return "'".$s;
             }
 

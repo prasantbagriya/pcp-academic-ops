@@ -502,32 +502,34 @@ final class GovernanceController extends Controller
         $masterPlanId = (! $isMasterPlan && isset($data['master_plan_id']) && (int) $data['master_plan_id'] > 0)
             ? (int) $data['master_plan_id']
             : null;
-        if ($masterPlanId !== null && $lectures === []) {
+        if ($masterPlanId !== null) {
             $masterPlan = DspPlan::query()->with('lectures')->find($masterPlanId);
             if ($masterPlan === null || ! ($masterPlan->is_master_plan ?? false) || (int) $masterPlan->campus_id !== (int) $data['campus_id']) {
                 return response()->json(['success' => false, 'message' => 'Selected Master Lecture Plan does not belong to this wing.'], 422);
             }
-            try {
-                $plan = $this->dspService->assignMasterPlanToBatch(
-                    masterPlan: $masterPlan,
-                    batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
-                    batchDisplay: $batchDisplay,
-                    ownerFacultyId: isset($data['owner_faculty_id']) ? (int) $data['owner_faculty_id'] : null,
-                    startDate: $data['start_date'],
-                    actorUserId: $user->id,
-                    defaultMinutesPerLecture: isset($data['default_minutes_per_lecture']) ? (int) $data['default_minutes_per_lecture'] : null,
-                    targetEndDate: $data['target_end_date'] ?? null,
-                    classLabel: $classLabel,
-                );
-            } catch (\InvalidArgumentException $e) {
-                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
-            }
+            if ($lectures === []) {
+                try {
+                    $plan = $this->dspService->assignMasterPlanToBatch(
+                        masterPlan: $masterPlan,
+                        batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+                        batchDisplay: $batchDisplay,
+                        ownerFacultyId: isset($data['owner_faculty_id']) ? (int) $data['owner_faculty_id'] : null,
+                        startDate: $data['start_date'],
+                        actorUserId: $user->id,
+                        defaultMinutesPerLecture: isset($data['default_minutes_per_lecture']) ? (int) $data['default_minutes_per_lecture'] : null,
+                        targetEndDate: $data['target_end_date'] ?? null,
+                        classLabel: $classLabel,
+                    );
+                } catch (\InvalidArgumentException $e) {
+                    return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+                }
 
-            return response()->json([
-                'success' => true,
-                'message' => "Assigned Master Plan '{$masterPlan->title}' to {$plan->batch_display} with {$plan->total_lectures} lecture(s).",
-                'data' => $plan->load(['campus:id,code,name', 'lectures']),
-            ], 201);
+                return response()->json([
+                    'success' => true,
+                    'message' => "Assigned Master Plan '{$masterPlan->title}' to {$plan->batch_display} with {$plan->total_lectures} lecture(s).",
+                    'data' => $plan->load(['campus:id,code,name', 'lectures']),
+                ], 201);
+            }
         }
 
         if ($lectures === []) {
@@ -627,6 +629,14 @@ final class GovernanceController extends Controller
                 $errors[] = 'Batch name is required.';
                 continue;
             }
+            $assignBatchId = isset($item['batch_id']) && (int) $item['batch_id'] > 0 ? (int) $item['batch_id'] : null;
+            if ($assignBatchId !== null) {
+                $batchCampusId = \App\Models\Batch::query()->whereKey($assignBatchId)->value('campus_id');
+                if ($batchCampusId === null || (int) $batchCampusId !== (int) $plan->campus_id) {
+                    $errors[] = "Batch #{$assignBatchId} does not belong to this plan's wing.";
+                    continue;
+                }
+            }
             $ownerFid = isset($item['owner_faculty_id']) && (int) $item['owner_faculty_id'] > 0 ? (int) $item['owner_faculty_id'] : null;
             if ($wingCampusId !== null && $ownerFid !== null) {
                 $fac = Faculty::query()->with('campusAssignments')->find($ownerFid);
@@ -638,7 +648,7 @@ final class GovernanceController extends Controller
             try {
                 $created[] = $this->dspService->assignMasterPlanToBatch(
                     masterPlan: $plan,
-                    batchId: isset($item['batch_id']) ? (int) $item['batch_id'] : null,
+                    batchId: $assignBatchId,
                     batchDisplay: $bName,
                     ownerFacultyId: $ownerFid,
                     startDate: (string) $item['start_date'],
@@ -1026,10 +1036,15 @@ final class GovernanceController extends Controller
 
             if ($data['decision'] === 'APPROVED' && $locked->request_type === 'EXTENSION' && $locked->lecture !== null) {
                 $extra = max(1, (int) $locked->requested_extra_sessions);
-                $nextSess = max(1, (int) ($locked->lecture->planned_sessions ?: $locked->lecture->topic_planned_days ?: 1)) + $extra;
+                $prevSess = max(1, (int) ($locked->lecture->planned_sessions ?: $locked->lecture->topic_planned_days ?: 1));
+                $nextSess = $prevSess + $extra;
+                $defaultPerLec = (int) ($locked->plan?->default_minutes_per_lecture ?: 80);
+                $prevMins = (int) ($locked->lecture->planned_minutes ?: ($prevSess * $defaultPerLec));
+                $nextMins = $prevMins + ($extra * $defaultPerLec);
                 $locked->lecture->update([
                     'planned_sessions' => $nextSess,
                     'topic_planned_days' => $nextSess,
+                    'planned_minutes' => $nextMins,
                 ]);
                 if ($locked->plan !== null) {
                     app(\App\Services\DspTrackingEngineService::class)->recomputePlanSchedule($locked->plan);
@@ -2024,6 +2039,10 @@ final class GovernanceController extends Controller
         $fromDate = (string) ($data['from_date'] ?? $data['leave_date']);
         $toDate = (string) ($data['to_date'] ?? $fromDate);
 
+        $effectiveStatus = (! $isAdmin && $targetUser !== null && $targetUser->id === $actor->id)
+            ? 'PENDING'
+            : ($data['status'] ?? 'APPROVED');
+
         $createdLeaves = $this->leaveService->createLeavesForRange(
             faculty: $faculty,
             targetUser: $targetUser,
@@ -2035,7 +2054,7 @@ final class GovernanceController extends Controller
                 'leave_scope' => $data['leave_scope'] ?? (($data['leave_type'] === 'HALF_CL') ? 'HALF_FIRST' : 'FULL_DAY'),
                 'start_time' => $data['start_time'] ?? null,
                 'end_time' => $data['end_time'] ?? null,
-                'status' => $data['status'] ?? 'APPROVED',
+                'status' => $effectiveStatus,
                 'source' => $data['source'] ?? 'MANUAL',
                 'reason' => $data['reason'] ?? null,
             ],
@@ -2092,8 +2111,27 @@ final class GovernanceController extends Controller
         $leave->loadMissing(['faculty', 'user']);
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         if (! $isAdmin) {
-            $wingId = $actor->wingRestrictedCampusId();
+            $leaveStatusUpper = strtoupper((string) ($leave->status ?: 'PENDING'));
+            $requestedStatus = strtoupper((string) $request->input('status'));
             $leaveDateStr = $leave->leave_date->toDateString();
+            $isOwnLeave = $leave->user_id !== null && (int) $leave->user_id === $actor->id;
+            $isOwnCancel = $isOwnLeave
+                && $requestedStatus === 'CANCELLED'
+                && ($leaveStatusUpper === 'PENDING' || $leaveDateStr > now('Asia/Kolkata')->toDateString());
+
+            // Non-admins can NEVER approve or reject their own leave or superior/peer admin leaves.
+            if ($isOwnLeave && ! $isOwnCancel) {
+                return response()->json(['success' => false, 'message' => 'Forbidden: you cannot approve or reject your own leave request.'], 403);
+            }
+            if (
+                ! $isOwnCancel
+                && $leave->user !== null
+                && ($leave->user->isSuperAdmin() || in_array($leave->user->role, [UserRole::ACADEMIC_HEAD, UserRole::CA_ACCOUNTS, UserRole::PLATFORM_OWNER], true))
+            ) {
+                return response()->json(['success' => false, 'message' => 'Forbidden: only Super Admin can change status for this staff role.'], 403);
+            }
+
+            $wingId = $actor->wingRestrictedCampusId();
             $isPureBi = $actor->isBuildingIncharge() && ! $actor->hasPermission('ocs_scheduler', 'reports_all_faculty');
             $allowedBiBuildings = $actor->isBuildingIncharge()
                 ? array_values(array_unique(array_merge(
@@ -2101,7 +2139,9 @@ final class GovernanceController extends Controller
                     $this->leaveService->coveringBuildingIdsForIncharge($actor, $leaveDateStr),
                 )))
                 : [];
+            $isSchedulerOnly = ! $actor->isAcademicHead() && $actor->role === UserRole::SCHEDULER;
             $matchesWing = ! $isPureBi
+                && ! ($isSchedulerOnly && $leave->user?->role === UserRole::BUILDING_INCHARGE)
                 && (
                     ($leave->faculty !== null && $wingId !== null && $leave->faculty->isVisibleInCampus($wingId))
                     || ($leave->user !== null && $wingId !== null && (int) $leave->user->campus_id === $wingId)
@@ -2110,12 +2150,9 @@ final class GovernanceController extends Controller
                 ? $leave->user->loadMissing('assignedBuildings')->assignedBuildingIds()
                 : [];
             $matchesBi = $actor->isBuildingIncharge()
+                && $leave->user?->role === UserRole::FLOOR_INCHARGE
                 && $targetUserBuildings !== []
                 && array_intersect($targetUserBuildings, $allowedBiBuildings) !== [];
-            $leaveStatusUpper = strtoupper((string) ($leave->status ?: 'PENDING'));
-            $isOwnCancel = (int) $leave->user_id === $actor->id
-                && strtoupper((string) $request->input('status')) === 'CANCELLED'
-                && ($leaveStatusUpper === 'PENDING' || $leaveDateStr > now('Asia/Kolkata')->toDateString());
             if (! $matchesWing && ! $matchesBi && ! $isOwnCancel) {
                 return response()->json(['success' => false, 'message' => 'Forbidden: outside your assigned scope.'], 403);
             }
@@ -2422,11 +2459,12 @@ final class GovernanceController extends Controller
         ]);
 
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
+        $isWingHead = $actor->isAcademicHead();
         $wingId = $actor->wingRestrictedCampusId();
-        if (! $isAdmin && ($wingId === null || $wingId !== (int) $data['campus_id'])) {
+        if (! $isAdmin && (! $isWingHead || $wingId === null || $wingId !== (int) $data['campus_id'])) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: only Super Admin, Academic Head, or assigned Wing Admin can delegate scheduler/building cover.',
+                'message' => 'Forbidden: only Super Admin or the assigned Wing Academic Head can delegate scheduler/building cover.',
             ], 403);
         }
 
@@ -2442,14 +2480,20 @@ final class GovernanceController extends Controller
         $origUser = User::query()->findOrFail((int) $data['original_user_id']);
         $replUser = User::query()->with('pushSubscriptions')->findOrFail((int) $data['replacement_user_id']);
 
-        if ($origUser->role === UserRole::PLATFORM_OWNER || $origUser->role === UserRole::TEACHER) {
+        $allowedDelegationRoles = [
+            UserRole::SCHEDULER,
+            UserRole::BUILDING_INCHARGE,
+            UserRole::ACADEMIC_HEAD,
+            UserRole::ADMIN_HEAD,
+        ];
+        if (! in_array($origUser->role, $allowedDelegationRoles, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Select a Scheduler, Building Incharge, or Admin account as the original staff member.',
             ], 422);
         }
 
-        if (! $replUser->is_active || $replUser->role === UserRole::TEACHER || $replUser->role === UserRole::PLATFORM_OWNER) {
+        if (! $replUser->is_active || ! in_array($replUser->role, $allowedDelegationRoles, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Select an active Scheduler, Building Incharge, or Admin user as covering backup.',
@@ -2492,8 +2536,9 @@ final class GovernanceController extends Controller
     {
         $actor = $request->user();
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
+        $isWingHead = $actor->isAcademicHead();
         $wingId = $actor->wingRestrictedCampusId();
-        if (! $isAdmin && ($wingId === null || $wingId !== (int) $override->campus_id)) {
+        if (! $isAdmin && (! $isWingHead || $wingId === null || $wingId !== (int) $override->campus_id)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 

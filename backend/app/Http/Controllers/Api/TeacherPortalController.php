@@ -1845,14 +1845,22 @@ final class TeacherPortalController extends Controller
 
         $ownsOrSubmitted = ($hasPlanCols && (int) $plan->owner_faculty_id === (int) $faculty->id)
             || ($hasSubCol && (int) $plan->submitted_by_faculty_id === (int) $faculty->id);
-        $inActiveHomeCampus = $faculty->home_campus_id !== null
+        $isUnassignedInOwnWing = ($hasPlanCols ? $plan->owner_faculty_id === null : true)
+            && ($hasSubCol ? $plan->submitted_by_faculty_id === null : true)
+            && $faculty->home_campus_id !== null
             && (int) $plan->campus_id === (int) $faculty->home_campus_id
             && (string) $plan->status === 'ACTIVE';
+        $taughtAsSubstitute = ! $ownsOrSubmitted
+            && Schema::hasTable('dsp_lecture_sessions')
+            && \App\Models\DspLectureSession::query()
+                ->where('dsp_plan_id', $plan->id)
+                ->where('taught_by_faculty_id', $faculty->id)
+                ->exists();
 
-        if (! $ownsOrSubmitted && ! $inActiveHomeCampus) {
+        if (! $ownsOrSubmitted && ! $isUnassignedInOwnWing && ! $taughtAsSubstitute) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: you can only submit revision requests for lecture plans assigned to you or active in your wing.',
+                'message' => 'Forbidden: you can only submit revision requests for lecture plans assigned to you, unassigned in your wing, or taught by you as substitute.',
             ], 403);
         }
 

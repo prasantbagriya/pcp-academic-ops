@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  BarChart3,
   Building2,
   CalendarDays,
   CalendarOff,
@@ -1052,35 +1051,28 @@ export default function FloorQueuePage() {
               tone: (queueSummary?.unsubmitted_overdue_count ?? 0) > 0 ? "rose" : "default",
             },
           ]}
-          actions={[
-            {
-              label: `Queue${stats.pending + stats.exitPending > 0 ? ` (${stats.pending + stats.exitPending})` : ""}`,
-              icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
-              active: activeTab === "queue",
-              onClick: () => setActiveTab("queue"),
-            },
-            ...(canManageFloorCoverage
+          actions={
+            canManageFloorCoverage || activeTab !== "queue"
               ? [
                   {
-                    label: `Leave & Coverage${covAlertCount > 0 ? ` (${covAlertCount})` : ""}`,
-                    icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
-                    active: activeTab === "coverage",
-                    onClick: () => setActiveTab("coverage"),
+                    label: `Queue${stats.pending + stats.exitPending > 0 ? ` (${stats.pending + stats.exitPending})` : ""}`,
+                    icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
+                    active: activeTab === "queue",
+                    onClick: () => setActiveTab("queue"),
                   },
+                  ...(canManageFloorCoverage
+                    ? [
+                        {
+                          label: `Leave & Coverage${covAlertCount > 0 ? ` (${covAlertCount})` : ""}`,
+                          icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
+                          active: activeTab === "coverage",
+                          onClick: () => setActiveTab("coverage"),
+                        },
+                      ]
+                    : []),
                 ]
-              : []),
-            {
-              label: "Weekly Report",
-              icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" />,
-              active: activeTab === "weekly_report",
-              onClick: () => setActiveTab("weekly_report"),
-            },
-            {
-              label: isBuildingRole ? "Oversight" : "Reports",
-              icon: <BarChart3 className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
-              href: "/reports",
-            },
-          ]}
+              : []
+          }
         />
       </div>
 

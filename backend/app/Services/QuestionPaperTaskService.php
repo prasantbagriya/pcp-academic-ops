@@ -542,7 +542,7 @@ final class QuestionPaperTaskService
         $wingCampusId = $viewer->wingRestrictedCampusId();
         $campusId = $wingCampusId ?? (isset($params['campus_id']) && (int) $params['campus_id'] > 0 ? (int) $params['campus_id'] : null);
         $facultyId = isset($params['faculty_id']) && (int) $params['faculty_id'] > 0 ? (int) $params['faculty_id'] : null;
-        if ($viewer->isTeacher() && ! self::canAssignOrManage($viewer)) {
+        if (! self::canAssignOrManage($viewer) && ! $viewer->hasPermission('reports_all_faculty')) {
             $facultyId = $viewer->faculty?->id ?? -1;
         }
 

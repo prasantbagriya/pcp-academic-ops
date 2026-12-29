@@ -99,6 +99,7 @@ final class FloorMonitoringController extends Controller
         if ($isFloorViewer) {
             if (count($fiBuildingIds) === 0) {
                 // Fail closed only when a Floor Incharge has neither assigned buildings nor a campus scope.
+                // Campus-wide Floor Incharges (e.g. floor.parc@pcp.edu) monitor all buildings in their campus.
                 if ($campusId === null) {
                     $allowedBuildingIds = [-1];
                 }
@@ -597,7 +598,7 @@ final class FloorMonitoringController extends Controller
     public function markWaiting(Request $request, FacultyDprTask $task): JsonResponse
     {
         $user = $request->user();
-        if (! $user->isFloorIncharge() && ! $user->isBuildingIncharge() && ! $user->isAdminHead()) {
+        if (! $user->isFloorIncharge() && ! $user->isBuildingIncharge() && ! $user->isAcademicHead() && ! $user->isAdminHead()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: only Floor Incharge, Building Incharge, or Academic Head can mark waiting state.',
@@ -619,12 +620,6 @@ final class FloorMonitoringController extends Controller
         }
         if ($denied = $this->authorizeTaskScope($user, $task)) {
             return $denied;
-        }
-        if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Conditional lock: This slot is still in Draft and cannot be monitored until published.',
-            ], 422);
         }
 
         $nowIst = now('Asia/Kolkata');
@@ -1407,8 +1402,17 @@ final class FloorMonitoringController extends Controller
             ], 422);
         }
 
+        $warningDate = ! empty($validated['warning_date'])
+            ? Carbon::parse((string) $validated['warning_date'], 'Asia/Kolkata')
+            : ($task ? $task->schedule_date->copy() : now('Asia/Kolkata'));
+        $warningDateStr = $warningDate->toDateString();
+
+        $isBiScoped = ($actor->isBuildingIncharge() || $actor->hasPermission('building_incharge'))
+            && ! $actor->isAdminHead()
+            && ! $actor->isAcademicHead();
+
         $wingCampusId = $actor->wingRestrictedCampusId();
-        if ($wingCampusId !== null) {
+        if ($wingCampusId !== null && ! $isBiScoped) {
             if (! $targetFloorUser->isVisibleInCampus($wingCampusId)) {
                 return response()->json([
                     'success' => false,
@@ -1426,12 +1430,7 @@ final class FloorMonitoringController extends Controller
             }
         }
 
-        $warningDate = ! empty($validated['warning_date'])
-            ? Carbon::parse((string) $validated['warning_date'], 'Asia/Kolkata')
-            : ($task ? $task->schedule_date->copy() : now('Asia/Kolkata'));
-        $warningDateStr = $warningDate->toDateString();
-
-        if (($actor->isBuildingIncharge() || $actor->hasPermission('building_incharge')) && ! $actor->isAdminHead()) {
+        if ($isBiScoped) {
             $coveringIds = $this->leaveService->coveringBuildingIdsForIncharge($actor, $warningDateStr);
             $allowed = array_values(array_unique(array_merge($actor->assignedBuildingIds(), $coveringIds)));
             if ($allowed === [] || $buildingId === null || ! in_array((int) $buildingId, $allowed, true)) {
@@ -1495,7 +1494,7 @@ final class FloorMonitoringController extends Controller
                 ['field' => 'Issued By', 'old' => '—', 'new' => $actor->name],
             ],
             actor: $actor,
-            targetUrl: '/floor?tab=report',
+            targetUrl: '/floor?tab=weekly_report',
         );
 
         return response()->json([
@@ -1735,9 +1734,9 @@ final class FloorMonitoringController extends Controller
             ], 403);
         }
         if ($user->isFloorIncharge() && $user->assigned_floor !== null && trim($user->assigned_floor) !== '') {
-            $taskFloor = $task->room?->floor_label
-                ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label'];
-            if ($taskFloor !== trim($user->assigned_floor)) {
+            $taskFloor = trim((string) ($task->room?->floor_label
+                ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label']));
+            if (strcasecmp($taskFloor, trim($user->assigned_floor)) !== 0) {
                 return response()->json([
                     'success' => false,
                     'message' => "Forbidden: Floor Incharge is assigned specifically to {$user->assigned_floor}.",

@@ -231,6 +231,23 @@ final class FloorAccountabilityReportService
                 leaveCtx: $userLeaveContext($viewer->id),
             );
 
+            $anonWarnings = array_map(static fn (array $w): array => [
+                ...$w,
+                'floor_user_name' => 'Self',
+                'issued_by_name' => 'Building Oversight',
+            ], $serializedWarnings);
+            $anonDefaults = array_map(static fn (array $d): array => [
+                ...$d,
+                'batch_display' => 'Redacted',
+                'logged_by_user_id' => null,
+                'logged_by_name' => 'Self',
+                'corrected_by_name' => $d['corrected_by_name'] !== null ? 'Oversight' : null,
+            ], $summary['floor_default_events']);
+            $anonRoomDelays = array_map(static fn (array $r): array => [
+                ...$r,
+                'batch_display' => 'Redacted',
+            ], $summary['room_delay_events']);
+
             return [
                 'viewer_mode' => 'FLOOR_INCHARGE_ANONYMOUS',
                 'teacher_identities_redacted' => true,
@@ -243,9 +260,9 @@ final class FloorAccountabilityReportService
                 'selected_building_incharge' => null,
                 'kpis' => $summary['kpis'],
                 'daily_rows' => $summary['daily_rows'],
-                'room_delay_events' => $summary['room_delay_events'],
-                'floor_default_events' => $summary['floor_default_events'],
-                'floor_warnings' => $serializedWarnings,
+                'room_delay_events' => $anonRoomDelays,
+                'floor_default_events' => $anonDefaults,
+                'floor_warnings' => $anonWarnings,
                 'floor_incharges_comparison' => [],
                 'building_incharges_comparison' => [],
                 'building_summary' => [],

@@ -69,13 +69,35 @@ final class LiveClassesController extends Controller
         if ($isFloorViewer && $allowedBuildingIds === [] && $user->assigned_building_id !== null) {
             $allowedBuildingIds = [(int) $user->assigned_building_id];
         }
+        if ($isBuildingViewer) {
+            $coveringIds = $this->leaveService->coveringBuildingIdsForIncharge($user, $date);
+            $allowedBuildingIds = array_values(array_unique(array_merge($allowedBuildingIds, $coveringIds)));
+        }
+        if ($isBuildingViewer && $allowedBuildingIds === []) {
+            // Fail closed when a Building Incharge has no assigned/covered buildings.
+            $allowedBuildingIds = [-1];
+        }
+        if ($isFloorViewer && $allowedBuildingIds === [] && $user->campus_id === null) {
+            // Fail closed when a Floor Incharge has neither assigned buildings nor a campus scope.
+            $allowedBuildingIds = [-1];
+        }
         $floorLabelLock = ($isFloorViewer && trim((string) $user->assigned_floor) !== '')
             ? trim((string) $user->assigned_floor)
             : null;
 
         $campuses = Campus::query()
             ->where('is_active', true)
-            ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+            ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('id', $wingCampusId))
+            ->when($isBuildingViewer, function ($q) use ($allowedBuildingIds): void {
+                $bldCampusIds = Building::query()
+                    ->whereIn('id', $allowedBuildingIds)
+                    ->pluck('campus_id')
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+                $q->whereIn('id', $bldCampusIds !== [] ? $bldCampusIds : [-1]);
+            })
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get(['id', 'code', 'name', 'short_name']);

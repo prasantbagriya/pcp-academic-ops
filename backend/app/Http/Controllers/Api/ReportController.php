@@ -64,7 +64,7 @@ final class ReportController extends Controller
         $isAnonSelf = ($report['viewer_mode'] ?? '') === 'FLOOR_INCHARGE_ANONYMOUS';
         $subType = strtolower(trim((string) $request->query('sub_type', $isAnonSelf ? 'daily_rows' : 'floor_incharges')));
 
-        if ($isAnonSelf && in_array($subType, ['floor_incharges', 'building_incharges', 'building_summary', 'floor_logs'], true)) {
+        if ($isAnonSelf && in_array($subType, ['floor_incharges', 'building_incharges', 'building_summary', 'floor_logs', 'floor_defaults', 'room_delays'], true)) {
             $subType = 'daily_rows';
         }
 
@@ -406,6 +406,7 @@ final class ReportController extends Controller
 
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
             'X-Export-Row-Limit' => (string) $maxRows,
             'X-Export-Truncated' => $truncated ? 'true' : 'false',
         ];
@@ -435,7 +436,11 @@ final class ReportController extends Controller
                             $v = json_encode($v, JSON_UNESCAPED_UNICODE) ?: '';
                         }
                         $str = (string) ($v ?? '');
-                        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                        $trimmed = ltrim($str, " \t\r\n");
+                        if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@'], true)) {
+                            return "'".$str;
+                        }
+                        if ($str !== '' && in_array($str[0], ["\t", "\r", "\n"], true)) {
                             return "'".$str;
                         }
 

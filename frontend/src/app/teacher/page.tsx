@@ -1158,8 +1158,8 @@ export default function TeacherPortalPage() {
             },
           ]}
           rightSlot={
-            <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
-              {(schedule?.is_teacher_owner || !canPreviewFaculty) && (
+            (schedule?.is_teacher_owner || !canPreviewFaculty) ? (
+              <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
                 <button
                   type="button"
                   onClick={() => {
@@ -1172,18 +1172,8 @@ export default function TeacherPortalPage() {
                   <CalendarOff className="w-3.5 h-3.5" strokeWidth={1.6} />
                   <span>Request Leave</span>
                 </button>
-              )}
-              {canEditEod && reportableTasks.length > 0 && tab !== "eod" && (
-                <button
-                  type="button"
-                  onClick={() => setTab("eod")}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
-                >
-                  <ClipboardCheck className="w-3.5 h-3.5" strokeWidth={1.6} />
-                  <span>Submit EOD</span>
-                </button>
-              )}
-            </div>
+              </div>
+            ) : undefined
           }
           stats={
             schedule?.faculty
@@ -1258,15 +1248,19 @@ export default function TeacherPortalPage() {
               active: tab === "eod",
               onClick: () => setTab("eod"),
             },
-            {
-              label: "My Plan",
-              icon: <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />,
-              active: tab === "my_plan",
-              onClick: () => {
-                setTab("my_plan");
-                void loadTeacherDspPlans();
-              },
-            },
+            ...(canPreviewFaculty && !schedule?.is_teacher_owner
+              ? [
+                  {
+                    label: "My Plan",
+                    icon: <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />,
+                    active: tab === "my_plan",
+                    onClick: () => {
+                      setTab("my_plan");
+                      void loadTeacherDspPlans();
+                    },
+                  },
+                ]
+              : []),
             {
               label: `Q. Papers${paperSummary.total > 0 ? ` (${paperSummary.pending > 0 ? `${paperSummary.pending} pend` : paperSummary.total})` : ""}`,
               icon: <FileText className="w-3.5 h-3.5 shrink-0" />,
@@ -1279,12 +1273,16 @@ export default function TeacherPortalPage() {
               active: tab === "history",
               onClick: () => setTab("history"),
             },
-            {
-              label: `Notices (${schedule?.notices_count ?? 0})`,
-              icon: <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />,
-              active: tab === "notices",
-              onClick: () => setTab("notices"),
-            },
+            ...(canPreviewFaculty && !schedule?.is_teacher_owner
+              ? [
+                  {
+                    label: `Notices (${schedule?.notices_count ?? 0})`,
+                    icon: <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />,
+                    active: tab === "notices",
+                    onClick: () => setTab("notices"),
+                  },
+                ]
+              : []),
           ]}
           footerNote={
             win ? (

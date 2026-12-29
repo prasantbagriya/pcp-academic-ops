@@ -1107,8 +1107,35 @@ final class ResolutionAndNoticeController extends Controller
                     ->whereKey($notice->id)
                     ->activeForProfileAndReports()
                     ->exists();
-                if (! $isActiveForCa) {
-                    abort(403, 'Forbidden: Rejected notices are excluded from CA / Accounts records.');
+                $isCaRelevant = $notice->category === 'CL_DEDUCTION_NOTICE';
+                if (! $isCaRelevant && \Illuminate\Support\Facades\Schema::hasTable('faculty_penalty_monthly_ledgers')) {
+                    $noticeMonth = $notice->notice_date?->format('Y-m');
+                    if ($noticeMonth !== null) {
+                        $isCaRelevant = \App\Models\FacultyPenaltyMonthlyLedger::query()
+                            ->where('faculty_id', $notice->faculty_id)
+                            ->where('billing_month', $noticeMonth)
+                            ->whereIn('ca_status', ['SENT_TO_CA', 'APPROVED'])
+                            ->exists();
+                    }
+                    if (! $isCaRelevant && \Illuminate\Support\Facades\Schema::hasTable('faculty_penalty_entries')) {
+                        $billingMonths = \App\Models\FacultyPenaltyEntry::query()
+                            ->where('linked_notice_id', $notice->id)
+                            ->pluck('billing_month')
+                            ->filter()
+                            ->unique()
+                            ->values()
+                            ->all();
+                        if ($billingMonths !== []) {
+                            $isCaRelevant = \App\Models\FacultyPenaltyMonthlyLedger::query()
+                                ->where('faculty_id', $notice->faculty_id)
+                                ->whereIn('billing_month', $billingMonths)
+                                ->whereIn('ca_status', ['SENT_TO_CA', 'APPROVED'])
+                                ->exists();
+                        }
+                    }
+                }
+                if (! $isActiveForCa || ! $isCaRelevant) {
+                    abort(403, 'Forbidden: CA / Accounts can download only active CL deduction notices or notices linked to submitted monthly payroll statements.');
                 }
             }
             $wingCampusId = $user->wingRestrictedCampusId();

@@ -36,6 +36,13 @@ final class SettingsAndGovernanceController extends Controller
 
     public function showSettings(Request $request): JsonResponse
     {
+        if ($request->user()->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Support Owner accounts cannot access institutional policy settings.',
+            ], 403);
+        }
+
         $policy = OperationalPolicy::current()->loadMissing('updatedBy:id,name');
         $wingCampusId = $request->user()->wingRestrictedCampusId();
 

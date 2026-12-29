@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -92,6 +92,52 @@ export default function LoginPage() {
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [captchaCfg, setCaptchaCfg] = useState<SupportCaptchaPublicConfig | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      !captchaCfg?.enabled ||
+      !captchaCfg.auth_enabled ||
+      captchaCfg.provider !== "turnstile" ||
+      (mode !== "login" && !(mode === "forgot" && phoneStep === "lookup"))
+    ) {
+      return;
+    }
+    const action = mode === "forgot" ? "phone_lookup" : "login";
+    const renderWidget = () => {
+      if (!turnstileRef.current || !window.turnstile) return;
+      if (turnstileWidgetIdRef.current && window.turnstile.remove) {
+        window.turnstile.remove(turnstileWidgetIdRef.current);
+      }
+      setTurnstileToken("");
+      turnstileWidgetIdRef.current = window.turnstile.render(turnstileRef.current, {
+        sitekey: captchaCfg.site_key,
+        action,
+        callback: (tok) => setTurnstileToken(tok),
+        "expired-callback": () => setTurnstileToken(""),
+      });
+    };
+    if (window.turnstile) {
+      renderWidget();
+      return;
+    }
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-pcp-captcha="turnstile"]'
+    );
+    if (existing) {
+      existing.addEventListener("load", renderWidget, { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    script.async = true;
+    script.defer = true;
+    script.dataset.pcpCaptcha = "turnstile";
+    script.onload = renderWidget;
+    document.head.appendChild(script);
+  }, [captchaCfg, mode, phoneStep]);
 
   useEffect(() => {
     const existing = getStoredUser();
@@ -142,7 +188,9 @@ export default function LoginPage() {
     try {
       const captchaToken =
         captchaCfg?.enabled && captchaCfg.auth_enabled
-          ? await executeCaptchaToken(captchaCfg, "login")
+          ? captchaCfg.provider === "turnstile"
+            ? turnstileToken
+            : await executeCaptchaToken(captchaCfg, "login")
           : "";
       const res = await apiRequest<{
         success: boolean;
@@ -235,7 +283,9 @@ export default function LoginPage() {
     try {
       const captchaToken =
         captchaCfg?.enabled && captchaCfg.auth_enabled
-          ? await executeCaptchaToken(captchaCfg, "phone_lookup")
+          ? captchaCfg.provider === "turnstile"
+            ? turnstileToken
+            : await executeCaptchaToken(captchaCfg, "phone_lookup")
           : "";
       const lookup = await apiRequest<{
         success: boolean;
@@ -480,6 +530,10 @@ export default function LoginPage() {
                   </div>
                 </div>
 
+                {captchaCfg?.enabled && captchaCfg.auth_enabled && captchaCfg.provider === "turnstile" && (
+                  <div ref={turnstileRef} className="flex justify-center" />
+                )}
+
                 {error && (
                   <div role="alert" className="p-3 sm:p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
                     {error}
@@ -614,6 +668,9 @@ export default function LoginPage() {
                       />
                     </div>
                   </div>
+                  {captchaCfg?.enabled && captchaCfg.auth_enabled && captchaCfg.provider === "turnstile" && (
+                    <div ref={turnstileRef} className="flex justify-center" />
+                  )}
                   <button
                     type="submit"
                     disabled={resetBusy}

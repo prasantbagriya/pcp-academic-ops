@@ -193,10 +193,10 @@ interface BuildingFloorViewData {
       room_id: number;
       room_no: string;
       room_type: string;
-      morning_status: "CLASS" | "RECORDING" | "SELF_STUDY";
+      morning_status: string;
       morning_batch: string | null;
       morning_faculty: string | null;
-      evening_status: "CLASS" | "RECORDING" | "SELF_STUDY";
+      evening_status: string;
       evening_batch: string | null;
       evening_faculty: string | null;
     }>;
@@ -2156,7 +2156,7 @@ export default function OcsMatrixPage() {
                       </h3>
                     </div>
                     <span className="text-[11px] text-slate-500">
-                      Morning vs Evening Occupancy (Class vs Self Study)
+                      Morning vs Evening Occupancy (Scheduled vs Free Room)
                     </span>
                   </div>
 
@@ -2226,15 +2226,15 @@ export default function OcsMatrixPage() {
                                         <span className="text-slate-400">AM:</span>
                                         <span
                                           className={`px-1 rounded font-semibold ${
-                                            rm.morning_status === "SELF_STUDY"
-                                              ? "bg-slate-100 text-slate-600"
+                                            rm.morning_status === "FREE"
+                                              ? "bg-slate-100 text-slate-500"
                                               : rm.morning_status === "RECORDING"
                                               ? "bg-[#99A637]/20 text-[#495113]"
                                               : "bg-[#3B4FBF]/15 text-[#3B4FBF]"
                                           }`}
                                         >
-                                          {rm.morning_status === "SELF_STUDY"
-                                            ? "SELF STUDY"
+                                          {rm.morning_status === "FREE"
+                                            ? "FREE"
                                             : rm.morning_faculty || rm.morning_status}
                                         </span>
                                       </div>
@@ -2242,15 +2242,15 @@ export default function OcsMatrixPage() {
                                         <span className="text-slate-400">PM:</span>
                                         <span
                                           className={`px-1 rounded font-semibold ${
-                                            rm.evening_status === "SELF_STUDY"
-                                              ? "bg-slate-100 text-slate-600"
+                                            rm.evening_status === "FREE"
+                                              ? "bg-slate-100 text-slate-500"
                                               : rm.evening_status === "RECORDING"
                                               ? "bg-[#99A637]/20 text-[#495113]"
                                               : "bg-[#3B4FBF]/15 text-[#3B4FBF]"
                                           }`}
                                         >
-                                          {rm.evening_status === "SELF_STUDY"
-                                            ? "SELF STUDY"
+                                          {rm.evening_status === "FREE"
+                                            ? "FREE"
                                             : rm.evening_faculty || rm.evening_status}
                                         </span>
                                       </div>

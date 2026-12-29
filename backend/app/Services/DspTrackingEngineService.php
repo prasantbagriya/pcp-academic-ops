@@ -1003,11 +1003,22 @@ final class DspTrackingEngineService
             $targetNo,
             &$savedSessions
         ): void {
-            // Remove stale lecture links from this same task if teacher changed their selection
-            DspLectureSession::query()
+            // Remove stale lecture links from this same task if teacher changed their selection, and re-aggregate removed lectures too.
+            $removedLectureIds = DspLectureSession::query()
                 ->where('dpr_task_id', $task->id)
                 ->whereNotIn('dsp_lecture_id', $selectedIds)
-                ->delete();
+                ->pluck('dsp_lecture_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+            if ($removedLectureIds !== []) {
+                DspLectureSession::query()
+                    ->where('dpr_task_id', $task->id)
+                    ->whereIn('dsp_lecture_id', $removedLectureIds)
+                    ->delete();
+            }
 
             foreach ($selectedIds as $lecId) {
                 /** @var DspLecture $lec */
@@ -1088,7 +1099,8 @@ final class DspTrackingEngineService
                 $savedSessions[] = $sess;
             }
 
-            $this->reaggregateLectures($plan->id, $selectedIds);
+            $affectedLectureIds = array_values(array_unique(array_merge($selectedIds, $removedLectureIds)));
+            $this->reaggregateLectures($plan->id, $affectedLectureIds);
         });
 
         $this->recomputePlanSchedule($plan->fresh('lectures'));

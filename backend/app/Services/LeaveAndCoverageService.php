@@ -1086,10 +1086,20 @@ final class LeaveAndCoverageService
             ])
             ->all();
 
+        $calService = app(AcademicCalendarService::class);
         foreach ($uncovered as $item) {
             $buildingId = (int) ($item['building_id'] ?? 0);
             if ($buildingId <= 0) {
                 continue;
+            }
+            $itemCampusId = isset($item['campus_id']) && (int) $item['campus_id'] > 0
+                ? (int) $item['campus_id']
+                : null;
+            if ($itemCampusId !== null) {
+                $wingDay = $calService->activeDayOnDate($date, $itemCampusId);
+                if ($wingDay !== null && $wingDay->blocksOperations()) {
+                    continue;
+                }
             }
             $biUsers = $allBiUsers->filter(
                 static fn (User $bi): bool => in_array($buildingId, $bi->assignedBuildingIds(), true),
@@ -1097,7 +1107,13 @@ final class LeaveAndCoverageService
 
             foreach ($biUsers as $bi) {
                 $pairKey = ((int) $bi->id).'|'.$buildingId;
-                if (isset($existingWarningPairs[$pairKey])) {
+                $alreadyForLeave = FloorInchargeWarning::query()
+                    ->where('floor_user_id', $bi->id)
+                    ->where('building_id', $buildingId)
+                    ->where('category', 'UNCOVERED_FLOOR')
+                    ->where('reason', 'like', "%{$item['floor_user_name']}%");
+                $alreadyExists = DateFilter::eq($alreadyForLeave, 'warning_date', $date)->exists();
+                if ($alreadyExists) {
                     continue;
                 }
                 $existingWarningPairs[$pairKey] = true;
@@ -1289,19 +1305,31 @@ final class LeaveAndCoverageService
         if ($actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD) {
             return true;
         }
+        // Self-service leaves must go through /my-leaves (PENDING), never direct APPROVED creation.
         if ($targetUser->id === $actor->id) {
-            return true;
+            return false;
+        }
+        // Non-super-admins cannot mark or approve leave for Super Admin, Academic Head, CA, or Support Owner.
+        if ($targetUser->isSuperAdmin() || in_array($targetUser->role, [UserRole::ACADEMIC_HEAD, UserRole::CA_ACCOUNTS, UserRole::PLATFORM_OWNER], true)) {
+            return false;
         }
         $actor->loadMissing('assignedBuildings');
-        if (
-            $actor->isBuildingIncharge()
-            && $targetUser->assigned_building_id !== null
-            && in_array((int) $targetUser->assigned_building_id, $actor->assignedBuildingIds(), true)
-        ) {
-            return true;
+        if ($actor->isBuildingIncharge()) {
+            $targetUser->loadMissing('assignedBuildings');
+            // Building Incharge may only manage Floor Incharges assigned to their building(s), never peer BIs.
+            return $targetUser->role === UserRole::FLOOR_INCHARGE
+                && array_intersect($targetUser->assignedBuildingIds(), $actor->assignedBuildingIds()) !== [];
         }
         $wingId = $actor->wingRestrictedCampusId();
+        if ($wingId === null || (int) $targetUser->campus_id !== $wingId) {
+            return false;
+        }
+        if ($actor->isAcademicHead()) {
+            return true;
+        }
 
-        return $wingId !== null && (int) $targetUser->campus_id === $wingId && $actor->hasPermission('ocs_scheduler');
+        // Schedulers cannot mark/approve leave for Building Incharges or peers above them.
+        return $actor->hasPermission('ocs_scheduler')
+            && in_array($targetUser->role, [UserRole::TEACHER, UserRole::FLOOR_INCHARGE], true);
     }
 }

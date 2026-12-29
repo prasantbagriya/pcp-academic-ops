@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Enums\UserRole;
+use App\Models\FacultyPenaltyMonthlyLedger;
 use App\Models\OperationalPolicy;
 use App\Models\User;
 use App\Services\PenaltyLedgerService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
 final class DispatchMonthlyCaLedgerCommand extends Command
@@ -47,6 +49,25 @@ final class DispatchMonthlyCaLedgerCommand extends Command
             ? $monthOpt
             : $nowIst->copy()->subMonth()->format('Y-m');
 
+        $dispatchMarkerKey = "ca_auto_dispatched_{$billingMonth}";
+        if (! $this->option('force')) {
+            if (Cache::has($dispatchMarkerKey)) {
+                return self::SUCCESS;
+            }
+            $alreadyProcessed = FacultyPenaltyMonthlyLedger::query()
+                ->where('billing_month', $billingMonth)
+                ->where(function ($q): void {
+                    $q->whereNotNull('sent_to_ca_at')
+                        ->orWhereIn('ca_status', ['SENT_TO_CA', 'APPROVED', 'RETURNED']);
+                })
+                ->exists();
+            if ($alreadyProcessed) {
+                Cache::put($dispatchMarkerKey, true, $nowIst->copy()->addDays(40));
+
+                return self::SUCCESS;
+            }
+        }
+
         $actor = User::query()
             ->where('role', UserRole::ADMIN_HEAD->value)
             ->where('is_active', true)
@@ -67,6 +88,10 @@ final class DispatchMonthlyCaLedgerCommand extends Command
             dispatchNotices: true,
             customAhNote: "Automated start-of-month dispatch for {$billingMonth}.",
         );
+
+        if (! $this->option('force')) {
+            Cache::put($dispatchMarkerKey, true, $nowIst->copy()->addDays(40));
+        }
 
         $this->info("Dispatched {$result['dispatched_count']} ledger(s) for {$billingMonth} to {$result['ca_users_notified']} CA user(s).");
 

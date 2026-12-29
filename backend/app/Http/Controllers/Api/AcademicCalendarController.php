@@ -90,7 +90,7 @@ final class AcademicCalendarController extends Controller
 
         $facultyId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
         $effectiveScope = 'ALL';
-        if (! $user->isSuperAdmin() && ! $user->hasPermission('ocs_scheduler', 'reports_all_faculty', 'user_access_management', 'ca_accounts')) {
+        if (! $user->isSuperAdmin() && ! $user->hasPermission('ocs_scheduler', 'reports_all_faculty', 'user_access_management', 'ca_payroll_approval')) {
             $effectiveScope = 'SELF';
             $facultyId = $user->faculty?->id;
         } elseif ($facultyId !== null && $facultyId > 0) {

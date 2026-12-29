@@ -26,6 +26,12 @@ final class ProfileController extends Controller
     public function uploadAvatar(Request $request): JsonResponse
     {
         $user = $request->user();
+        if ($user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Support Owner accounts are isolated from institute deletion requests.',
+            ], 403);
+        }
         $validated = $request->validate([
             'avatar_data' => ['required', 'string', 'max:36000'],
         ]);
@@ -118,6 +124,12 @@ final class ProfileController extends Controller
         }
 
         $user = $request->user();
+        if ($user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Support Owner accounts are isolated from institute deletion requests.',
+            ], 403);
+        }
         $validated = $request->validate([
             'reason' => ['nullable', 'string', 'max:1000'],
             'requested_via' => ['nullable', 'string', Rule::in(['IN_APP', 'WEB_PORTAL', 'MOBILE_APP'])],
@@ -317,17 +329,20 @@ final class ProfileController extends Controller
         $user = $request->user();
         $visibleIds = $user->isGlobalVisibility() ? [] : $user->visibleCampusIds();
         $wingCampusId = $user->wingRestrictedCampusId();
+        $campuses = $user->isSupportOwner()
+            ? collect()
+            : Campus::query()
+                ->where('is_active', true)
+                ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+                ->when($wingCampusId === null && $visibleIds !== [], fn ($q) => $q->whereIn('id', $visibleIds))
+                ->orderBy('sort_order')
+                ->get(['id', 'code', 'name', 'short_name']);
 
         return response()->json([
             'success' => true,
             'data' => [
                 'profile' => $this->profileService->serializeUserProfile($user, $user, true),
-                'campuses' => Campus::query()
-                    ->where('is_active', true)
-                    ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
-                    ->when($wingCampusId === null && $visibleIds !== [], fn ($q) => $q->whereIn('id', $visibleIds))
-                    ->orderBy('sort_order')
-                    ->get(['id', 'code', 'name', 'short_name']),
+                'campuses' => $campuses,
             ],
         ]);
     }

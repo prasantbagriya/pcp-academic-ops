@@ -233,7 +233,7 @@ export default function LiveClassesPage() {
       return list.filter((s) => {
         if (buildingFilter !== "ALL" && String(s.building_id) !== buildingFilter) return false;
         if (floorFilter !== "ALL" && s.floor_label !== floorFilter) return false;
-        if (batchFilter !== "ALL" && s.batch_display !== batchFilter) return false;
+        if (batchFilter !== "ALL" && `${s.campus_id}|${s.batch_display}` !== batchFilter) return false;
         if (!q) return true;
         return [
           s.campus_code,
@@ -262,7 +262,7 @@ export default function LiveClassesPage() {
   const visibleBatches = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (data?.batches_summary || []).filter((b) => {
-      if (batchFilter !== "ALL" && b.batch_display !== batchFilter) return false;
+      if (batchFilter !== "ALL" && `${b.campus_id}|${b.batch_display}` !== batchFilter) return false;
       if (!q) return true;
       return `${b.campus_code || ""} ${b.batch_display} ${b.subjects.join(" ")}`
         .toLowerCase()
@@ -352,6 +352,7 @@ export default function LiveClassesPage() {
                   setCampusFilter("ALL");
                   setBuildingFilter("ALL");
                   setFloorFilter("ALL");
+                  setBatchFilter("ALL");
                 }}
                 className={`px-3 py-1.5 rounded-md border text-xs font-semibold tabular-nums transition-colors ${
                   campusFilter === "ALL"
@@ -373,6 +374,7 @@ export default function LiveClassesPage() {
                     setCampusFilter(String(w.campus_id));
                     setBuildingFilter("ALL");
                     setFloorFilter("ALL");
+                    setBatchFilter("ALL");
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-semibold tabular-nums transition-colors ${
                     active
@@ -403,7 +405,10 @@ export default function LiveClassesPage() {
               type="date"
               aria-label="Schedule date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setDate(e.target.value);
+                setBatchFilter("ALL");
+              }}
               className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440] tabular-nums"
             />
             <div className="lg:col-span-3 flex items-center gap-1.5 min-w-0">
@@ -469,43 +474,46 @@ export default function LiveClassesPage() {
           </div>
 
           {(data?.batches_summary?.length || 0) > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-[11px]">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
-                Batch Filter:
-              </span>
-              <button
-                type="button"
-                onClick={() => setBatchFilter("ALL")}
-                className={`px-2 py-0.5 rounded-[4px] border font-bold ${
-                  batchFilter === "ALL"
-                    ? "bg-[#010440] border-[#010440] text-white"
-                    : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
-                }`}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
+              <label
+                htmlFor="live-batch-filter"
+                className="text-[11px] font-bold uppercase text-[#4B71BF] shrink-0"
               >
-                All ({data?.batches_summary?.length || 0})
-              </button>
-              {(data?.batches_summary || []).slice(0, 12).map((b) => {
-                const isSel = batchFilter === b.batch_display;
-                return (
-                  <button
-                    key={`${b.campus_id}-${b.batch_display}`}
-                    type="button"
-                    onClick={() => setBatchFilter(isSel ? "ALL" : b.batch_display)}
-                    className={`px-2 py-0.5 rounded-[4px] border font-semibold tabular-nums ${
-                      isSel
-                        ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
-                        : "bg-[#F6F8FA] border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
-                    }`}
-                  >
-                    {b.batch_display} ({b.live_count > 0 ? `${b.live_count} live / ` : ""}{b.total_day_slots})
-                  </button>
-                );
-              })}
+                Batch Filter:
+              </label>
+              <select
+                id="live-batch-filter"
+                aria-label="Filter batch"
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
+                className="w-full sm:w-auto sm:min-w-[260px] sm:max-w-[380px] px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440] tabular-nums focus:border-[#3B4FBF] outline-none"
+              >
+                <option value="ALL">
+                  All Batches ({data?.batches_summary?.length || 0})
+                </option>
+                {(data?.batches_summary || []).map((b) => {
+                  const key = `${b.campus_id}|${b.batch_display}`;
+                  const wingPrefix =
+                    !isWingLocked && campusFilter === "ALL" && b.campus_code
+                      ? `${b.campus_code} · `
+                      : "";
+                  const countText =
+                    b.live_count > 0
+                      ? `${b.live_count} live / ${b.total_day_slots}`
+                      : `${b.total_day_slots}`;
+                  return (
+                    <option key={key} value={key}>
+                      {wingPrefix}
+                      {b.batch_display} ({countText})
+                    </option>
+                  );
+                })}
+              </select>
               {batchFilter !== "ALL" && (
                 <button
                   type="button"
                   onClick={() => setBatchFilter("ALL")}
-                  className="text-[10px] font-bold text-rose-700 hover:underline ml-1"
+                  className="text-xs font-semibold text-rose-700 hover:underline whitespace-nowrap"
                 >
                   Clear Batch
                 </button>
