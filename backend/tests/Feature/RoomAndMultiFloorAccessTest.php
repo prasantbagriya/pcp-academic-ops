@@ -326,4 +326,47 @@ final class RoomAndMultiFloorAccessTest extends TestCase
             'visible_campus_ids' => [$s['pb']->id],
         ])->assertForbidden();
     }
+
+    public function test_floor_incharge_has_full_parity_with_multi_building_multi_floor_and_doubt_hall_rooms(): void
+    {
+        $s = $this->seedTopology();
+        Sanctum::actingAs($s['admin']);
+
+        $create = $this->postJson('/api/v1/admin/users', [
+            'name' => 'Full Parity FI',
+            'email' => 'parity.fi@pcp.test',
+            'password' => 'StrongPass123!',
+            'role' => 'FLOOR_INCHARGE',
+            'campus_id' => $s['pb']->id,
+            'assigned_building_ids' => [$s['pbMain']->id, $s['parcB4']->id],
+            'assigned_floors' => ['1st Floor', 'Ground Floor'],
+            'assigned_room_ids' => [$s['doubt1']->id, $s['doubt2']->id],
+            'visibility_mode' => 'WING_SCOPED',
+            'visible_campus_ids' => [$s['pb']->id, $s['parc']->id],
+        ]);
+        $create->assertCreated()
+            ->assertJsonPath('data.user.assigned_floors', ['1st Floor', 'Ground Floor'])
+            ->assertJsonPath('data.user.assigned_room_ids', [$s['doubt1']->id, $s['doubt2']->id]);
+        $this->assertEqualsCanonicalizing(
+            [$s['pbMain']->id, $s['parcB4']->id],
+            $create->json('data.user.assigned_building_ids'),
+        );
+
+        $fi = User::query()->findOrFail($create->json('data.user.id'));
+        Sanctum::actingAs($fi);
+
+        $queue = $this->getJson('/api/v1/floor/queue?date='.$s['today'].'&include_completed=1');
+        $queue->assertOk();
+
+        // Must see B4-01 (Ground Floor in PARC B4), PB-101 (1st Floor in PB_MAIN), and 2 DOUBT_HALL rooms,
+        // and must NOT see PB-201/PB-301 (unassigned floors) or PB-17 (SMTP).
+        $roomNos = collect($queue->json('data.rooms'))->pluck('room_no')->sort()->values()->all();
+        $this->assertSame(['B4-01', 'BRAINY', 'PB- 5F', 'PB-101'], $roomNos);
+        $this->assertCount(3, $queue->json('data.stationed_scope.assigned_buildings'));
+
+        $this->postJson("/api/v1/floor/dpr-tasks/{$s['t2f']->id}/mark-waiting", ['waiting' => true])
+            ->assertForbidden();
+        $this->postJson("/api/v1/floor/dpr-tasks/{$s['tSmtp']->id}/mark-waiting", ['waiting' => true])
+            ->assertForbidden();
+    }
 }

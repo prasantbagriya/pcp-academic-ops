@@ -1099,6 +1099,9 @@ export interface FullProfile {
   assigned_buildings?: AssignedBuildingSummary[];
   assigned_building_ids?: number[];
   assigned_floor?: string | null;
+  assigned_floors?: string[];
+  assigned_room_ids?: number[];
+  assigned_rooms?: AssignedRoomSummary[];
   visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
   visible_campus_ids?: number[];
   assigned_campuses: AssignedCampusInfo[];

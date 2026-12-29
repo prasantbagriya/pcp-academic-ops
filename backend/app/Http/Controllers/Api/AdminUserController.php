@@ -227,7 +227,7 @@ final class AdminUserController extends Controller
         $campusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : null;
         if ($assignedBuildingId !== null) {
             $bld = Building::query()->find($assignedBuildingId);
-            if ($role !== UserRole::BUILDING_INCHARGE && count($buildingIds) === 1 && $campusId !== null && $bld !== null && $bld->campus_id !== $campusId) {
+            if (! in_array($role, [UserRole::BUILDING_INCHARGE, UserRole::FLOOR_INCHARGE], true) && count($buildingIds) === 1 && $campusId !== null && $bld !== null && $bld->campus_id !== $campusId) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Assigned Building does not belong to the selected Campus.',
@@ -256,7 +256,7 @@ final class AdminUserController extends Controller
                         'message' => 'Forbidden: Wing Admin cannot assign buildings belonging to another wing.',
                     ], 403);
                 }
-            } elseif ($role !== UserRole::BUILDING_INCHARGE && $campusId !== null) {
+            } elseif (! in_array($role, [UserRole::BUILDING_INCHARGE, UserRole::FLOOR_INCHARGE], true) && $campusId !== null) {
                 $mismatchedBuildingExists = Building::query()
                     ->whereIn('id', $buildingIds)
                     ->where('campus_id', '!=', $campusId)
@@ -552,7 +552,7 @@ final class AdminUserController extends Controller
             : $targetUser->campus_id;
         if ($nextBuildingId !== null) {
             $bld = Building::query()->find($nextBuildingId);
-            if ($nextRole !== UserRole::BUILDING_INCHARGE && count($nextBuildingIds) === 1 && $nextCampusId !== null && $bld !== null && $bld->campus_id !== $nextCampusId) {
+            if (! in_array($nextRole, [UserRole::BUILDING_INCHARGE, UserRole::FLOOR_INCHARGE], true) && count($nextBuildingIds) === 1 && $nextCampusId !== null && $bld !== null && $bld->campus_id !== $nextCampusId) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Assigned Building does not belong to the selected Campus.',

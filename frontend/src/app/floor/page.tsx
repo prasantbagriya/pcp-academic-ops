@@ -219,6 +219,16 @@ export default function FloorQueuePage() {
     building_code?: string | null;
     building_name?: string | null;
     floor_label?: string | null;
+    assigned_floors?: string[];
+    assigned_room_ids?: number[];
+    assigned_rooms?: Array<{
+      id: number;
+      building_id: number;
+      building_code?: string | null;
+      room_no: string;
+      room_type: string;
+      floor_label?: string | null;
+    }>;
     is_locked_to_building?: boolean;
     is_locked_to_floor?: boolean;
     is_building_incharge?: boolean;
@@ -398,6 +408,16 @@ export default function FloorQueuePage() {
             building_code?: string | null;
             building_name?: string | null;
             floor_label?: string | null;
+            assigned_floors?: string[];
+            assigned_room_ids?: number[];
+            assigned_rooms?: Array<{
+              id: number;
+              building_id: number;
+              building_code?: string | null;
+              room_no: string;
+              room_type: string;
+              floor_label?: string | null;
+            }>;
             is_locked_to_building?: boolean;
             is_locked_to_floor?: boolean;
             is_building_incharge?: boolean;
@@ -942,11 +962,23 @@ export default function FloorQueuePage() {
       </button>
     );
   }
+  const assignedFloorSummaryText =
+    (stationedScope?.assigned_floors?.length || 0) > 0
+      ? stationedScope?.assigned_floors?.join(", ")
+      : stationedScope?.floor_label || "All Floors";
+  const assignedRoomsCount = stationedScope?.assigned_room_ids?.length || 0;
+  const assignedBldCodes = (stationedScope?.assigned_buildings || user.assigned_buildings || [])
+    .map((b) => b.code)
+    .join(", ");
   const floorScopeLabel = isSuperHead
     ? `${user.campus?.code || "ALL"} · All Buildings & Floors`
-    : isBuildingRole
-    ? `Assigned: ${(stationedScope?.assigned_buildings || user.assigned_buildings || []).map((b) => b.code).join(", ") || buildings.map((b) => b.code).join(", ") || "Building Oversight"}`
-    : [user.campus?.code || "CAMPUS", stationedScope?.building_code, stationedScope?.floor_label || "All Floors"]
+    : [
+        isBuildingRole
+          ? `Assigned: ${assignedBldCodes || buildings.map((b) => b.code).join(", ") || "Building Oversight"}`
+          : assignedBldCodes || user.campus?.code || "CAMPUS",
+        assignedFloorSummaryText,
+        assignedRoomsCount > 0 ? `+${assignedRoomsCount} Room${assignedRoomsCount === 1 ? "" : "s"}` : null,
+      ]
         .filter(Boolean)
         .join(" · ");
 
@@ -1121,14 +1153,26 @@ export default function FloorQueuePage() {
                 </select>
               ) : stationedScope?.is_building_incharge ? (
                 <div className="px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-bold flex items-center truncate">
-                  BI Oversight · {stationedScope.assigned_buildings?.length || buildings.length} Building(s)
+                  BI · {stationedScope.assigned_buildings?.length || buildings.length} Bldg
+                  {(stationedScope.assigned_floors?.length || 0) > 0
+                    ? ` · ${stationedScope.assigned_floors?.join(", ")}`
+                    : ""}
+                  {(stationedScope.assigned_room_ids?.length || 0) > 0
+                    ? ` · ${rooms.length} Rooms`
+                    : ""}
                 </div>
               ) : (
                 <div className="px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-bold flex items-center truncate">
                   {[
-                    user.campus?.code || "CAMPUS",
-                    stationedScope?.building_code,
-                    stationedScope?.floor_label,
+                    (stationedScope?.assigned_buildings?.length || 0) > 0
+                      ? stationedScope?.assigned_buildings?.map((b) => b.code).join(", ")
+                      : stationedScope?.building_code || user.campus?.code || "CAMPUS",
+                    (stationedScope?.assigned_floors?.length || 0) > 0
+                      ? stationedScope?.assigned_floors?.join(", ")
+                      : stationedScope?.floor_label,
+                    (stationedScope?.assigned_room_ids?.length || 0) > 0
+                      ? `${rooms.length} Rooms`
+                      : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}

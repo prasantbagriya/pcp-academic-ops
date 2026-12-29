@@ -90,12 +90,13 @@ final class FloorMonitoringController extends Controller
             ], 403);
         }
 
-        $campusId = $isFloorViewer
-            ? $user->campus_id
-            : ($isBuildingViewer ? $requestedCampusId : ($wingCampusId ?? $requestedCampusId));
-
         $fiBuildingIds = $isFloorViewer ? $user->effectiveAccessibleBuildingIds() : [];
         $fiExplicitRooms = $isFloorViewer ? $user->assignedRoomIds() : [];
+        $isScopedInchargeViewer = $isFloorViewer || $isBuildingViewer;
+        $campusId = ($isFloorViewer && $fiBuildingIds === [])
+            ? $user->campus_id
+            : ($isScopedInchargeViewer ? $requestedCampusId : ($wingCampusId ?? $requestedCampusId));
+
         $lockedBuildingId = $isFloorViewer && count($fiBuildingIds) === 1 && $fiExplicitRooms === [] ? $fiBuildingIds[0] : null;
         if ($isFloorViewer) {
             if (count($fiBuildingIds) === 0) {
@@ -109,6 +110,12 @@ final class FloorMonitoringController extends Controller
                     ? array_values(array_unique(array_merge($allowedBuildingIds, $fiBuildingIds)))
                     : $fiBuildingIds;
             }
+        }
+        if ($isFloorViewer && $fiBuildingIds !== [] && $requestedBuildingId !== null && ! in_array($requestedBuildingId, $allowedBuildingIds ?? [], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Floor Incharge can access only their assigned building(s) or room(s).',
+            ], 403);
         }
         $userAssignedFloors = ($isFloorViewer || $isBuildingViewer) ? $user->assignedFloorLabels() : [];
         $lockedFloorLabel = ($isFloorViewer && count($userAssignedFloors) === 1 && $fiExplicitRooms === [])
@@ -182,7 +189,6 @@ final class FloorMonitoringController extends Controller
         }
 
         $isFutureHiddenForViewer = ($isFloorViewer || $isBuildingViewer) && $date > $todayIst;
-        $isScopedInchargeViewer = $isFloorViewer || $isBuildingViewer;
         $allScopedTasks = $isFutureHiddenForViewer
             ? collect()
             : $baseQuery->get()->filter(function (FacultyDprTask $t) use ($user, $isScopedInchargeViewer, $effectiveFloorLabel, $effectiveBuildingId, $coverageOverrides, $coveringBiBuildingIds): bool {
@@ -444,7 +450,7 @@ final class FloorMonitoringController extends Controller
                     'is_building_incharge' => $isBuildingViewer,
                     'is_floor_incharge' => $isFloorViewer,
                     'can_fix_missed_slots' => $user->isAdminHead() || $user->isAcademicHead() || $isBuildingViewer,
-                    'assigned_buildings' => $isBuildingViewer ? $buildings->values() : [],
+                    'assigned_buildings' => $isScopedInchargeViewer ? $buildings->values() : [],
                     'self_leave' => $selfLeave ? [
                         'id' => $selfLeave->id,
                         'leave_date' => $selfLeave->leave_date->toDateString(),

@@ -412,6 +412,14 @@ export function ProfileBioCard({
     profile.assigned_buildings && profile.assigned_buildings.length > 0
       ? profile.assigned_buildings.map((b) => b.code).join(", ")
       : profile.assigned_building?.code;
+  const floorScopeSummary =
+    profile.assigned_floors && profile.assigned_floors.length > 0
+      ? profile.assigned_floors.join(", ")
+      : profile.assigned_floor || null;
+  const roomCountSummary =
+    profile.assigned_room_ids && profile.assigned_room_ids.length > 0
+      ? `+${profile.assigned_room_ids.length} Room${profile.assigned_room_ids.length === 1 ? "" : "s"}`
+      : null;
   const heroRoleCode =
     profile.faculty_code ||
     (profile.role === "BUILDING_INCHARGE"
@@ -443,7 +451,9 @@ export function ProfileBioCard({
           profile.department || profile.subject || "PCP Institute"
         }${profile.home_campus ? ` · ${profile.home_campus.code}` : ""}${
           buildingSummary ? ` · ${buildingSummary}` : ""
-        }${profile.assigned_floor ? ` · ${profile.assigned_floor}` : ""}`}
+        }${floorScopeSummary ? ` · ${floorScopeSummary}` : ""}${
+          roomCountSummary ? ` · ${roomCountSummary}` : ""
+        }`}
         badges={[
           ...(profile.faculty_code ? [{ label: profile.faculty_code, accent: "cobalt" as const }] : []),
           ...(profile.emp_code || profile.employee_code
@@ -1002,15 +1012,15 @@ export function ProfileBioCard({
                 icon={<Building2 className="w-3 h-3" />}
               />
               {(profile.assigned_building ||
-                profile.assigned_floor ||
+                floorScopeSummary ||
+                roomCountSummary ||
                 (profile.assigned_buildings && profile.assigned_buildings.length > 0)) && (
                 <BioItem
-                  label="Assigned Building / Floor"
+                  label="Assigned Building / Floor / Rooms"
                   value={[
-                    profile.assigned_buildings && profile.assigned_buildings.length > 0
-                      ? profile.assigned_buildings.map((b) => b.code).join(", ")
-                      : profile.assigned_building?.code,
-                    profile.assigned_floor,
+                    buildingSummary,
+                    floorScopeSummary,
+                    roomCountSummary,
                   ]
                     .filter(Boolean)
                     .join(" · ")}

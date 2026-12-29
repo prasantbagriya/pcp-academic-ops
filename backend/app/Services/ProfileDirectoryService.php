@@ -266,6 +266,16 @@ final class ProfileDirectoryService
             'assigned_floor' => $user->assigned_floor,
             'assigned_floors' => $user->assignedFloorLabels(),
             'assigned_room_ids' => $user->assignedRoomIds(),
+            'assigned_rooms' => $user->relationLoaded('assignedRooms')
+                ? $user->assignedRooms->map(fn ($r): array => [
+                    'id' => $r->id,
+                    'campus_id' => $r->campus_id,
+                    'building_id' => $r->building_id,
+                    'room_no' => $r->room_no,
+                    'room_type' => $r->room_type,
+                    'floor_label' => $r->floor_label,
+                ])->values()->all()
+                : [],
             'visibility_mode' => $user->isGlobalVisibility() ? 'GLOBAL' : 'WING_SCOPED',
             'visible_campus_ids' => $user->visibleCampusIds(),
             'assigned_campuses' => $assignedCampuses,
