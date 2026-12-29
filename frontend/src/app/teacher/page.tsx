@@ -103,6 +103,10 @@ interface TeacherScheduleResponse {
     last_end: string | null;
     class_slots_count: number;
     pure_class_minutes: number;
+    cross_wing_transit_minutes?: number;
+    lunch_travel_minutes?: number;
+    direct_travel_minutes?: number;
+    lunch_source?: string;
     lunch_window: string;
     lunch_break_enabled?: boolean;
     lunch_break_tracking?: LunchBreakTracking | null;
@@ -129,6 +133,10 @@ interface TeacherScheduleResponse {
   profile?: FullProfile;
   summary: {
     effective_duty_hours: number;
+    pure_class_minutes?: number;
+    cross_wing_transit_minutes?: number;
+    lunch_travel_minutes?: number;
+    direct_travel_minutes?: number;
     norm_minutes: number;
     has_clash: boolean;
   } | null;
@@ -1198,9 +1206,12 @@ export default function TeacherPortalPage() {
                   {
                     label: "Effective Duty",
                     value: formatDurationHours(schedule.summary?.effective_duty_hours ?? 0),
-                    sub: schedule.summary?.norm_minutes
+                    sub: (schedule.summary?.cross_wing_transit_minutes ?? 0) > 0
+                      ? `Incl. ${schedule.summary?.cross_wing_transit_minutes}m Wing Transfer${(schedule.summary?.lunch_travel_minutes ?? 0) > 0 ? " (Lunch)" : ""}`
+                      : schedule.summary?.norm_minutes
                       ? `Daily Norm ${formatDurationHours(schedule.summary.norm_minutes / 60)}`
                       : "Verified duty hours",
+                    tone: (schedule.summary?.cross_wing_transit_minutes ?? 0) > 0 ? "cobalt" : "default",
                   },
                   {
                     label: "Evening EOD DPR",
@@ -1541,11 +1552,14 @@ export default function TeacherPortalPage() {
                         const isLunch = blk.kind === "LUNCH_WINDOW";
                         const isMornBreak = blk.kind === "MORNING_BREAK";
                         const isFree = blk.kind === "FREE_WINDOW";
+                        const isWingTransfer = blk.kind === "CROSS_WING_TRAVEL";
                         return (
                           <div
                             key={`${blk.start}-${blk.end}-${bi}`}
                             className={`px-2.5 py-1.5 rounded-[4px] border text-[11px] tabular-nums min-w-0 ${
-                              isLunch
+                              isWingTransfer
+                                ? "bg-indigo-50 border-indigo-300 text-[#010440]"
+                                : isLunch
                                 ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                                 : isMornBreak
                                 ? "bg-amber-50 border-amber-200 text-amber-900"
@@ -1556,6 +1570,9 @@ export default function TeacherPortalPage() {
                           >
                             <div className="tabular-nums font-bold text-[10px]">
                               {blk.start}–{blk.end} ({blk.minutes}m)
+                              {isWingTransfer && (
+                                <span className="ml-1 text-[#3B4FBF] font-semibold">· Duty</span>
+                              )}
                             </div>
                             <div className="font-medium truncate">
                               {blk.label}

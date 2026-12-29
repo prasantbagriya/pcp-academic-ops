@@ -285,7 +285,7 @@ final class DprUnifiedSlotAndTimeCalculationTest extends TestCase
         $analytics = app(DutyHoursCalculatorService::class)->buildDailyAnalytics($date, $this->campus->id);
         $this->assertSame(3.5, (float) $analytics['campus_summary'][0]['credit_hours']);
 
-        // Admin DPR endpoint keeps live class minutes (210m = 3.5h) separate from uniform 10m room breaks (11:30-14:00 & 14:30-14:45 = 20m)!
+        // Admin DPR endpoint keeps live class minutes (210m = 3.5h); same-wing gaps are free time (10m room break is system/room-level only).
         Sanctum::actingAs($this->admin);
         $dprResp = $this->getJson("/api/v1/faculty/{$this->facA->id}/dpr?date={$date}")
             ->assertOk()
@@ -293,8 +293,8 @@ final class DprUnifiedSlotAndTimeCalculationTest extends TestCase
             ->assertJsonPath('data.summary.effective_duty_hours', 3.5)
             ->assertJsonPath('data.summary.admin_effective_working_minutes', 210)
             ->assertJsonPath('data.summary.gap_credit_minutes', 0)
-            ->assertJsonPath('data.summary.room_break_minutes', 20)
-            ->assertJsonPath('data.summary.free_gap_minutes', 100);
+            ->assertJsonPath('data.summary.room_break_minutes', 0)
+            ->assertJsonPath('data.summary.free_gap_minutes', 120);
         $dprT1 = collect($dprResp->json('data.tasks'))->firstWhere('id', $t1->id);
         $this->assertSame(90, $dprT1['duration_minutes']);
 

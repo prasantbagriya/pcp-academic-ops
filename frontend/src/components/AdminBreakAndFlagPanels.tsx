@@ -27,7 +27,6 @@ export function AdminWingBreakReportPanel({
       .includes(q);
   });
   const s = analysis.summary;
-  const stdRoomBreak = analysis.policy?.standard_room_break_minutes ?? 10;
 
   return (
     <div className="space-y-4">
@@ -36,16 +35,14 @@ export function AdminWingBreakReportPanel({
           <Building2 className="w-4 h-4 shrink-0 text-[#3B4FBF] mt-0.5" />
           <div className="space-y-1">
             <div>
-              <strong>Admin Cross-Wing Travel &amp; {stdRoomBreak}m Room Break Report:</strong>{" "}
-              Cross-wing travel time and the uniform{" "}
-              <span className="font-mono font-semibold text-[#3B4FBF]">{stdRoomBreak}m</span>{" "}
-              room/washroom break are tracked <strong>separately</strong> from live class hours.
+              <strong>Admin Cross-Wing Transfer &amp; Duty Time Report:</strong>{" "}
+              Wing transfer time (tagged separately) counts toward <strong>Total Duty Time</strong> on both Admin Reports and Teacher Portal.
             </div>
             <ul className="list-disc pl-4 text-[11px] text-slate-700 space-y-0.5">
               <li>Manual teacher <strong>Lunch Break</strong> slot overrides the wing/global lunch break.</li>
-              <li>Cross-wing transfer across lunch: the <strong>lunch break time itself</strong> counts as wing travel (no extra travel added).</li>
-              <li>Cross-wing transfer outside lunch: the <strong>full gap between classes</strong> counts as wing-to-wing travel time.</li>
-              <li>Same-wing class break (washroom/toilet): uniform <strong>{stdRoomBreak}m</strong> applies to all rooms &amp; teachers.</li>
+              <li>Cross-wing transfer across lunch: lunch time itself is tagged <strong>Lunch Break + Wing Transfer</strong> and counts in Duty Time.</li>
+              <li>Cross-wing transfer outside lunch: full gap between classes is tagged <strong>Wing Transfer</strong> and counts in Duty Time.</li>
+              <li>Room/washroom break (10 min standard) is system/room-level only — not part of teacher duty calculations.</li>
             </ul>
             {analysis.wing_policies && analysis.wing_policies.some((w) => w.is_wing_override) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -80,35 +77,35 @@ export function AdminWingBreakReportPanel({
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {formatDurationMinutes(s.total_class_minutes)}
             </div>
-            <div className="text-[10px] text-slate-500">Separate from travel</div>
+            <div className="text-[10px] text-slate-500">Actual scheduled duty</div>
           </div>
           <div className="card-clean rounded-[4px] p-3 bg-indigo-50/70 border-indigo-200">
-            <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Lunch as Travel</div>
+            <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Lunch + Transfer</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {formatDurationMinutes(s.total_lunch_travel_minutes ?? 0)}
             </div>
-            <div className="text-[10px] text-slate-600">Across lunch window</div>
+            <div className="text-[10px] text-slate-600">Tagged · in Duty Time</div>
           </div>
           <div className="card-clean rounded-[4px] p-3 bg-sky-50/70 border-sky-200">
-            <div className="text-[10px] font-bold uppercase text-sky-800">Between-Class Travel</div>
+            <div className="text-[10px] font-bold uppercase text-sky-800">Direct Transfer</div>
             <div className="text-lg font-bold text-sky-950 mt-0.5">
               {formatDurationMinutes(s.total_direct_travel_minutes ?? 0)}
             </div>
-            <div className="text-[10px] text-sky-800">Full cross-wing gap</div>
+            <div className="text-[10px] text-sky-800">Tagged · in Duty Time</div>
           </div>
-          <div className="card-clean rounded-[4px] p-3 bg-amber-50/70 border-amber-200">
-            <div className="text-[10px] font-bold uppercase text-amber-800">Room Break ({stdRoomBreak}m)</div>
-            <div className="text-lg font-bold text-amber-900 mt-0.5">
-              {formatDurationMinutes(s.total_room_break_minutes ?? 0)}
+          <div className="card-clean rounded-[4px] p-3 bg-[#99A637]/15 border-[#99A637]/50">
+            <div className="text-[10px] font-bold uppercase text-[#495113]">Total Duty Time</div>
+            <div className="text-lg font-bold text-[#010440] mt-0.5">
+              {formatDurationMinutes(s.total_admin_working_minutes)}
             </div>
-            <div className="text-[10px] text-amber-800">Uniform for all</div>
+            <div className="text-[10px] text-[#495113]">Class + wing transfers</div>
           </div>
           <div className="card-clean rounded-[4px] p-3 bg-white">
-            <div className="text-[10px] font-bold uppercase text-slate-600">Total Wing Travel</div>
-            <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">
-              {formatDurationMinutes(s.total_cross_wing_transit_minutes ?? 0)}
+            <div className="text-[10px] font-bold uppercase text-slate-600">Free Gap</div>
+            <div className="text-lg font-bold text-slate-700 mt-0.5">
+              {formatDurationMinutes(s.total_free_gap_minutes ?? 0)}
             </div>
-            <div className="text-[10px] text-slate-500">Tracked separately</div>
+            <div className="text-[10px] text-slate-500">Same-wing free time</div>
           </div>
         </div>
       )}
@@ -119,20 +116,19 @@ export function AdminWingBreakReportPanel({
             <tr>
               <th className="px-2.5 py-2">Faculty</th>
               <th className="px-2.5 py-2">Wings Covered</th>
-              <th className="px-2 py-2 text-center">Live Class Time</th>
-              <th className="px-2 py-2 text-center">Lunch as Travel</th>
-              <th className="px-2 py-2 text-center">Direct Wing Travel</th>
-              <th className="px-2 py-2 text-center">Total Travel</th>
-              <th className="px-2 py-2 text-center">Room Break ({stdRoomBreak}m)</th>
+              <th className="px-2 py-2 text-center">Live Class</th>
+              <th className="px-2 py-2 text-center">Lunch + Transfer</th>
+              <th className="px-2 py-2 text-center">Direct Transfer</th>
+              <th className="px-2 py-2 text-center">Total Duty Time</th>
               <th className="px-2 py-2 text-center">Free Gap</th>
-              <th className="px-2.5 py-2">Gap Breakdown</th>
+              <th className="px-2.5 py-2">Transfer Tags &amp; Breakdown</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#CCD3D9]/60">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-3 py-8 text-center text-slate-500">
-                  No matching faculty travel or break rows found in selected range.
+                <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
+                  No matching faculty cross-wing transfer rows found in selected range.
                 </td>
               </tr>
             ) : (
@@ -151,7 +147,7 @@ export function AdminWingBreakReportPanel({
                     <div className="max-w-[170px]">
                       <div className="font-semibold text-[#010440] truncate">{r.wings_covered}</div>
                       <div className="text-[10px] text-[#3B4FBF] truncate">
-                        {r.is_multi_wing ? `${r.cross_wing_hops} wing jump(s)` : "Single wing"}
+                        {r.is_multi_wing ? `${r.cross_wing_hops} wing transfer(s)` : "Single wing"}
                       </div>
                     </div>
                   </td>
@@ -160,21 +156,24 @@ export function AdminWingBreakReportPanel({
                   </td>
                   <td className="px-3 py-2 text-center font-semibold text-[#3B4FBF]">
                     {formatDurationMinutes(r.lunch_travel_minutes ?? 0)}
+                    {(r.lunch_travel_minutes ?? 0) > 0 && (
+                      <div className="text-[9.5px] font-bold text-[#3B4FBF]">Lunch+Transfer</div>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-center font-semibold text-sky-800">
                     {formatDurationMinutes(r.direct_travel_minutes ?? 0)}
+                    {(r.direct_travel_minutes ?? 0) > 0 && (
+                      <div className="text-[9.5px] font-bold text-sky-700">Wing Transfer</div>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-center font-bold text-[#010440]">
-                    {formatDurationMinutes(r.cross_wing_transit_minutes ?? 0)}
-                  </td>
-                  <td className="px-3 py-2 text-center font-semibold text-amber-800">
-                    {formatDurationMinutes(r.room_break_minutes ?? 0)}
+                    {formatDurationMinutes(r.admin_working_minutes)}
                   </td>
                   <td className="px-3 py-2 text-center font-medium text-slate-600">
                     {formatDurationMinutes(r.free_gap_minutes ?? 0)}
                   </td>
                   <td className="px-3 py-2">
-                    <div className="cell-2line max-w-[260px] text-[10px] text-slate-600">
+                    <div className="cell-2line max-w-[270px] text-[10px] text-slate-600">
                       {r.gap_samples.length > 0
                         ? r.gap_samples
                             .slice(0, 2)
@@ -182,14 +181,13 @@ export function AdminWingBreakReportPanel({
                               if (g.cross_wing) {
                                 const note =
                                   g.gap_kind === "LUNCH_AS_TRAVEL"
-                                    ? "lunch used as travel"
+                                    ? "Lunch Break + Wing Transfer"
                                     : g.gap_kind === "LUNCH_AND_WING_TRAVEL"
-                                      ? `${g.lunch_travel_minutes ?? 0}m lunch + ${g.direct_travel_minutes ?? 0}m travel`
-                                      : `${g.direct_travel_minutes ?? g.total_minutes}m travel`;
+                                      ? `${g.lunch_travel_minutes ?? 0}m Lunch+Transfer + ${g.direct_travel_minutes ?? 0}m Transfer`
+                                      : `Wing Transfer (${g.direct_travel_minutes ?? g.total_minutes}m)`;
                                 return `${g.window} (${g.from_wing}→${g.to_wing}: ${note})`;
                               }
                               const parts: string[] = [];
-                              if ((g.room_break_minutes ?? 0) > 0) parts.push(`${g.room_break_minutes}m room break`);
                               if ((g.lunch_break_gap_minutes ?? 0) > 0) parts.push(`${g.lunch_break_gap_minutes}m lunch`);
                               if ((g.free_gap_minutes ?? 0) > 0) parts.push(`${g.free_gap_minutes}m free`);
                               return `${g.window} (${g.from_wing}: ${parts.join(", ") || `${g.total_minutes}m`})`;

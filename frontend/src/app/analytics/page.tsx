@@ -346,12 +346,12 @@ export default function AnalyticsPage() {
           </div>
           <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
             <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Room Break ({analytics.wing_break_analysis.policy?.standard_room_break_minutes ?? 10}m)
+              <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Total Duty Time
             </div>
             <div className="text-base font-semibold text-[#010440] mt-0.5">
-              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_room_break_minutes ?? 0)}
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_admin_working_minutes)}
             </div>
-            <div className="text-[11px] text-slate-500">Uniform for all rooms</div>
+            <div className="text-[11px] text-slate-500">Live class + wing transfers</div>
           </div>
           <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
             <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">

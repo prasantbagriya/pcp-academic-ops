@@ -412,7 +412,7 @@ class ComprehensiveOpsAuditAndExportTest extends TestCase
         // Policy lunch window (13:00-13:40) preserved — NOT hijacked by 10:45-11:00 tea break!
         $this->assertSame('13:00–13:40', $breakAnalysis['lunch_window']);
         $this->assertCount(1, $breakAnalysis['morning_breaks']);
-        $this->assertSame(10, $breakAnalysis['room_break_minutes']);
+        $this->assertSame(0, $breakAnalysis['room_break_minutes']);
         $this->assertGreaterThan(0, $breakAnalysis['free_gap_minutes']);
 
         $governance = app(PunctualityGovernanceService::class);

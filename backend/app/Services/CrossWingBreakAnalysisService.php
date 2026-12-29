@@ -232,17 +232,15 @@ final class CrossWingBreakAnalysisService
     /**
      * Analyze a single faculty member's single-day tasks across ALL wings/campuses.
      *
-     * Rules (clean institutional travel & break model):
+     * Rules (confirmed institutional travel & lunch model):
      * 1. Manual Teacher `LUNCH_BREAK` slot (Priority 1) overrides wing/global lunch window.
      *    (Priority 2: room-level `LUNCH_BREAK` slot; Priority 3: wing/global policy lunch.)
-     * 2. Cross-wing transfer across lunch: the lunch break time itself IS the teacher's travel time
-     *    (`lunch_travel_minutes`, counted in `cross_wing_transit_minutes`, no extra travel stacked).
+     * 2. Cross-wing transfer across lunch: the lunch break time itself IS the teacher's transfer time
+     *    (`lunch_travel_minutes`, tagged "Lunch Break + Wing Transfer") — included in Total Duty Time.
      * 3. Cross-wing transfer outside lunch: the entire gap between Class 1 and Class 2 IS the
-     *    teacher's travel time (`direct_travel_minutes`, counted in `cross_wing_transit_minutes`).
-     * 4. Same-wing class/washroom room break: uniform 10-minute `room_break_minutes` applies for all
-     *    rooms & teachers outside lunch.
-     * - Travel time & room breaks are kept SEPARATELY from `active_unique_minutes` (live class/duty time).
-     * - Legacy `mid_break_working_minutes` concept is removed (always 0).
+     *    teacher's transfer time (`direct_travel_minutes`, tagged "Wing Transfer") — included in Total Duty Time.
+     * 4. Total Duty Time (`admin_effective_working_minutes`) = `active_unique_minutes + cross_wing_transit_minutes`.
+     * 5. The standard 10-minute room/washroom break is system/room-level ONLY and is NOT part of teacher calculations.
      *
      * @param  Collection<int, FacultyDprTask>  $dayTasks
      * @return array<string, mixed>
@@ -445,7 +443,7 @@ final class CrossWingBreakAnalysisService
             $freeGapHere = 0;
 
             if ($isCrossWing) {
-                // Rule 2 & 3: Lunch break itself counts as travel time across lunch; outside lunch, entire gap between classes is wing travel.
+                // Rule 2 & 3: Cross-wing transfer (both across lunch and outside lunch) counts in Duty Time with explicit tag.
                 $lunchTravelHere = $lunchOverlap;
                 $directTravelHere = $outsideLunch;
                 $transitHere = $gapTotal;
@@ -455,15 +453,12 @@ final class CrossWingBreakAnalysisService
                     default => 'WING_TRAVEL',
                 };
             } else {
-                // Rule 4: Uniform 10-minute room/washroom break outside lunch for same-wing class transitions.
+                // Rule 5: 10m room/washroom break is system/room-level only (NOT calculated on teachers).
                 $lunchGapHere = $lunchOverlap;
-                $roomBreakHere = $outsideLunch > 0
-                    ? min($outsideLunch, self::STANDARD_ROOM_BREAK_MINUTES)
-                    : 0;
-                $freeGapHere = max(0, $outsideLunch - $roomBreakHere);
+                $roomBreakHere = 0;
+                $freeGapHere = $outsideLunch;
                 $gapKind = match (true) {
                     $lunchOverlap > 0 && $outsideLunch === 0 => 'LUNCH_WINDOW',
-                    $roomBreakHere > 0 && $freeGapHere === 0 && $lunchOverlap === 0 => 'ROOM_BREAK_10M',
                     $lunchOverlap > 0 => 'LUNCH_AND_FREE_GAP',
                     default => 'FREE_GAP',
                 };
@@ -530,10 +525,9 @@ final class CrossWingBreakAnalysisService
                 'end' => $geStr,
                 'minutes' => (int) $gev['total_minutes'],
                 'label' => match ($kind) {
-                    'LUNCH_AS_TRAVEL' => 'Lunch Used as Wing Travel',
-                    'LUNCH_AND_WING_TRAVEL' => 'Lunch + Wing Travel',
-                    'WING_TRAVEL' => 'Cross-Wing Travel',
-                    'ROOM_BREAK_10M' => 'Room Break (10m)',
+                    'LUNCH_AS_TRAVEL' => 'Lunch Break + Wing Transfer',
+                    'LUNCH_AND_WING_TRAVEL' => 'Lunch + Wing Transfer',
+                    'WING_TRAVEL' => 'Wing Transfer',
                     'LUNCH_WINDOW' => 'Lunch Break',
                     'LUNCH_AND_FREE_GAP' => 'Lunch & Free Gap',
                     default => 'Free Gap',
@@ -570,7 +564,7 @@ final class CrossWingBreakAnalysisService
             'mid_break_working_minutes' => 0,
             'excluded_pre_lunch_minutes' => 0,
             'excess_uncredited_minutes' => 0,
-            'admin_effective_working_minutes' => $uniqueClassMinutes,
+            'admin_effective_working_minutes' => $uniqueClassMinutes + $crossWingTransitMinutes,
             'by_type_minutes' => $byType,
             'wings_covered' => $wingsUnique,
             'is_multi_wing' => count($wingsUnique) > 1,
@@ -791,6 +785,7 @@ final class CrossWingBreakAnalysisService
             $wingsCovered = array_keys($wingsSet);
             $isMultiWing = count($wingsCovered) > 1;
 
+            $totalDutyMins = $classMins + $transitMins;
             $summary['faculty_count']++;
             if ($isMultiWing) {
                 $summary['multi_wing_faculty_count']++;
@@ -799,9 +794,9 @@ final class CrossWingBreakAnalysisService
             $summary['total_lunch_travel_minutes'] += $lunchTravelMins;
             $summary['total_direct_travel_minutes'] += $directTravelMins;
             $summary['total_cross_wing_transit_minutes'] += $transitMins;
-            $summary['total_room_break_minutes'] += $roomBreakMins;
+            $summary['total_room_break_minutes'] += 0;
             $summary['total_free_gap_minutes'] += $freeGapMins;
-            $summary['total_admin_working_minutes'] += $classMins;
+            $summary['total_admin_working_minutes'] += $totalDutyMins;
 
             $rows[] = [
                 'faculty_id' => $faculty->id,
@@ -816,21 +811,21 @@ final class CrossWingBreakAnalysisService
                 'lunch_travel_minutes' => $lunchTravelMins,
                 'direct_travel_minutes' => $directTravelMins,
                 'cross_wing_transit_minutes' => $transitMins,
-                'room_break_minutes' => $roomBreakMins,
+                'room_break_minutes' => 0,
                 'lunch_break_gap_minutes' => $lunchGapMins,
                 'free_gap_minutes' => $freeGapMins,
                 'mid_break_working_minutes' => 0,
                 'excluded_pre_lunch_minutes' => 0,
                 'excess_uncredited_minutes' => 0,
-                'admin_working_minutes' => $classMins,
+                'admin_working_minutes' => $totalDutyMins,
                 'gap_samples' => array_slice($allGaps, 0, 5),
             ];
         }
 
         usort(
             $rows,
-            fn (array $a, array $b): int => [$b['cross_wing_transit_minutes'], $b['room_break_minutes'], $b['pure_class_minutes']]
-                <=> [$a['cross_wing_transit_minutes'], $a['room_break_minutes'], $a['pure_class_minutes']]
+            fn (array $a, array $b): int => [$b['cross_wing_transit_minutes'], $b['pure_class_minutes']]
+                <=> [$a['cross_wing_transit_minutes'], $a['pure_class_minutes']]
         );
 
         $wingPolicies = Campus::query()

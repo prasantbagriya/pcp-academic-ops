@@ -313,16 +313,18 @@ final class WingLunchCrossWingTransitAndExportsTest extends TestCase
         $this->assertSame(0, $analysis['lunch_travel_minutes']);
         $this->assertSame(25, $analysis['direct_travel_minutes']);
         $this->assertSame(25, $analysis['cross_wing_transit_minutes']);
-        $this->assertSame(10, $analysis['room_break_minutes']);
-        $this->assertSame(20, $analysis['free_gap_minutes']);
+        $this->assertSame(0, $analysis['room_break_minutes']);
+        $this->assertSame(30, $analysis['free_gap_minutes']);
         $this->assertSame(0, $analysis['mid_break_working_minutes']);
-        $this->assertSame(245, $analysis['admin_effective_working_minutes']);
+        $this->assertSame(270, $analysis['admin_effective_working_minutes']);
 
-        // Teacher Portal strictly keeps pure class time (245m)
+        // Teacher Portal reflects Live Class (245m) + tagged Wing Transfer (25m) = Total Duty (270m)
         Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
         $this->getJson('/api/v1/teacher/schedule?date=2026-12-11')
             ->assertOk()
-            ->assertJsonPath('data.summary.effective_duty_minutes', 245)
+            ->assertJsonPath('data.summary.pure_class_minutes', 245)
+            ->assertJsonPath('data.summary.cross_wing_transit_minutes', 25)
+            ->assertJsonPath('data.summary.effective_duty_minutes', 270)
             ->assertJsonPath('data.summary.gap_credit_minutes', 0);
     }
 

@@ -57,7 +57,6 @@ final class DutyHoursCalculatorService
             $taskBreakdownMinutes[$code] = 0;
         }
         $totalCrossWingTransitMinutes = 0;
-        $totalRoomBreakMinutes = 0;
 
         /** @var Collection<int, Faculty> $allFaculty */
         $allFaculty = Faculty::query()
@@ -114,8 +113,9 @@ final class DutyHoursCalculatorService
                     $taskBreakdownMinutes[$typeKey] = ($taskBreakdownMinutes[$typeKey] ?? 0) + $mins;
                 }
                 $totalCrossWingTransitMinutes += (int) ($effective['cross_wing_transit_minutes'] ?? 0);
-                $totalRoomBreakMinutes += (int) ($effective['room_break_minutes'] ?? 0);
             }
+
+            $totalDutyMinutes = $effective['active_unique_minutes'] + (int) ($effective['cross_wing_transit_minutes'] ?? 0);
 
             $row = [
                 'faculty_id' => $faculty->id,
@@ -136,12 +136,12 @@ final class DutyHoursCalculatorService
                 'lunch_travel_minutes' => (int) ($effective['lunch_travel_minutes'] ?? 0),
                 'direct_travel_minutes' => (int) ($effective['direct_travel_minutes'] ?? 0),
                 'cross_wing_transit_minutes' => (int) ($effective['cross_wing_transit_minutes'] ?? 0),
-                'room_break_minutes' => (int) ($effective['room_break_minutes'] ?? 0),
+                'room_break_minutes' => 0,
                 'free_gap_minutes' => (int) ($effective['free_gap_minutes'] ?? 0),
                 'excluded_pre_lunch_minutes' => 0,
                 'excess_uncredited_minutes' => 0,
-                'effective_duty_minutes' => $effective['active_unique_minutes'],
-                'effective_duty_hours' => round($effective['active_unique_minutes'] / 60, 2),
+                'effective_duty_minutes' => $totalDutyMinutes,
+                'effective_duty_hours' => round($totalDutyMinutes / 60, 2),
                 'norm_minutes' => $effectiveNormMin,
                 'base_norm_minutes' => $normSnap['min_daily_duty_minutes'],
                 'on_leave' => $facLeave !== null,
@@ -208,8 +208,7 @@ final class DutyHoursCalculatorService
             'task_breakdown_hours' => array_merge(
                 array_map(fn (int $m): float => round($m / 60, 2), $taskBreakdownMinutes),
                 [
-                    'CROSS_WING_TRAVEL' => round($totalCrossWingTransitMinutes / 60, 2),
-                    'ROOM_BREAK_10M' => round($totalRoomBreakMinutes / 60, 2),
+                    'CROSS_WING_TRANSFER' => round($totalCrossWingTransitMinutes / 60, 2),
                 ],
             ),
             'campus_summary' => $campusSummary,

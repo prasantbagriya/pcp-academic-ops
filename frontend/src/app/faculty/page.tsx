@@ -916,11 +916,15 @@ export default function FacultyDprPage() {
                           </div>
                           <div className="font-bold text-[#010440] text-sm">
                             {formatDurationMinutes(
-                              dpr.summary.pure_class_minutes ??
-                                dpr.summary.effective_duty_minutes ??
+                              dpr.summary.effective_duty_minutes ??
                                 Math.round(dpr.summary.effective_duty_hours * 60)
                             )}
                           </div>
+                          {(dpr.summary.cross_wing_transit_minutes ?? 0) > 0 && (
+                            <div className="text-[10px] text-slate-500 whitespace-nowrap">
+                              Class {formatDurationMinutes(dpr.summary.pure_class_minutes ?? 0)} + Transfer
+                            </div>
+                          )}
                         </div>
                         <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
                           <div className="text-[10px] font-semibold text-slate-500 uppercase whitespace-nowrap">
@@ -933,21 +937,19 @@ export default function FacultyDprPage() {
                         {(dpr.summary.cross_wing_transit_minutes ?? 0) > 0 && (
                           <div className="px-3 py-2 rounded-lg bg-indigo-50/70 border border-indigo-200">
                             <div className="text-[10px] font-semibold text-[#3B4FBF] uppercase whitespace-nowrap">
-                              Wing Travel
+                              {(dpr.summary.lunch_travel_minutes ?? 0) > 0
+                                ? "Lunch + Wing Transfer"
+                                : "Wing Transfer"}
                             </div>
                             <div className="font-bold text-[#010440] text-sm">
-                              {formatDurationMinutes(dpr.summary.cross_wing_transit_minutes ?? 0)}
+                              +{formatDurationMinutes(dpr.summary.cross_wing_transit_minutes ?? 0)}
                             </div>
-                          </div>
-                        )}
-                        {(dpr.summary.room_break_minutes ?? 0) > 0 && (
-                          <div className="px-3 py-2 rounded-lg bg-amber-50/70 border border-amber-200">
-                            <div className="text-[10px] font-semibold text-amber-800 uppercase whitespace-nowrap">
-                              Room Break (10m)
-                            </div>
-                            <div className="font-bold text-[#010440] text-sm">
-                              {formatDurationMinutes(dpr.summary.room_break_minutes ?? 0)}
-                            </div>
+                            {(dpr.summary.lunch_travel_minutes ?? 0) > 0 &&
+                              (dpr.summary.direct_travel_minutes ?? 0) > 0 && (
+                                <div className="text-[10px] text-[#3B4FBF] whitespace-nowrap">
+                                  {dpr.summary.lunch_travel_minutes}m lunch · {dpr.summary.direct_travel_minutes}m direct
+                                </div>
+                              )}
                           </div>
                         )}
                       </div>

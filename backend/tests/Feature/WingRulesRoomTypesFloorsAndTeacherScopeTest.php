@@ -368,9 +368,9 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
 
         $analysis = app(CrossWingBreakAnalysisService::class)->analyzeDayTasks($dayTasks, OperationalPolicy::current());
         $this->assertSame('14:00–14:40', $analysis['lunch_window']);
-        // Same-wing transitions (13:15-13:55 and 14:40-15:25): uniform 10m room break each (20m total), remaining 65m free gap; mid_break_working = 0.
-        $this->assertSame(20, $analysis['room_break_minutes']);
-        $this->assertSame(65, $analysis['free_gap_minutes']);
+        // Same-wing transitions (13:15-13:55 and 14:40-15:25): free gaps only (85m total); 10m room break is system/room-level only.
+        $this->assertSame(0, $analysis['room_break_minutes']);
+        $this->assertSame(85, $analysis['free_gap_minutes']);
         $this->assertSame(0, $analysis['cross_wing_transit_minutes']);
         $this->assertSame(0, $analysis['mid_break_working_minutes']);
 

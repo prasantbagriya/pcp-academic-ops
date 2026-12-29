@@ -169,35 +169,46 @@ final class TeacherPortalController extends Controller
                 ->groupBy('dpr_task_id');
         }
 
+        $dayAnalysis = $this->breakService->analyzeDayTasks($ownTasks, null, $date);
         $analytics = $this->dutyService->buildDailyAnalytics($date, null, $faculty->id);
         $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
+            $pureMins = $isTeacherViewer
+                ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($ownTasks)
+                : (int) ($rawSummary['pure_class_minutes'] ?? $dayAnalysis['active_unique_minutes'] ?? 0);
+            $lunchTravelMins = (int) ($dayAnalysis['lunch_travel_minutes'] ?? $rawSummary['lunch_travel_minutes'] ?? 0);
+            $directTravelMins = (int) ($dayAnalysis['direct_travel_minutes'] ?? $rawSummary['direct_travel_minutes'] ?? 0);
+            $transitMins = (int) ($dayAnalysis['cross_wing_transit_minutes'] ?? $rawSummary['cross_wing_transit_minutes'] ?? 0);
+            $totalDutyMins = $pureMins + $transitMins;
             if ($isTeacherViewer) {
-                $pureMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($ownTasks);
                 $summary['task_count'] = $ownTasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))->count();
                 $summary['raw_scheduled_minutes'] = (int) $ownTasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
-                $summary['pure_class_minutes'] = $pureMins;
-            } else {
-                // Teacher Portal strictly reflects live class/duty hours; cross-wing break credit belongs to Admin Analysis.
-                $pureMins = (int) ($rawSummary['pure_class_minutes'] ?? $rawSummary['effective_duty_minutes'] ?? 0);
             }
-            $summary['effective_duty_minutes'] = $pureMins;
-            $summary['effective_duty_hours'] = round($pureMins / 60, 2);
+            $summary['pure_class_minutes'] = $pureMins;
+            $summary['lunch_travel_minutes'] = $lunchTravelMins;
+            $summary['direct_travel_minutes'] = $directTravelMins;
+            $summary['cross_wing_transit_minutes'] = $transitMins;
+            $summary['room_break_minutes'] = 0;
+            $summary['effective_duty_minutes'] = $totalDutyMins;
+            $summary['effective_duty_hours'] = round($totalDutyMins / 60, 2);
             $summary['gap_credit_minutes'] = 0;
             $auditedNorm = (bool) ($rawSummary['audited_for_norm'] ?? false);
             $normMins = (int) ($rawSummary['norm_minutes'] ?? 0);
-            $defMin = $auditedNorm ? max(0, $normMins - $pureMins) : 0;
+            $defMin = $auditedNorm ? max(0, $normMins - $totalDutyMins) : 0;
             $summary['deficit_minutes'] = $defMin;
             $summary['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $dayAnalysis = $this->breakService->analyzeDayTasks($ownTasks, null, $date);
         $teacherPattern = [
             'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
             'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,
             'class_slots_count' => $ownTasks->filter(fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type))->count(),
-            'pure_class_minutes' => (int) ($summary['effective_duty_minutes'] ?? $dayAnalysis['active_unique_minutes']),
+            'pure_class_minutes' => (int) ($summary['pure_class_minutes'] ?? $dayAnalysis['active_unique_minutes']),
+            'cross_wing_transit_minutes' => (int) ($dayAnalysis['cross_wing_transit_minutes'] ?? 0),
+            'lunch_travel_minutes' => (int) ($dayAnalysis['lunch_travel_minutes'] ?? 0),
+            'direct_travel_minutes' => (int) ($dayAnalysis['direct_travel_minutes'] ?? 0),
+            'lunch_source' => $dayAnalysis['lunch_source'] ?? 'WING_POLICY',
             'lunch_window' => $dayAnalysis['lunch_window'],
             'lunch_break_enabled' => (bool) ($dayAnalysis['lunch_break_enabled'] ?? true),
             'lunch_break_tracking' => $dayAnalysis['lunch_break_tracking'] ?? null,
@@ -206,19 +217,17 @@ final class TeacherPortalController extends Controller
             'blocks' => array_map(fn (array $b): array => [
                 'kind' => match ($b['kind']) {
                     'WING_TRAVEL', 'LUNCH_AS_TRAVEL', 'LUNCH_AND_WING_TRAVEL' => 'CROSS_WING_TRAVEL',
-                    'ROOM_BREAK_10M' => 'ROOM_BREAK',
-                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP' => 'FREE_WINDOW',
+                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP', 'ROOM_BREAK_10M' => 'FREE_WINDOW',
                     default => $b['kind'],
                 },
                 'start' => $b['start'],
                 'end' => $b['end'],
                 'minutes' => $b['minutes'],
                 'label' => match ($b['kind']) {
-                    'LUNCH_AS_TRAVEL' => 'Lunch Used as Wing Travel',
-                    'LUNCH_AND_WING_TRAVEL' => 'Lunch + Wing Travel',
-                    'WING_TRAVEL' => 'Cross-Wing Travel',
-                    'ROOM_BREAK_10M' => 'Room Break (10m)',
-                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP' => 'Break / Free Window',
+                    'LUNCH_AS_TRAVEL' => 'Lunch Break + Wing Transfer',
+                    'LUNCH_AND_WING_TRAVEL' => 'Lunch + Wing Transfer',
+                    'WING_TRAVEL' => 'Wing Transfer',
+                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP', 'ROOM_BREAK_10M' => 'Free Window',
                     default => $b['label'],
                 },
                 'campus_code' => $b['campus_code'],

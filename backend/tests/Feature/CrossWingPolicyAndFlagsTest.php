@@ -187,7 +187,7 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
             'status' => 'PUBLISHED',
         ]);
 
-        // 1. Admin Panel & Separate Cross-Wing Travel & 10m Room Break Report
+        // 1. Admin Panel & Separate Cross-Wing Transfer Report (Live Class 230m + Lunch/Wing Transfer 40m = Total Duty 270m)
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
         $rep = $this->getJson('/api/v1/reports/overview?scope=ALL&date_from=2026-12-08&date_to=2026-12-08')
             ->assertOk()
@@ -196,10 +196,10 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
             ->assertJsonPath('data.tables.wing_break_analysis.summary.total_lunch_travel_minutes', 40)
             ->assertJsonPath('data.tables.wing_break_analysis.summary.total_direct_travel_minutes', 0)
             ->assertJsonPath('data.tables.wing_break_analysis.summary.total_cross_wing_transit_minutes', 40)
-            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_room_break_minutes', 10)
-            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_free_gap_minutes', 30)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_room_break_minutes', 0)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_free_gap_minutes', 40)
             ->assertJsonPath('data.tables.wing_break_analysis.summary.total_mid_break_working_minutes', 0)
-            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_admin_working_minutes', 230);
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_admin_working_minutes', 270);
 
         $row = collect($rep->json('data.tables.wing_break_analysis.rows'))->firstWhere('faculty_id', $this->rsz->id);
         $this->assertTrue($row['is_multi_wing']);
@@ -210,11 +210,14 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
         $this->get('/api/v1/reports/export-csv?report_type=wing_breaks&date_from=2026-12-08&date_to=2026-12-08')
             ->assertOk();
 
-        // 2. Teacher Portal shows ONLY live class minutes (230m, 0 gap credit), and NEVER exposes wing_break_analysis rows
+        // 2. Teacher Portal shows Live Class (230m) + tagged Lunch/Wing Transfer (40m) = Total Duty (270m), NEVER exposes wing_break_analysis rows
         Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
         $this->getJson('/api/v1/teacher/schedule?date=2026-12-08')
             ->assertOk()
-            ->assertJsonPath('data.summary.effective_duty_minutes', 230)
+            ->assertJsonPath('data.summary.pure_class_minutes', 230)
+            ->assertJsonPath('data.summary.cross_wing_transit_minutes', 40)
+            ->assertJsonPath('data.summary.lunch_travel_minutes', 40)
+            ->assertJsonPath('data.summary.effective_duty_minutes', 270)
             ->assertJsonPath('data.summary.gap_credit_minutes', 0);
 
         $teacherReport = $this->getJson('/api/v1/reports/overview?scope=INDIVIDUAL&date_from=2026-12-08&date_to=2026-12-08')
@@ -529,13 +532,13 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
         $this->assertSame(30, $res['lunch_travel_minutes']);
         $this->assertSame(45, $res['direct_travel_minutes']);
         $this->assertSame(75, $res['cross_wing_transit_minutes']);
-        $this->assertSame(10, $res['room_break_minutes']);
-        $this->assertSame(0, $res['free_gap_minutes']);
+        $this->assertSame(0, $res['room_break_minutes']);
+        $this->assertSame(10, $res['free_gap_minutes']);
         $this->assertSame(0, $res['mid_break_working_minutes']);
-        $this->assertSame(335, $res['admin_effective_working_minutes']);
+        $this->assertSame(410, $res['admin_effective_working_minutes']);
         $this->assertSame('LUNCH_AS_TRAVEL', $res['gap_events'][0]['gap_kind']);
         $this->assertSame('WING_TRAVEL', $res['gap_events'][1]['gap_kind']);
-        $this->assertSame('ROOM_BREAK_10M', $res['gap_events'][2]['gap_kind']);
+        $this->assertSame('FREE_GAP', $res['gap_events'][2]['gap_kind']);
 
         // Scenario B: When global lunch is disabled & no explicit lunch slot exists, 13:00-13:40 cross-wing gap counts as direct WING_TRAVEL.
         $policy->forceFill(['lunch_break_enabled' => false])->save();

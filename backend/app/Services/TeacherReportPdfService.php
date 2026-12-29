@@ -136,17 +136,19 @@ final class TeacherReportPdfService
         $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, $restrictCampusId, $faculty->id);
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         if (is_array($dailySummary)) {
-            // Always show pure scheduled/credited task duration on Teacher Reports & Timetable Cards
-            // so top KPI matches the weekly table (cross-wing gap credits stay in Admin Analysis only).
+            // Live Class + tagged Cross-Wing Transfer = Total Duty Time (consistent with Teacher Portal & Admin DPR).
             $pureMins = $resolvedTo > $todayIst
                 ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dailyTasks)
-                : (int) ($dailySummary['pure_class_minutes'] ?? $dailySummary['effective_duty_minutes'] ?? 0);
-            $dailySummary['effective_duty_minutes'] = $pureMins;
-            $dailySummary['effective_duty_hours'] = round($pureMins / 60, 2);
+                : (int) ($dailySummary['pure_class_minutes'] ?? 0);
+            $transitMins = (int) ($dailySummary['cross_wing_transit_minutes'] ?? 0);
+            $totalDutyMins = $pureMins + $transitMins;
+            $dailySummary['pure_class_minutes'] = $pureMins;
+            $dailySummary['effective_duty_minutes'] = $totalDutyMins;
+            $dailySummary['effective_duty_hours'] = round($totalDutyMins / 60, 2);
             $dailySummary['gap_credit_minutes'] = 0;
             $auditedNorm = (bool) ($dailySummary['audited_for_norm'] ?? false);
             $normMins = (int) ($dailySummary['norm_minutes'] ?? 0);
-            $defMin = $auditedNorm ? max(0, $normMins - $pureMins) : 0;
+            $defMin = $auditedNorm ? max(0, $normMins - $totalDutyMins) : 0;
             $dailySummary['deficit_minutes'] = $defMin;
             $dailySummary['deficit_hours'] = round($defMin / 60, 2);
         } elseif ($dailyLeave !== null) {
