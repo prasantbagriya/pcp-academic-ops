@@ -79,11 +79,12 @@ final class SettingsAndGovernanceController extends Controller
             'eod_deadline_mode' => ['sometimes', 'string', \Illuminate\Validation\Rule::in(['FIXED_CUTOFF', 'AFTER_LAST_CLASS'])],
             'eod_after_last_class_minutes' => ['sometimes', 'integer', 'min:5', 'max:720'],
             'auto_publish_enabled' => ['sometimes', 'boolean'],
-            'penalty_points_per_half_cl' => ['sometimes', 'integer', 'min:1', 'max:50'],
-            'penalty_cl_step' => ['sometimes', 'numeric', 'min:0.25', 'max:5'],
+            'cl_deduction_enabled' => ['sometimes', 'boolean'],
+            'penalty_points_per_half_cl' => ['sometimes', 'integer', 'min:0', 'max:50'],
+            'penalty_cl_step' => ['sometimes', 'numeric', 'min:0', 'max:5'],
             'penalty_carry_forward_enabled' => ['sometimes', 'boolean'],
-            'penalty_cycle_day' => ['sometimes', 'integer', 'min:1', 'max:28'],
-            'ca_dispatch_day' => ['sometimes', 'integer', 'min:1', 'max:28'],
+            'penalty_cycle_day' => ['sometimes', 'integer', 'min:0', 'max:28'],
+            'ca_dispatch_day' => ['sometimes', 'integer', 'min:0', 'max:28'],
             'ca_dispatch_time' => ['sometimes', 'date_format:H:i'],
             'auto_send_ca_enabled' => ['sometimes', 'boolean'],
             'auto_notice_on_late_approval' => ['sometimes', 'boolean'],
@@ -175,12 +176,19 @@ final class SettingsAndGovernanceController extends Controller
                 'auto_publish_enabled' => array_key_exists('auto_publish_enabled', $data)
                     ? filter_var($data['auto_publish_enabled'], FILTER_VALIDATE_BOOLEAN)
                     : ($policy->auto_publish_enabled ?? true),
+                'cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+                    ? (array_key_exists('cl_deduction_enabled', $data)
+                        ? filter_var($data['cl_deduction_enabled'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->cl_deduction_enabled ?? true))
+                    : true,
                 'penalty_points_per_half_cl' => array_key_exists('penalty_points_per_half_cl', $data)
-                    ? (int) $data['penalty_points_per_half_cl']
+                    ? max(1, (int) $data['penalty_points_per_half_cl'] ?: (int) ($policy->penalty_points_per_half_cl ?? 9))
                     : ($policy->penalty_points_per_half_cl ?? 9),
                 'penalty_cl_step' => Schema::hasColumn('operational_policies', 'penalty_cl_step')
                     ? (array_key_exists('penalty_cl_step', $data)
-                        ? round((float) $data['penalty_cl_step'], 2)
+                        ? ((float) $data['penalty_cl_step'] >= 0.25
+                            ? round((float) $data['penalty_cl_step'], 2)
+                            : (float) ($policy->penalty_cl_step ?? 0.50))
                         : (float) ($policy->penalty_cl_step ?? 0.50))
                     : 0.50,
                 'penalty_carry_forward_enabled' => Schema::hasColumn('operational_policies', 'penalty_carry_forward_enabled')
@@ -189,11 +197,11 @@ final class SettingsAndGovernanceController extends Controller
                         : (bool) ($policy->penalty_carry_forward_enabled ?? true))
                     : true,
                 'penalty_cycle_day' => array_key_exists('penalty_cycle_day', $data)
-                    ? (int) $data['penalty_cycle_day']
+                    ? max(1, (int) $data['penalty_cycle_day'] ?: (int) ($policy->penalty_cycle_day ?? 10))
                     : ($policy->penalty_cycle_day ?? 10),
                 'ca_dispatch_day' => Schema::hasColumn('operational_policies', 'ca_dispatch_day')
                     ? (array_key_exists('ca_dispatch_day', $data)
-                        ? (int) $data['ca_dispatch_day']
+                        ? max(1, (int) $data['ca_dispatch_day'] ?: (int) ($policy->ca_dispatch_day ?? 1))
                         : (int) ($policy->ca_dispatch_day ?? 1))
                     : 1,
                 'ca_dispatch_time' => Schema::hasColumn('operational_policies', 'ca_dispatch_time')
@@ -530,6 +538,9 @@ final class SettingsAndGovernanceController extends Controller
             'eod_on_time_cutoff' => $policy->eod_on_time_cutoff ?? '23:59',
             'eod_deadline_mode' => $policy->eod_deadline_mode ?? 'FIXED_CUTOFF',
             'eod_after_last_class_minutes' => max(5, min(720, (int) ($policy->eod_after_last_class_minutes ?? 60))),
+            'cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+                ? (bool) ($policy->cl_deduction_enabled ?? true)
+                : true,
             'penalty_cl_step' => (float) ($policy->penalty_cl_step ?? 0.50),
             'penalty_carry_forward_enabled' => (bool) ($policy->penalty_carry_forward_enabled ?? true),
             'ca_dispatch_day' => (int) ($policy->ca_dispatch_day ?? 1),

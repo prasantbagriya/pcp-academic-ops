@@ -91,6 +91,7 @@ export default function SettingsPage() {
   const [weeklyLateMins, setWeeklyLateMins] = useState("8");
   const [weeklyRequireBoth, setWeeklyRequireBoth] = useState(false);
   const [floorWindowMinutes, setFloorWindowMinutes] = useState("30");
+  const [clDeductionEnabled, setClDeductionEnabled] = useState(true);
   const [penaltyPointsPerHalfCl, setPenaltyPointsPerHalfCl] = useState("9");
   const [penaltyClStep, setPenaltyClStep] = useState("0.5");
   const [penaltyCarryForwardEnabled, setPenaltyCarryForwardEnabled] = useState(true);
@@ -193,6 +194,7 @@ export default function SettingsPage() {
       setWeeklyLateMins(String(p.weekly_late_total_minutes_threshold));
       setWeeklyRequireBoth(Boolean(p.weekly_flag_require_both));
       setFloorWindowMinutes(String(p.floor_submission_window_minutes ?? 30));
+      setClDeductionEnabled(p.cl_deduction_enabled !== false);
       setPenaltyPointsPerHalfCl(String(p.penalty_points_per_half_cl ?? 9));
       setPenaltyClStep(String(p.penalty_cl_step ?? 0.5));
       setPenaltyCarryForwardEnabled(p.penalty_carry_forward_enabled !== false);
@@ -335,11 +337,12 @@ export default function SettingsPage() {
           weekly_late_total_minutes_threshold: Number(weeklyLateMins),
           weekly_flag_require_both: weeklyRequireBoth,
           floor_submission_window_minutes: Number(floorWindowMinutes),
-          penalty_points_per_half_cl: Number(penaltyPointsPerHalfCl || 9),
-          penalty_cl_step: Number(penaltyClStep || 0.5),
-          penalty_carry_forward_enabled: penaltyCarryForwardEnabled,
-          penalty_cycle_day: Number(penaltyCycleDay || 10),
-          ca_dispatch_day: Number(caDispatchDay || 1),
+          cl_deduction_enabled: clDeductionEnabled,
+          penalty_points_per_half_cl: clDeductionEnabled ? Number(penaltyPointsPerHalfCl || 9) : 9,
+          penalty_cl_step: clDeductionEnabled ? Number(penaltyClStep || 0.5) : 0.5,
+          penalty_carry_forward_enabled: clDeductionEnabled ? penaltyCarryForwardEnabled : false,
+          penalty_cycle_day: clDeductionEnabled ? Number(penaltyCycleDay || 10) : 10,
+          ca_dispatch_day: autoSendCaEnabled ? Number(caDispatchDay || 1) : 1,
           ca_dispatch_time: caDispatchTime || "09:00",
           auto_send_ca_enabled: autoSendCaEnabled,
           auto_notice_on_late_approval: autoNoticeOnLateApproval,
@@ -1448,10 +1451,30 @@ export default function SettingsPage() {
                     3. Floor Window &amp; Negative Penalty Credit Cycle
                   </div>
                   <span className="text-[10px] font-mono font-semibold text-[#495113]">
-                    {penaltyPointsPerHalfCl || 9} pts = 0.5 CL · Cycle Day {penaltyCycleDay || 10}
+                    {clDeductionEnabled
+                      ? `${penaltyPointsPerHalfCl || 9} pts = ${penaltyClStep || 0.5} CL · Cycle Day ${penaltyCycleDay || 10}`
+                      : "CL Deduction: OFF · Fault Points Only"}
                   </span>
                 </div>
                 <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-end">
+                  <div className="md:col-span-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA] px-3 py-2.5">
+                    <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={clDeductionEnabled}
+                        onChange={(e) => setClDeductionEnabled(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                      />
+                      <span>
+                        <strong className="text-[#010440] block">
+                          Enable CL Deduction from Fault Points
+                        </strong>
+                        <span className="text-[11px] text-slate-500">
+                          When unchecked, fault points keep recording normally with zero CL deduction and no automatic CL notices. Enable anytime later.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
                   <label className="space-y-1 block">
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                       Floor Entry &amp; Exit Window (Min)
@@ -1466,68 +1489,72 @@ export default function SettingsPage() {
                       className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
                     />
                   </label>
-                  <label className="space-y-1 block">
+                  <label className={`space-y-1 block ${!clDeductionEnabled ? "opacity-55" : ""}`}>
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                       Fault Points Threshold per CL Step (e.g. 9 = 0.5 CL)
                     </span>
                     <input
                       type="number"
-                      min={1}
+                      min={clDeductionEnabled ? 1 : 0}
                       max={50}
                       value={penaltyPointsPerHalfCl}
                       onChange={(e) => setPenaltyPointsPerHalfCl(e.target.value)}
-                      required
-                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                      disabled={!clDeductionEnabled}
+                      required={clDeductionEnabled}
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                     />
                     <span className="text-[10px] text-slate-500 block">
                       Approved points from Notices &amp; Auto-Late trigger CL deduction at this total.
                     </span>
                   </label>
-                  <label className="space-y-1 block">
+                  <label className={`space-y-1 block ${!clDeductionEnabled ? "opacity-55" : ""}`}>
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                       Monthly Penalty Cycle Day (1–28)
                     </span>
                     <input
                       type="number"
-                      min={1}
+                      min={clDeductionEnabled ? 1 : 0}
                       max={28}
                       value={penaltyCycleDay}
                       onChange={(e) => setPenaltyCycleDay(e.target.value)}
-                      required
-                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                      disabled={!clDeductionEnabled}
+                      required={clDeductionEnabled}
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                     />
                   </label>
                   <div className="md:col-span-3 grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/70">
-                    <label className="space-y-1 block">
+                    <label className={`space-y-1 block ${!clDeductionEnabled ? "opacity-55" : ""}`}>
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                         CL Deduction Step (e.g. 0.5 CL)
                       </span>
                       <input
                         type="number"
                         step="0.25"
-                        min={0.25}
+                        min={clDeductionEnabled ? 0.25 : 0}
                         max={5}
                         value={penaltyClStep}
                         onChange={(e) => setPenaltyClStep(e.target.value)}
-                        required
-                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                        disabled={!clDeductionEnabled}
+                        required={clDeductionEnabled}
+                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                       />
                     </label>
-                    <label className="space-y-1 block">
+                    <label className={`space-y-1 block ${!autoSendCaEnabled ? "opacity-55" : ""}`}>
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                         CA Auto-Dispatch Day (1–28)
                       </span>
                       <input
                         type="number"
-                        min={1}
+                        min={autoSendCaEnabled ? 1 : 0}
                         max={28}
                         value={caDispatchDay}
                         onChange={(e) => setCaDispatchDay(e.target.value)}
-                        required
-                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                        disabled={!autoSendCaEnabled}
+                        required={autoSendCaEnabled}
+                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                       />
                     </label>
-                    <label className="space-y-1 block">
+                    <label className={`space-y-1 block ${!autoSendCaEnabled ? "opacity-55" : ""}`}>
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                         CA Auto-Dispatch Time (IST)
                       </span>
@@ -1535,14 +1562,16 @@ export default function SettingsPage() {
                         type="time"
                         value={caDispatchTime}
                         onChange={(e) => setCaDispatchTime(e.target.value)}
-                        required
-                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                        disabled={!autoSendCaEnabled}
+                        required={autoSendCaEnabled}
+                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                       />
                     </label>
-                    <label className="flex items-start gap-2 text-xs cursor-pointer sm:col-span-2">
+                    <label className={`flex items-start gap-2 text-xs sm:col-span-2 ${!clDeductionEnabled ? "opacity-55 cursor-not-allowed" : "cursor-pointer"}`}>
                       <input
                         type="checkbox"
-                        checked={penaltyCarryForwardEnabled}
+                        checked={clDeductionEnabled && penaltyCarryForwardEnabled}
+                        disabled={!clDeductionEnabled}
                         onChange={(e) => setPenaltyCarryForwardEnabled(e.target.checked)}
                         className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
                       />

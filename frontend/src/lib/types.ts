@@ -617,6 +617,7 @@ export interface PenaltyEntryItem {
 
 export interface PenaltySummary {
   billing_month: string;
+  cl_deduction_enabled?: boolean;
   points_per_half_cl: number;
   penalty_cl_step?: number;
   carry_forward_enabled?: boolean;
@@ -1841,6 +1842,7 @@ export interface CaMonthlyOverview {
     approved_count: number;
     returned_count: number;
     points_per_half_cl: number;
+    cl_deduction_enabled?: boolean;
     cl_step: number;
     carry_forward_enabled: boolean;
     ca_dispatch_day: number;
@@ -1891,6 +1893,7 @@ export interface OperationalPolicySettings {
   eod_after_last_class_minutes?: number;
   auto_publish_enabled?: boolean;
   scheduler_submission_cutoff?: string;
+  cl_deduction_enabled?: boolean;
   penalty_points_per_half_cl?: number;
   penalty_cl_step?: number;
   penalty_carry_forward_enabled?: boolean;

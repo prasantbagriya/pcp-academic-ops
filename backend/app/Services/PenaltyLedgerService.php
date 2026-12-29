@@ -823,9 +823,12 @@ final class PenaltyLedgerService
     ): array {
         $this->activateExpiredNoticeLinkedEntries(null, $campusId);
         $policy = OperationalPolicy::current();
+        $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+            ? (bool) ($policy->cl_deduction_enabled ?? true)
+            : true;
         $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
         $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
-        $carryEnabled = (bool) ($policy->penalty_carry_forward_enabled ?? true);
+        $carryEnabled = $clDeductionEnabled && (bool) ($policy->penalty_carry_forward_enabled ?? true);
         $hasCaCols = Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status');
         $prevMonth = Carbon::createFromFormat('Y-m-d', "{$billingMonth}-01", 'Asia/Kolkata')
             ->subMonth()
@@ -844,7 +847,7 @@ final class PenaltyLedgerService
 
         $facultyIds = $faculties->pluck('id')->all();
         $results = [];
-        DB::transaction(function () use ($faculties, $facultyIds, $billingMonth, $prevMonth, $threshold, $clStep, $carryEnabled, $hasCaCols, $preserveApproved, $actor, $dispatchNotices, &$results): void {
+        DB::transaction(function () use ($faculties, $facultyIds, $billingMonth, $prevMonth, $clDeductionEnabled, $threshold, $clStep, $carryEnabled, $hasCaCols, $preserveApproved, $actor, $dispatchNotices, &$results): void {
             $existingByFaculty = FacultyPenaltyMonthlyLedger::query()
                 ->whereIn('faculty_id', $facultyIds)
                 ->where('billing_month', $billingMonth)
@@ -892,8 +895,8 @@ final class PenaltyLedgerService
                 }
 
                 $gross = $openingCarry + $monthPoints;
-                $halfClUnits = intdiv($gross, $threshold);
-                $clDeducted = round($halfClUnits * $clStep, 2);
+                $halfClUnits = $clDeductionEnabled ? intdiv($gross, $threshold) : 0;
+                $clDeducted = $clDeductionEnabled ? round($halfClUnits * $clStep, 2) : 0.0;
                 $closingCarry = $carryEnabled ? ($gross % $threshold) : 0;
 
                 $payload = [
@@ -921,7 +924,7 @@ final class PenaltyLedgerService
                     ], $payload));
                 }
 
-                if ($dispatchNotices && $halfClUnits > 0 && $ledger->notice_sent_at === null) {
+                if ($clDeductionEnabled && $dispatchNotices && $halfClUnits > 0 && $ledger->notice_sent_at === null) {
                     $carryLine = $carryEnabled
                         ? "Carry-Forward to Next Month: {$closingCarry} pts\n\n"
                         : "Carry-Forward: Disabled by policy\n\n";
@@ -1297,6 +1300,9 @@ final class PenaltyLedgerService
                 'approved_count' => $hasCaCols ? $colAll->where('ca_status', 'APPROVED')->count() : 0,
                 'returned_count' => $hasCaCols ? $colAll->where('ca_status', 'RETURNED')->count() : 0,
                 'points_per_half_cl' => (int) ($policy->penalty_points_per_half_cl ?? 9),
+                'cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+                    ? (bool) ($policy->cl_deduction_enabled ?? true)
+                    : true,
                 'cl_step' => (float) ($policy->penalty_cl_step ?? 0.50),
                 'carry_forward_enabled' => (bool) ($policy->penalty_carry_forward_enabled ?? true),
                 'ca_dispatch_day' => (int) ($policy->ca_dispatch_day ?? 1),
@@ -1445,9 +1451,12 @@ final class PenaltyLedgerService
     {
         $faculty->loadMissing(['homeCampus']);
         $policy = OperationalPolicy::current();
+        $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+            ? (bool) ($policy->cl_deduction_enabled ?? true)
+            : true;
         $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
         $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
-        $carryEnabled = (bool) ($policy->penalty_carry_forward_enabled ?? true);
+        $carryEnabled = $clDeductionEnabled && (bool) ($policy->penalty_carry_forward_enabled ?? true);
         $prevMonth = Carbon::createFromFormat('Y-m-d', "{$billingMonth}-01", 'Asia/Kolkata')->subMonth()->format('Y-m');
 
         $entries = FacultyPenaltyEntry::query()
@@ -1475,8 +1484,8 @@ final class PenaltyLedgerService
                 : 0;
             $monthPts = (int) $entries->where('status', 'ACTIVE')->sum('total_points');
             $gross = $openingCarry + $monthPts;
-            $halfUnits = intdiv($gross, $threshold);
-            $clDeducted = round($halfUnits * $clStep, 2);
+            $halfUnits = $clDeductionEnabled ? intdiv($gross, $threshold) : 0;
+            $clDeducted = $clDeductionEnabled ? round($halfUnits * $clStep, 2) : 0.0;
             $closingCarry = $carryEnabled ? ($gross % $threshold) : 0;
             $ruleThreshold = $threshold;
             $caStatus = 'PROVISIONAL';
@@ -1524,9 +1533,12 @@ final class PenaltyLedgerService
         $month = $billingMonth ?: now('Asia/Kolkata')->format('Y-m');
         $prevMonth = Carbon::createFromFormat('Y-m-d', "{$month}-01", 'Asia/Kolkata')->subMonth()->format('Y-m');
         $policy = OperationalPolicy::current();
+        $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+            ? (bool) ($policy->cl_deduction_enabled ?? true)
+            : true;
         $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
         $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
-        $carryEnabled = (bool) ($policy->penalty_carry_forward_enabled ?? true);
+        $carryEnabled = $clDeductionEnabled && (bool) ($policy->penalty_carry_forward_enabled ?? true);
 
         $openingCarry = $carryEnabled
             ? (int) (FacultyPenaltyMonthlyLedger::query()
@@ -1552,8 +1564,8 @@ final class PenaltyLedgerService
 
         $activeMonthPts = (int) $entries->where('status', 'ACTIVE')->sum('total_points');
         $gross = $openingCarry + $activeMonthPts;
-        $projectedHalfUnits = intdiv($gross, $threshold);
-        $projectedCl = round($projectedHalfUnits * $clStep, 2);
+        $projectedHalfUnits = $clDeductionEnabled ? intdiv($gross, $threshold) : 0;
+        $projectedCl = $clDeductionEnabled ? round($projectedHalfUnits * $clStep, 2) : 0.0;
         $projectedCarry = $carryEnabled ? ($gross % $threshold) : 0;
 
         $hasCaCols = Schema::hasTable('faculty_penalty_monthly_ledgers')
@@ -1561,6 +1573,7 @@ final class PenaltyLedgerService
 
         return [
             'billing_month' => $month,
+            'cl_deduction_enabled' => $clDeductionEnabled,
             'points_per_half_cl' => $threshold,
             'penalty_cl_step' => $clStep,
             'carry_forward_enabled' => $carryEnabled,
@@ -1700,9 +1713,12 @@ final class PenaltyLedgerService
         }
 
         $policy = OperationalPolicy::current();
+        $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+            ? (bool) ($policy->cl_deduction_enabled ?? true)
+            : true;
         $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
         $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
-        $carryEnabled = (bool) ($policy->penalty_carry_forward_enabled ?? true);
+        $carryEnabled = $clDeductionEnabled && (bool) ($policy->penalty_carry_forward_enabled ?? true);
 
         $openingCarry = $carryEnabled ? (int) $ledger->opening_carry_forward_points : 0;
         $monthPoints = (int) FacultyPenaltyEntry::query()
@@ -1712,13 +1728,13 @@ final class PenaltyLedgerService
             ->sum('total_points');
 
         $gross = $openingCarry + $monthPoints;
-        $halfClUnits = intdiv($gross, $threshold);
+        $halfClUnits = $clDeductionEnabled ? intdiv($gross, $threshold) : 0;
         $ledger->update([
             'month_fault_points' => $monthPoints,
             'gross_points' => $gross,
             'points_per_half_cl' => $threshold,
             'half_cl_units' => $halfClUnits,
-            'cl_deducted' => round($halfClUnits * $clStep, 2),
+            'cl_deducted' => $clDeductionEnabled ? round($halfClUnits * $clStep, 2) : 0.0,
             'closing_carry_forward_points' => $carryEnabled ? ($gross % $threshold) : 0,
         ]);
     }

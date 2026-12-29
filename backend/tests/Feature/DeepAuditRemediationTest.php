@@ -1482,4 +1482,72 @@ final class DeepAuditRemediationTest extends TestCase
 
         \Carbon\Carbon::setTestNow();
     }
+
+    public function test_cl_deduction_toggle_disables_cl_and_accepts_zero_thresholds(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+        $month = substr($today, 0, 7);
+        $admin = $this->makeUser('sa.cltoggle@pcp.test', UserRole::ADMIN_HEAD, null, true);
+
+        $basePayload = [
+            'lunch_window_start' => '13:00',
+            'lunch_window_end' => '13:40',
+            'mid_break_max_minutes' => 40,
+            'lunch_break_late_alert_minutes' => 5,
+            'single_class_late_flag_minutes' => 5,
+            'weekly_late_days_threshold' => 3,
+            'weekly_late_total_minutes_threshold' => 8,
+        ];
+
+        Sanctum::actingAs($admin);
+        // Disable CL deduction while sending 0 for disabled threshold inputs -> 200 OK
+        $this->putJson('/api/v1/admin/settings', array_merge($basePayload, [
+            'cl_deduction_enabled' => false,
+            'penalty_points_per_half_cl' => 0,
+            'penalty_cl_step' => 0,
+            'penalty_cycle_day' => 0,
+            'ca_dispatch_day' => 0,
+            'auto_send_ca_enabled' => false,
+        ]))->assertOk()->assertJsonPath('data.cl_deduction_enabled', false);
+
+        \App\Models\FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'entry_date' => $today,
+            'billing_month' => $month,
+            'rule_code' => 'UNIFORM',
+            'rule_name' => 'Uniform Missing',
+            'points' => 18,
+            'quantity' => 1,
+            'total_points' => 18,
+            'source' => 'MANUAL_AH',
+            'status' => 'ACTIVE',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        $svc = app(\App\Services\PenaltyLedgerService::class);
+        $summaryOff = $svc->summaryForFaculty($this->faculty->id, $month);
+        $this->assertFalse($summaryOff['cl_deduction_enabled']);
+        $this->assertSame(18, (int) $summaryOff['month_fault_points']);
+        $this->assertSame(0.0, (float) $summaryOff['projected_cl_deduction']);
+        $this->assertSame(0, (int) $summaryOff['projected_carry_forward_points']);
+
+        $generatedOff = $svc->generateMonthlyLedgers($month, $admin, null, true, false);
+        $rowOff = collect($generatedOff)->firstWhere('faculty_id', $this->faculty->id);
+        $this->assertNotNull($rowOff);
+        $this->assertSame(0, (int) $rowOff['half_cl_units']);
+        $this->assertSame(0.0, (float) $rowOff['cl_deducted']);
+        $this->assertSame(0, TeacherNotice::query()->where('category', 'CL_DEDUCTION_NOTICE')->count());
+
+        // Re-enable CL deduction -> 18 pts / 9 = 2 units = 1.0 CL
+        $this->putJson('/api/v1/admin/settings', array_merge($basePayload, [
+            'cl_deduction_enabled' => true,
+            'penalty_points_per_half_cl' => 9,
+            'penalty_cl_step' => 0.5,
+        ]))->assertOk()->assertJsonPath('data.cl_deduction_enabled', true);
+
+        $summaryOn = $svc->summaryForFaculty($this->faculty->id, $month);
+        $this->assertTrue($summaryOn['cl_deduction_enabled']);
+        $this->assertSame(1.0, (float) $summaryOn['projected_cl_deduction']);
+    }
 }

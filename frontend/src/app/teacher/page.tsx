@@ -1654,9 +1654,9 @@ export default function TeacherPortalPage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[11px] text-slate-500">
-                          {schedule.penalty_summary.points_per_half_cl} pts ={" "}
-                          {schedule.penalty_summary.penalty_cl_step ?? 0.5} CL · Carry-Forward:{" "}
-                          {schedule.penalty_summary.carry_forward_enabled !== false ? "ON" : "OFF"}
+                          {schedule.penalty_summary.cl_deduction_enabled === false
+                            ? "CL Deduction: OFF (Points tracked only)"
+                            : `${schedule.penalty_summary.points_per_half_cl} pts = ${schedule.penalty_summary.penalty_cl_step ?? 0.5} CL · Carry-Forward: ${schedule.penalty_summary.carry_forward_enabled !== false ? "ON" : "OFF"}`}
                         </span>
                         <button
                           type="button"
