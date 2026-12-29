@@ -736,8 +736,8 @@ final class TeacherReportPdfService
         $dutyWeekTasks = $weekTasks->filter(
             fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
         )->values();
-        $resolvedRefDate = $dutyWeekTasks->max(static fn (FacultyDprTask $t): ?string => $t->schedule_date?->toDateString())
-            ?? $referenceDate
+        $resolvedRefDate = $referenceDate
+            ?? $dutyWeekTasks->max(static fn (FacultyDprTask $t): ?string => $t->schedule_date?->toDateString())
             ?? ($gridDays[0]['date'] ?? null);
         // Let the break service pick the teacher's actual active teaching wing (falls back to homeCampus if empty).
         $effWeekBreak = $this->breakService->resolveEffectiveBreakPolicy($weekTasks, $policy, null, $resolvedRefDate);

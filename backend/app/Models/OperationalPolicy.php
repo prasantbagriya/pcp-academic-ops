@@ -247,6 +247,25 @@ final class OperationalPolicy extends Model
         return is_array($entry) ? $entry : null;
     }
 
+    /**
+     * Return the full wing_policies_json map effective on `$dateYmd`, if snapshotted.
+     *
+     * @return array<string, array<string, mixed>>|null
+     */
+    public static function wingPoliciesMapForDate(string $dateYmd): ?array
+    {
+        $normalized = preg_match('/^\d{4}-\d{2}-\d{2}/', trim($dateYmd), $m) === 1
+            ? $m[0]
+            : now('Asia/Kolkata')->toDateString();
+
+        $snapshot = self::resolveSnapshotRecordForDate($normalized);
+        if ($snapshot === null || ! is_array($snapshot->wing_policies_json)) {
+            return null;
+        }
+
+        return $snapshot->wing_policies_json;
+    }
+
     private static function resolveSnapshotRecordForDate(string $dateYmd): ?OperationalPolicySnapshot
     {
         if (! Schema::hasTable('operational_policy_snapshots')) {
@@ -433,6 +452,7 @@ final class OperationalPolicy extends Model
             $payload['task_types_json'] = self::captureCurrentTaskTypesMap();
         }
         OperationalPolicySnapshot::query()->create($payload);
+        app()->forgetInstance(self::SNAPSHOT_MEMO_KEY);
     }
 
     /**
@@ -477,14 +497,18 @@ final class OperationalPolicy extends Model
         $existing = DateFilter::eq(OperationalPolicySnapshot::query(), 'effective_from', $effectiveFrom)->first();
         if ($existing !== null) {
             $existing->update($attrs);
+            app()->forgetInstance(self::SNAPSHOT_MEMO_KEY);
 
             return $existing->fresh();
         }
 
-        return OperationalPolicySnapshot::query()->create(array_merge(
+        $created = OperationalPolicySnapshot::query()->create(array_merge(
             ['effective_from' => $effectiveFrom],
             $attrs,
         ));
+        app()->forgetInstance(self::SNAPSHOT_MEMO_KEY);
+
+        return $created;
     }
 
     /**

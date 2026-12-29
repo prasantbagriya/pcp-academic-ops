@@ -812,4 +812,193 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         $explicitAnalysis = $breakSvc->analyzeDayTasks($tasksWithExplicit, null, '2026-12-29');
         $this->assertSame('13:30–14:00', $explicitAnalysis['lunch_window']);
     }
+
+    public function test_wing_lunch_change_preserves_past_and_future_scheduled_data_across_all_surfaces(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 29, 10, 0, 0, 'Asia/Kolkata'));
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+
+        $pirc = Campus::query()->where('code', 'PIRC')->firstOrFail();
+        $bPirc = Building::query()->where('campus_id', $pirc->id)->firstOrFail();
+        $roomPirc = Room::query()->create([
+            'campus_id' => $pirc->id,
+            'building_id' => $bPirc->id,
+            'room_no' => 'PR-201',
+            'room_type' => 'CLASSROOM',
+        ]);
+        $parcDiv = \App\Models\OcsDivision::query()->create([
+            'campus_id' => $this->parc->id,
+            'code' => 'PARC_SNAP_L',
+            'name' => 'PaRC Snap Lunch',
+            'stream' => 'NEET',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        // Baseline: global & PARC lunch = 13:00-13:40 enabled
+        OperationalPolicy::current()->forceFill([
+            'lunch_window_start' => '13:00',
+            'lunch_window_end' => '13:40',
+            'lunch_break_enabled' => true,
+        ])->save();
+        $this->parc->update([
+            'lunch_window_start' => '13:00',
+            'lunch_window_end' => '13:40',
+            'lunch_break_enabled' => true,
+        ]);
+        $pirc->update([
+            'lunch_window_start' => null,
+            'lunch_window_end' => null,
+            'lunch_break_enabled' => null,
+        ]);
+
+        // Seed identical cross-wing schedule on 2026-12-28 (yesterday) and 2026-12-29 (today):
+        // PARC 11:30-13:00 (90m) -> gap 13:00-13:40 (40m) -> PIRC 13:40-15:00 (80m)
+        // Plus add a 15:00-16:00 PARC class so majority wing stays PARC (2 tasks in PARC vs 1 in PIRC)!
+        $tasksByDate = [];
+        foreach (['2026-12-28', '2026-12-29'] as $d) {
+            $t1 = FacultyDprTask::query()->create([
+                'schedule_date' => $d,
+                'faculty_id' => $this->faculty->id,
+                'campus_id' => $this->parc->id,
+                'credit_campus_id' => $this->parc->id,
+                'building_id' => $this->b4->id,
+                'room_id' => $this->room->id,
+                'batch_display' => 'PARC AM',
+                'subject' => 'Physics',
+                'task_type' => TaskType::OFFLINE_CLASS->value,
+                'start_time' => '11:30:00',
+                'end_time' => '13:00:00',
+                'duration_minutes' => 90,
+                'status' => ScheduleStatus::PUBLISHED->value,
+            ]);
+            $t2 = FacultyDprTask::query()->create([
+                'schedule_date' => $d,
+                'faculty_id' => $this->faculty->id,
+                'campus_id' => $pirc->id,
+                'credit_campus_id' => $pirc->id,
+                'building_id' => $bPirc->id,
+                'room_id' => $roomPirc->id,
+                'batch_display' => 'PIRC Mid',
+                'subject' => 'Physics',
+                'task_type' => TaskType::OFFLINE_CLASS->value,
+                'start_time' => '13:40:00',
+                'end_time' => '15:00:00',
+                'duration_minutes' => 80,
+                'status' => ScheduleStatus::PUBLISHED->value,
+            ]);
+            $t3 = FacultyDprTask::query()->create([
+                'schedule_date' => $d,
+                'faculty_id' => $this->faculty->id,
+                'campus_id' => $this->parc->id,
+                'credit_campus_id' => $this->parc->id,
+                'building_id' => $this->b4->id,
+                'room_id' => $this->room->id,
+                'batch_display' => 'PARC Late',
+                'subject' => 'Physics',
+                'task_type' => TaskType::OFFLINE_CLASS->value,
+                'start_time' => '15:00:00',
+                'end_time' => '16:00:00',
+                'duration_minutes' => 60,
+                'status' => ScheduleStatus::PUBLISHED->value,
+            ]);
+            $tasksByDate[$d] = [$t1, $t2, $t3];
+        }
+
+        // Change PARC lunch effective TODAY (2026-12-29) to 14:00-14:40
+        $this->putJson('/api/v1/ocs/wing-lunch', [
+            'campus_id' => $this->parc->id,
+            'effective_from' => '2026-12-29',
+            'lunch_window_start' => '14:00',
+            'lunch_window_end' => '14:40',
+            'lunch_break_enabled' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.effective_lunch_window_start', '14:00')
+            ->assertJsonPath('data.effective_lunch_window_end', '14:40');
+
+        // Schedule TWO DIFFERENT wings for TOMORROW (2026-12-30) sequentially — PIRC edit MUST NOT wipe PARC's scheduled 2026-12-30 override!
+        $parcFut = $this->putJson('/api/v1/ocs/wing-lunch', [
+            'campus_id' => $this->parc->id,
+            'effective_from' => '2026-12-30',
+            'lunch_window_start' => '14:30',
+            'lunch_window_end' => '15:10',
+            'lunch_break_enabled' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.effective_lunch_window_start', '14:00');
+        $this->assertStringContainsString('effective 2026-12-30', (string) $parcFut->json('message'));
+
+        $pircFut = $this->putJson('/api/v1/ocs/wing-lunch', [
+            'campus_id' => $pirc->id,
+            'effective_from' => '2026-12-30',
+            'lunch_window_start' => '13:30',
+            'lunch_window_end' => '14:10',
+            'lunch_break_enabled' => true,
+        ])->assertOk();
+        $this->assertStringContainsString('effective 2026-12-30', (string) $pircFut->json('message'));
+
+        // 1. Multi-day Reports API (2026-12-28..2026-12-29): yesterday = LUNCH_AS_TRAVEL (40m), today = WING_TRAVEL (40m)
+        $rep = $this->getJson('/api/v1/reports/overview?scope=ALL&date_from=2026-12-28&date_to=2026-12-29')
+            ->assertOk()
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_class_minutes', 460)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_lunch_travel_minutes', 40)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_direct_travel_minutes', 40)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_cross_wing_transit_minutes', 80)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_room_break_minutes', 0)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_admin_working_minutes', 540);
+        $facRow = collect($rep->json('data.tables.wing_break_analysis.rows'))->firstWhere('faculty_id', $this->faculty->id);
+        $gapsByDate = collect($facRow['gap_samples'])->keyBy('date');
+        $this->assertSame('LUNCH_AS_TRAVEL', $gapsByDate['2026-12-28']['gap_kind']);
+        $this->assertSame(40, $gapsByDate['2026-12-28']['lunch_travel_minutes']);
+        $this->assertSame('WING_TRAVEL', $gapsByDate['2026-12-29']['gap_kind']);
+        $this->assertSame(40, $gapsByDate['2026-12-29']['direct_travel_minutes']);
+
+        // 2. Empty historical report header (2026-12-27) still resolves PARC = 13:00-13:40 (not today's 14:00-14:40!)
+        $emptyHist = $this->getJson('/api/v1/reports/overview?scope=ALL&date_from=2026-12-27&date_to=2026-12-27')->assertOk();
+        $histParcPolicy = collect($emptyHist->json('data.tables.wing_break_analysis.wing_policies'))->firstWhere('code', 'PARC');
+        $this->assertSame('13:00–13:40', $histParcPolicy['lunch_window']);
+
+        // 3. Teacher Portal keeps yesterday frozen to 13:00-13:40 (Lunch+Transfer) and today on 14:00-14:40 (Direct Transfer)
+        $teacherUser = User::query()->findOrFail($this->faculty->user_id);
+        Sanctum::actingAs($teacherUser, [UserRole::TEACHER->value]);
+        $this->getJson('/api/v1/teacher/schedule?date=2026-12-28')
+            ->assertOk()
+            ->assertJsonPath('data.daily_pattern.lunch_window', '13:00–13:40')
+            ->assertJsonPath('data.summary.lunch_travel_minutes', 40)
+            ->assertJsonPath('data.summary.direct_travel_minutes', 0)
+            ->assertJsonPath('data.summary.effective_duty_minutes', 270);
+        $this->getJson('/api/v1/teacher/schedule?date=2026-12-29')
+            ->assertOk()
+            ->assertJsonPath('data.daily_pattern.lunch_window', '14:00–14:40')
+            ->assertJsonPath('data.summary.lunch_travel_minutes', 0)
+            ->assertJsonPath('data.summary.direct_travel_minutes', 40)
+            ->assertJsonPath('data.summary.effective_duty_minutes', 270);
+
+        // 4. Teacher PDF for 2026-12-28 does NOT leak 2026-12-29's lunch change backwards from the same Mon-Sun week!
+        $pdfSvc = app(\App\Services\TeacherReportPdfService::class);
+        $pdfY = $pdfSvc->buildReportData($this->faculty->fresh(), '2026-12-28');
+        $pdfT = $pdfSvc->buildReportData($this->faculty->fresh(), '2026-12-29');
+        $this->assertSame('13:00–13:40', $pdfY['weekly_rect_grid']['lunch_window']);
+        $this->assertSame('13:00–13:40', $pdfY['daily_pattern']['lunch_window']);
+        $this->assertSame(270, $pdfY['daily_summary']['effective_duty_minutes']);
+        $this->assertSame('14:00–14:40', $pdfT['weekly_rect_grid']['lunch_window']);
+        $this->assertSame('14:00–14:40', $pdfT['daily_pattern']['lunch_window']);
+        $this->assertSame(270, $pdfT['daily_summary']['effective_duty_minutes']);
+
+        // 5. OCS Matrix reflects exact per-date wing lunch windows across yesterday, today, AND both future overrides tomorrow!
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+        $m28 = $this->getJson("/api/v1/ocs/matrix?division_id={$parcDiv->id}&date=2026-12-28")->assertOk();
+        $m29 = $this->getJson("/api/v1/ocs/matrix?division_id={$parcDiv->id}&date=2026-12-29")->assertOk();
+        $m30 = $this->getJson('/api/v1/ocs/matrix?division_id=ALL&all=1&date=2026-12-30')->assertOk();
+        $this->assertSame('13:00–13:40', collect($m28->json('data.wing_lunch_policies'))->firstWhere('campus_code', 'PARC')['lunch_window']);
+        $this->assertSame('14:00–14:40', collect($m29->json('data.wing_lunch_policies'))->firstWhere('campus_code', 'PARC')['lunch_window']);
+        $this->assertSame('14:30–15:10', collect($m30->json('data.wing_lunch_policies'))->firstWhere('campus_code', 'PARC')['lunch_window']);
+        $this->assertSame('13:30–14:10', collect($m30->json('data.wing_lunch_policies'))->firstWhere('campus_code', 'PIRC')['lunch_window']);
+
+        // 6. PunctualityGovernanceService: 13:40 task is post-lunch on 2026-12-28, NOT post-lunch on 2026-12-29
+        $pgSvc = app(\App\Services\PunctualityGovernanceService::class);
+        $ySet = collect($tasksByDate['2026-12-28'])->map->fresh(['campus', 'creditCampus']);
+        $tSet = collect($tasksByDate['2026-12-29'])->map->fresh(['campus', 'creditCampus']);
+        $this->assertTrue($pgSvc->isPostLunchTask($ySet[1], OperationalPolicy::forDate('2026-12-28'), $ySet, $this->parc, '2026-12-28'));
+        $this->assertFalse($pgSvc->isPostLunchTask($tSet[1], OperationalPolicy::forDate('2026-12-29'), $tSet, $this->parc, '2026-12-29'));
+    }
 }

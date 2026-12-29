@@ -322,7 +322,8 @@ final class SettingsAndGovernanceController extends Controller
             // Preserve pre-change state as the baseline snapshot before the very first versioned edit.
             OperationalPolicy::ensureBaselineSnapshot($request->user()->id);
 
-            $nextWingMap = OperationalPolicy::captureCurrentWingPoliciesMap();
+            $nextWingMap = OperationalPolicy::wingPoliciesMapForDate($effectiveFrom)
+                ?? OperationalPolicy::captureCurrentWingPoliciesMap();
             foreach ($wingInputs as $wp) {
                 $cid = (string) ((int) $wp['campus_id']);
                 $nextWingMap[$cid] = [
@@ -607,14 +608,15 @@ final class SettingsAndGovernanceController extends Controller
      */
     private function serializePolicyResponse(OperationalPolicy $policy, ?int $wingCampusId = null): array
     {
+        $todayIst = now('Asia/Kolkata')->toDateString();
         $wingPolicies = Campus::query()
             ->where('is_active', true)
             ->when($wingCampusId !== null && $wingCampusId > 0, fn ($q) => $q->where('id', $wingCampusId))
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function (Campus $c) use ($policy): array {
-                $eff = $c->effectiveBreakPolicy($policy);
+            ->map(function (Campus $c) use ($policy, $todayIst): array {
+                $eff = $c->effectiveBreakPolicy($policy, $todayIst);
 
                 return [
                     'campus_id' => $c->id,
@@ -722,6 +724,7 @@ final class SettingsAndGovernanceController extends Controller
                 ->groupBy('campus_id')
             : collect();
 
+        $todayIst = now('Asia/Kolkata')->toDateString();
         $campuses = Campus::query()
             ->where('is_active', true)
             ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('id', $effectiveCampusId))
@@ -729,8 +732,8 @@ final class SettingsAndGovernanceController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function (Campus $c) use ($globalPolicy, $hasSlotsTable, $hasSlotEffCols, $replacementsByCampus): array {
-                $eff = $c->effectiveBreakPolicy($globalPolicy);
+            ->map(function (Campus $c) use ($globalPolicy, $hasSlotsTable, $hasSlotEffCols, $replacementsByCampus, $todayIst): array {
+                $eff = $c->effectiveBreakPolicy($globalPolicy, $todayIst);
                 $slots = $hasSlotsTable
                     ? $c->wingTimeSlots->map(function (WingTimeSlot $s) use ($hasSlotEffCols): array {
                         $start = substr((string) $s->start_time, 0, 5);
@@ -1250,7 +1253,8 @@ final class SettingsAndGovernanceController extends Controller
         }
         OperationalPolicy::ensureBaselineSnapshot($user->id);
 
-        $wingMap = OperationalPolicy::captureCurrentWingPoliciesMap();
+        $wingMap = OperationalPolicy::wingPoliciesMapForDate($effectiveFrom)
+            ?? OperationalPolicy::captureCurrentWingPoliciesMap();
         $cidKey = (string) $campus->id;
         $wingMap[$cidKey] = array_merge($wingMap[$cidKey] ?? [], $updates);
 

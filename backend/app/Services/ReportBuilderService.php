@@ -356,9 +356,9 @@ final class ReportBuilderService
         $canPickFaculty = $viewer->hasPermission('reports_all_faculty', 'notices_dispatch', 'resolutions_approval', 'faculty_dpr');
         $canAdminBreakAndFlags = $viewer->hasPermission('reports_all_faculty');
 
-        // Separate Cross-Wing & Mid-Break Working Hours Report strictly for Admin / Scheduler panel (NEVER Teachers)
+        // Separate Cross-Wing Transfer & Duty Time Report strictly for Admin / Scheduler panel (NEVER Teachers)
         $wingBreakAnalysis = $canAdminBreakAndFlags
-            ? $this->breakAnalysisService->buildPeriodReport($tasks)
+            ? $this->breakAnalysisService->buildPeriodReport($tasks, null, $dateTo)
             : ['policy' => null, 'summary' => null, 'rows' => []];
 
         // Academic Head Late Flags (5m single / 3d-8m weekly / Xm lunch break alert)
