@@ -1808,6 +1808,7 @@ final class OcsMatrixController extends Controller
                 ];
             };
 
+            $lunchEnabled = (bool) ($effPolicy['lunch_break_enabled'] ?? true);
             $result[] = [
                 'division_id' => $div->id,
                 'division_code' => $div->code,
@@ -1815,9 +1816,12 @@ final class OcsMatrixController extends Controller
                 'campus_id' => $div->campus_id,
                 'campus_code' => $campusModel?->code,
                 'stream' => $div->stream,
+                'lunch_break_enabled' => $lunchEnabled,
                 'lunch_window_start' => $lunchStart,
                 'lunch_window_end' => $lunchEnd,
-                'lunch_label' => "LUNCH BREAK · {$lunchStart}–{$lunchEnd} (".($campusModel?->code ?? 'WING').')',
+                'lunch_label' => $lunchEnabled
+                    ? "LUNCH BREAK · {$lunchStart}–{$lunchEnd} (".($campusModel?->code ?? 'WING').')'
+                    : null,
                 'is_wing_lunch_override' => (bool) $effPolicy['is_wing_override'],
                 'slots_count' => $divSlots->count(),
                 'changed_slots_count' => $divSlots->filter(

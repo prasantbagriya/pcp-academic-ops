@@ -2655,10 +2655,17 @@ export default function TeacherPortalPage() {
                     Weekly Rectangular Timetable — {schedule?.window?.week_label || date}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {activeFacultyCode} · {activeFacultyName} · Wing Lunch Window:{" "}
-                    <strong className="text-[#495113]">
-                      {weeklyGrid?.lunch_window || schedule?.daily_pattern?.lunch_window || "13:00–13:40"}
-                    </strong>{" "}
+                    {activeFacultyCode} · {activeFacultyName}
+                    {(() => {
+                      const lw = weeklyGrid?.lunch_window ?? schedule?.daily_pattern?.lunch_window;
+                      if (!lw || lw === "Off" || lw === "Disabled") return null;
+                      return (
+                        <>
+                          {" "}· Wing Lunch Window:{" "}
+                          <strong className="text-[#495113]">{lw}</strong>
+                        </>
+                      );
+                    })()}{" "}
                     · {weeklyGrid?.total_tasks ?? 0} periods ({formatDurationHours(weeklyGrid?.total_scheduled_hours ?? 0)})
                   </div>
                 </div>

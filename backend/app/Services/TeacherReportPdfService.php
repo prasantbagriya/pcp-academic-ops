@@ -733,11 +733,14 @@ final class TeacherReportPdfService
         $dutyWeekTasks = $weekTasks->filter(
             fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
         )->values();
-        $weekLunch = $this->breakService->resolveLunchWindow($weekTasks, $policy, $faculty->homeCampus);
+        $resolvedRefDate = $gridDays[0]['date'] ?? null;
+        $effWeekBreak = $this->breakService->resolveEffectiveBreakPolicy($weekTasks, $policy, $faculty->homeCampus, $resolvedRefDate);
+        $weekLunch = $this->breakService->resolveLunchWindow($weekTasks, $policy, $faculty->homeCampus, $resolvedRefDate);
+        $weekLunchEnabled = (bool) ($weekLunch['has_explicit_lunch'] ?? false) || (bool) ($effWeekBreak['lunch_break_enabled'] ?? true);
         $fmt = static fn (int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
         $lunchStartStr = $fmt((int) $weekLunch['start']);
         $lunchEndStr = $fmt((int) $weekLunch['end']);
-        $lunchWindowStr = "{$lunchStartStr}–{$lunchEndStr}";
+        $lunchWindowStr = $weekLunchEnabled ? "{$lunchStartStr}–{$lunchEndStr}" : 'Off';
 
         $timeSlots = $dutyWeekTasks
             ->map(fn (FacultyDprTask $t): string => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5))
@@ -778,7 +781,7 @@ final class TeacherReportPdfService
         }
 
         $rows = [];
-        $lunchInserted = false;
+        $lunchInserted = ! $weekLunchEnabled;
         $lunchLabel = "LUNCH BREAK · {$lunchWindowStr}";
         foreach ($timeSlots as $tk) {
             [$tStart] = explode('-', $tk);

@@ -580,4 +580,72 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         $this->assertSame(80, \App\Services\DspTrackingEngineService::defaultPeriodMinutesForCampus($this->parc->id, '2026-12-28'));
         $this->assertSame(95, \App\Services\DspTrackingEngineService::defaultPeriodMinutesForCampus($this->parc->id, '2026-12-29'));
     }
+
+    public function test_hiding_default_lunch_break_suppresses_banners_forward_only_across_matrix_and_teacher_grid(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 29, 10, 0, 0, 'Asia/Kolkata'));
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+
+        // Seed yesterday & today OCS division + slot
+        $div = \App\Models\OcsDivision::query()->create([
+            'campus_id' => $this->parc->id,
+            'code' => 'PARC_DIV_L',
+            'name' => 'PARC Lunch Test Div',
+            'stream' => 'NEET',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+        foreach (['2026-12-28', '2026-12-29'] as $d) {
+            \App\Models\OcsSlot::query()->create([
+                'ocs_division_id' => $div->id,
+                'schedule_date' => $d,
+                'weekday' => strtoupper(Carbon::parse($d, 'Asia/Kolkata')->format('D')),
+                'campus_id' => $this->parc->id,
+                'execution_campus_id' => $this->parc->id,
+                'building_id' => $this->b4->id,
+                'room_id' => $this->room->id,
+                'faculty_id' => $this->faculty->id,
+                'batch_display' => 'Lunch Test Batch',
+                'subject' => 'Physics',
+                'task_type' => TaskType::OFFLINE_CLASS->value,
+                'start_time' => '12:00:00',
+                'end_time' => '13:00:00',
+                'duration_minutes' => 60,
+                'status' => ScheduleStatus::PUBLISHED->value,
+                'is_published' => true,
+            ]);
+            FacultyDprTask::query()->create([
+                'schedule_date' => $d,
+                'faculty_id' => $this->faculty->id,
+                'campus_id' => $this->parc->id,
+                'credit_campus_id' => $this->parc->id,
+                'building_id' => $this->b4->id,
+                'room_id' => $this->room->id,
+                'batch_display' => 'Lunch Test Batch',
+                'subject' => 'Physics',
+                'task_type' => TaskType::OFFLINE_CLASS->value,
+                'start_time' => '12:00:00',
+                'end_time' => '13:00:00',
+                'duration_minutes' => 60,
+                'status' => ScheduleStatus::PUBLISHED->value,
+            ]);
+        }
+
+        // Hide default lunch banner globally effective TODAY (2026-12-29)
+        $this->putJson('/api/v1/admin/settings', $this->basePolicyPayload([
+            'effective_from' => '2026-12-29',
+            'lunch_break_enabled' => false,
+        ]))->assertOk()->assertJsonPath('data.lunch_break_enabled', false);
+
+        // Yesterday (2026-12-28) keeps the lunch break banner
+        $yMatrix = $this->getJson("/api/v1/ocs/matrix?division_id={$div->id}&date=2026-12-28")->assertOk();
+        $this->assertNotEmpty($yMatrix->json('data.lunch_breaks'));
+        $this->assertNotNull($yMatrix->json('data.pdf_divisions.0.lunch_label'));
+
+        // Today (2026-12-29) hides BOTH lunch_breaks AND pdf_divisions[].lunch_label
+        $tMatrix = $this->getJson("/api/v1/ocs/matrix?division_id={$div->id}&date=2026-12-29")->assertOk();
+        $this->assertSame([], $tMatrix->json('data.lunch_breaks'));
+        $this->assertNull($tMatrix->json('data.pdf_divisions.0.lunch_label'));
+        $this->assertFalse((bool) $tMatrix->json('data.pdf_divisions.0.lunch_break_enabled'));
+    }
 }

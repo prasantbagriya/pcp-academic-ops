@@ -85,6 +85,7 @@ export default function SettingsPage() {
   const [autoPublishEnabled, setAutoPublishEnabled] = useState(true);
   const [lunchStart, setLunchStart] = useState("13:00");
   const [lunchEnd, setLunchEnd] = useState("13:40");
+  const [lunchBreakEnabled, setLunchBreakEnabled] = useState(true);
   const [midBreakMax, setMidBreakMax] = useState("40");
   const [crossWingTransitMax, setCrossWingTransitMax] = useState("20");
   const [lunchLateAlert, setLunchLateAlert] = useState("5");
@@ -159,6 +160,7 @@ export default function SettingsPage() {
   const [wingSlotMsg, setWingSlotMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [wingLunchStart, setWingLunchStart] = useState("13:15");
   const [wingLunchEnd, setWingLunchEnd] = useState("14:00");
+  const [wingLunchEnabled, setWingLunchEnabled] = useState<boolean | null>(null);
   const [wingPeriodMinutes, setWingPeriodMinutes] = useState("");
   const [wingEffectiveFrom, setWingEffectiveFrom] = useState(() => getTodayIstYmd());
   const [newSlotLabel, setNewSlotLabel] = useState("");
@@ -183,6 +185,11 @@ export default function SettingsPage() {
     setActiveWingId(picked.campus_id);
     setWingLunchStart(picked.effective_lunch_window_start || "13:15");
     setWingLunchEnd(picked.effective_lunch_window_end || "14:00");
+    setWingLunchEnabled(
+      picked.lunch_break_enabled === null || picked.lunch_break_enabled === undefined
+        ? null
+        : Boolean(picked.lunch_break_enabled)
+    );
     setWingPeriodMinutes(
       picked.default_period_minutes != null ? String(picked.default_period_minutes) : ""
     );
@@ -207,6 +214,7 @@ export default function SettingsPage() {
       setAutoPublishEnabled(p.auto_publish_enabled !== false);
       setLunchStart(p.lunch_window_start);
       setLunchEnd(p.lunch_window_end);
+      setLunchBreakEnabled(p.lunch_break_enabled !== false);
       setMidBreakMax(String(p.mid_break_max_minutes));
       setCrossWingTransitMax(String(p.cross_wing_transit_max_minutes ?? 20));
       setLunchLateAlert(String(p.lunch_break_late_alert_minutes));
@@ -373,6 +381,7 @@ export default function SettingsPage() {
           auto_publish_enabled: autoPublishEnabled,
           lunch_window_start: lunchStart,
           lunch_window_end: lunchEnd,
+          lunch_break_enabled: lunchBreakEnabled,
           mid_break_max_minutes: Number(midBreakMax),
           cross_wing_transit_max_minutes: Number(crossWingTransitMax),
           lunch_break_late_alert_minutes: Number(lunchLateAlert),
@@ -481,6 +490,7 @@ export default function SettingsPage() {
           effective_from: wingEffectiveFrom || getTodayIstYmd(),
           lunch_window_start: useGlobalDefault ? null : wingLunchStart,
           lunch_window_end: useGlobalDefault ? null : wingLunchEnd,
+          lunch_break_enabled: useGlobalDefault ? null : wingLunchEnabled,
           default_period_minutes: useGlobalDefault
             ? null
             : wingPeriodMinutes.trim() === ""
@@ -784,7 +794,33 @@ export default function SettingsPage() {
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Lunch Banner</span>
+                            <select
+                              value={
+                                wingLunchEnabled === null
+                                  ? "INHERIT"
+                                  : wingLunchEnabled
+                                  ? "SHOW"
+                                  : "HIDE"
+                              }
+                              onChange={(e) =>
+                                setWingLunchEnabled(
+                                  e.target.value === "INHERIT"
+                                    ? null
+                                    : e.target.value === "SHOW"
+                                )
+                              }
+                              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440] font-semibold"
+                            >
+                              <option value="INHERIT">
+                                Inherit ({activeWingCfg.global_lunch_break_enabled !== false ? "Show" : "Hide"})
+                              </option>
+                              <option value="SHOW">Show in UI</option>
+                              <option value="HIDE">Hide in UI</option>
+                            </select>
+                          </label>
                           <label className="space-y-1">
                             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Lunch Start</span>
                             <input
@@ -1363,6 +1399,23 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="p-4 space-y-3">
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={lunchBreakEnabled}
+                        onChange={(e) => setLunchBreakEnabled(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                      />
+                      <span className="space-y-0.5">
+                        <span className="font-bold text-[#010440] block">
+                          Show Default Lunch Break Banner in UI &amp; Grids ({lunchStart}–{lunchEnd})
+                        </span>
+                        <span className="text-[11px] text-slate-600 block">
+                          OFF karne par automatic <span className="font-mono">LUNCH BREAK</span> row OCS Matrix, Division PDF aur Teacher Grids se hide ho jayegi (alag se add kiye gaye explicit Lunch / Room Break slots phir bhi dikhenge).
+                        </span>
+                      </span>
+                    </label>
+
                     <div className="grid grid-cols-2 gap-3 text-xs">
                       <label className="space-y-1 block">
                         <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
@@ -2335,7 +2388,7 @@ export default function SettingsPage() {
                   {wingPolicies.map((w) => (
                     <div
                       key={w.campus_id}
-                      className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(190px,1.5fr)_1fr_1fr_0.9fr_0.9fr_0.85fr_0.85fr] gap-3 items-end text-xs"
+                      className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(175px,1.4fr)_0.95fr_0.95fr_0.95fr_0.85fr_0.85fr_0.8fr_0.8fr] gap-3 items-end text-xs"
                     >
                       <div className="space-y-1 sm:col-span-2 lg:col-span-1">
                         <div className="flex items-center gap-2">
@@ -2366,6 +2419,34 @@ export default function SettingsPage() {
                           )}
                         </div>
                       </div>
+
+                      <label className="space-y-1">
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Lunch UI
+                        </span>
+                        <select
+                          value={
+                            w.lunch_break_enabled === null || w.lunch_break_enabled === undefined
+                              ? "INHERIT"
+                              : w.lunch_break_enabled
+                              ? "SHOW"
+                              : "HIDE"
+                          }
+                          onChange={(e) =>
+                            updateWingPolicyField(w.campus_id, {
+                              lunch_break_enabled:
+                                e.target.value === "INHERIT"
+                                  ? null
+                                  : e.target.value === "SHOW",
+                            })
+                          }
+                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                        >
+                          <option value="INHERIT">Global ({lunchBreakEnabled ? "Show" : "Hide"})</option>
+                          <option value="SHOW">Show</option>
+                          <option value="HIDE">Hide</option>
+                        </select>
+                      </label>
 
                       <label className="space-y-1">
                         <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
