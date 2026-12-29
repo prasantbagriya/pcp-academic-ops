@@ -871,9 +871,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
         {isRoomBreak && (
           <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
-            <strong>Classroom Break Slot:</strong> Standard class/washroom room break is{" "}
-            <strong>10 minutes</strong> uniformly across all rooms — flags overlapping classes in
-            Clash Shield &amp; populates Room Reports.
+            <strong>Classroom Break Slot:</strong> Uses the exact Start–End time you select (not
+            fixed to 10 min) — system/room-level only; flags overlapping classes in Clash Shield
+            &amp; Room Reports.
           </div>
         )}
 
@@ -899,9 +899,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   }}
                   className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440]"
                 >
-                  <option value="CLASS_BREAK">Class / Washroom Break (10m)</option>
+                  <option value="CLASS_BREAK">Class / Washroom Break</option>
                   <option value="LUNCH_BREAK">Classroom Lunch Break</option>
-                  <option value="SHORT_BREAK">Short Break (10m)</option>
+                  <option value="SHORT_BREAK">Short / Tea Break</option>
                 </select>
               </div>
               <div>

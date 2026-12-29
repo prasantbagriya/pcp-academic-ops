@@ -1449,7 +1449,7 @@ export default function SettingsPage() {
                         <li>Manual teacher <strong>Lunch Break</strong> slot overrides wing/global lunch.</li>
                         <li>Cross-wing transfer across lunch: lunch time itself is tagged <strong>Lunch Break + Wing Transfer</strong> and counts in Total Duty Time.</li>
                         <li>Cross-wing transfer outside lunch: full gap between classes is tagged <strong>Wing Transfer</strong> and counts in Total Duty Time (Admin + Teacher Portal).</li>
-                        <li>Room/washroom break (10m standard) is system/room-level only — not part of teacher duty calculations.</li>
+                        <li>Room/washroom breaks use the exact Start–End time selected per room (system/room-level only — not part of teacher duty calculations).</li>
                       </ul>
                     </div>
                   </div>
@@ -2369,7 +2369,7 @@ export default function SettingsPage() {
                   >
                     <InfoHint
                       title="Per-Wing Overrides"
-                      text={`Leave any field blank to inherit Global defaults (${lunchStart}–${lunchEnd}, ${lunchBreakEnabled ? "Show" : "Hide"}, ${defaultPeriodMinutes || 80}m period). 10m room/washroom break is system/room-level only.`}
+                      text={`Leave any field blank to inherit Global defaults (${lunchStart}–${lunchEnd}, ${lunchBreakEnabled ? "Show" : "Hide"}, ${defaultPeriodMinutes || 80}m period). Room/washroom breaks use the exact time selected per room.`}
                     />
                   </div>
                 </summary>

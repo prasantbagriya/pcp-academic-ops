@@ -12,9 +12,6 @@ use Illuminate\Support\Collection;
 
 final class CrossWingBreakAnalysisService
 {
-    /** Uniform standard room/washroom class break duration applied across all rooms, wings, and teachers. */
-    public const STANDARD_ROOM_BREAK_MINUTES = 10;
-
     public function __construct(private readonly ClashDetectionService $clashService) {}
 
     /**
@@ -240,7 +237,7 @@ final class CrossWingBreakAnalysisService
      * 3. Cross-wing transfer outside lunch: the entire gap between Class 1 and Class 2 IS the
      *    teacher's transfer time (`direct_travel_minutes`, tagged "Wing Transfer") — included in Total Duty Time.
      * 4. Total Duty Time (`admin_effective_working_minutes`) = `active_unique_minutes + cross_wing_transit_minutes`.
-     * 5. The standard 10-minute room/washroom break is system/room-level ONLY and is NOT part of teacher calculations.
+     * 5. Room/washroom breaks are system/room-level ONLY (using the exact time selected per room) and are NOT part of teacher calculations.
      *
      * @param  Collection<int, FacultyDprTask>  $dayTasks
      * @return array<string, mixed>
@@ -271,7 +268,6 @@ final class CrossWingBreakAnalysisService
                 'direct_travel_minutes' => 0,
                 'cross_wing_transit_minutes' => 0,
                 'room_break_minutes' => 0,
-                'standard_room_break_minutes' => self::STANDARD_ROOM_BREAK_MINUTES,
                 'lunch_break_gap_minutes' => 0,
                 'free_gap_minutes' => 0,
                 'mid_break_working_minutes' => 0,
@@ -335,7 +331,6 @@ final class CrossWingBreakAnalysisService
                 'direct_travel_minutes' => 0,
                 'cross_wing_transit_minutes' => 0,
                 'room_break_minutes' => 0,
-                'standard_room_break_minutes' => self::STANDARD_ROOM_BREAK_MINUTES,
                 'lunch_break_gap_minutes' => 0,
                 'free_gap_minutes' => 0,
                 'mid_break_working_minutes' => 0,
@@ -453,7 +448,7 @@ final class CrossWingBreakAnalysisService
                     default => 'WING_TRAVEL',
                 };
             } else {
-                // Rule 5: 10m room/washroom break is system/room-level only (NOT calculated on teachers).
+                // Rule 5: Room/washroom break is system/room-level only (uses the exact time selected per room; NOT calculated on teachers).
                 $lunchGapHere = $lunchOverlap;
                 $roomBreakHere = 0;
                 $freeGapHere = $outsideLunch;
@@ -557,8 +552,7 @@ final class CrossWingBreakAnalysisService
             'lunch_travel_minutes' => $lunchTravelMinutes,
             'direct_travel_minutes' => $directTravelMinutes,
             'cross_wing_transit_minutes' => $crossWingTransitMinutes,
-            'room_break_minutes' => $roomBreakMinutes,
-            'standard_room_break_minutes' => self::STANDARD_ROOM_BREAK_MINUTES,
+            'room_break_minutes' => 0,
             'lunch_break_gap_minutes' => $lunchBreakGapMinutes,
             'free_gap_minutes' => $freeGapMinutes,
             'mid_break_working_minutes' => 0,
@@ -856,7 +850,6 @@ final class CrossWingBreakAnalysisService
             'policy' => [
                 'lunch_break_enabled' => $headerLunchEnabled,
                 'lunch_window' => $headerLunchEnabled ? "{$headerPolicy->lunch_window_start}–{$headerPolicy->lunch_window_end}" : 'Off',
-                'standard_room_break_minutes' => self::STANDARD_ROOM_BREAK_MINUTES,
                 'mid_break_max_minutes' => 0,
                 'cross_wing_transit_max_minutes' => 0,
             ],

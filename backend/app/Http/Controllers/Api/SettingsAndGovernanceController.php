@@ -641,7 +641,6 @@ final class SettingsAndGovernanceController extends Controller
             ->all();
 
         return array_merge($policy->toArray(), [
-            'standard_room_break_minutes' => \App\Services\CrossWingBreakAnalysisService::STANDARD_ROOM_BREAK_MINUTES,
             'scheduler_submission_cutoff' => $policy->scheduler_submission_cutoff ?? '17:00',
             'eod_on_time_cutoff' => $policy->eod_on_time_cutoff ?? '23:59',
             'eod_deadline_mode' => $policy->eod_deadline_mode ?? 'FIXED_CUTOFF',

@@ -42,7 +42,7 @@ export function AdminWingBreakReportPanel({
               <li>Manual teacher <strong>Lunch Break</strong> slot overrides the wing/global lunch break.</li>
               <li>Cross-wing transfer across lunch: lunch time itself is tagged <strong>Lunch Break + Wing Transfer</strong> and counts in Duty Time.</li>
               <li>Cross-wing transfer outside lunch: full gap between classes is tagged <strong>Wing Transfer</strong> and counts in Duty Time.</li>
-              <li>Room/washroom break (10 min standard) is system/room-level only — not part of teacher duty calculations.</li>
+              <li>Room/washroom breaks use the exact Start–End time selected per room (system/room-level only — not part of teacher duty calculations).</li>
             </ul>
             {analysis.wing_policies && analysis.wing_policies.some((w) => w.is_wing_override) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
