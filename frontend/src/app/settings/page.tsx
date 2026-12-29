@@ -1862,17 +1862,21 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Section 3B: Fault Point Rules Catalog (Academic Head / Super Admin) */}
+              {/* Section 3B: Fault Point Rules Catalog (Academic Head / Super Admin) — collapsed by default */}
               {(canEditPenaltyRules || penaltyRules.length > 0) && (
-                <div className="card-clean rounded-md bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-semibold">
-                      Fault / Credit Point Rules Catalog ({penaltyRules.length})
+                <details className="card-clean rounded-md bg-white overflow-hidden group">
+                  <summary className="px-4 py-2.5 bg-[#F6F8FA] border-b border-transparent group-open:border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                    <div className="text-xs font-semibold flex items-center gap-2">
+                      <span>Fault / Credit Point Rules Catalog ({penaltyRules.length})</span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#3B4FBF]">
+                        <span className="group-open:hidden">Show Rules</span>
+                        <span className="hidden group-open:inline">Hide Rules</span>
+                      </span>
                     </div>
                     <span className="text-[10px] font-medium text-slate-500">
-                      Set custom Min–Max late minutes for AUTO rules (leave Max blank for open-ended like 20+ min)
+                      Click to view/edit Min–Max late minutes &amp; points
                     </span>
-                  </div>
+                  </summary>
                   <div className="p-4 space-y-3 text-xs">
                     {ruleMsg && (
                       <div
@@ -2180,7 +2184,7 @@ export default function SettingsPage() {
                       </button>
                     </div>
                   </div>
-                </div>
+                </details>
               )}
 
               {/* Section 5: Lecture Plan Tracking Rules */}
