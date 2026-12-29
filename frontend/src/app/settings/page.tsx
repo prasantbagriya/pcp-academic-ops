@@ -65,9 +65,11 @@ function getTomorrowIstYmd(): string {
 
 export default function SettingsPage() {
   const { user, loading } = useAuthGuard({
-    permissions: ["ocs_scheduler", "user_access_management"],
+    superAdminOnly: true,
   });
-  const isSuperAdmin = Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD");
+  const isSuperAdmin = Boolean(
+    user && user.role !== "PLATFORM_OWNER" && (user.is_super_admin || user.role === "ADMIN_HEAD")
+  );
 
   const [policy, setPolicy] = useState<OperationalPolicySettings | null>(null);
   const [busy, setBusy] = useState(true);
@@ -192,7 +194,7 @@ export default function SettingsPage() {
     setBusy(true);
     try {
       const [polRes, wingRes] = await Promise.all([
-        apiRequest<{ success: boolean; data: OperationalPolicySettings }>("/meta/policies"),
+        apiRequest<{ success: boolean; data: OperationalPolicySettings }>("/admin/settings"),
         apiRequest<{ success: boolean; data: { campuses: WingConfigCampus[] } }>("/ocs/wing-config?include_history=1"),
       ]);
       const p = polRes.data;
@@ -303,7 +305,7 @@ export default function SettingsPage() {
   );
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !isSuperAdmin) return;
     let cancelled = false;
     Promise.resolve().then(() => {
       if (!cancelled) void loadSettings();
@@ -311,7 +313,7 @@ export default function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [user, loadSettings]);
+  }, [user, isSuperAdmin, loadSettings]);
 
   const activeWingCfg = wingConfigs.find((c) => c.campus_id === activeWingId) || wingConfigs[0] || null;
 

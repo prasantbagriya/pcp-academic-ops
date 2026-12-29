@@ -250,7 +250,7 @@ Route::prefix('v1')->group(function (): void {
 
         // Super Admin User, Role, Module Permission & Operational Policy Settings
         Route::middleware('perm:user_access_management')->prefix('admin')->group(function (): void {
-            Route::get('/settings', [SettingsAndGovernanceController::class, 'showSettings']);
+            Route::get('/settings', [SettingsAndGovernanceController::class, 'showAdminSettings']);
             Route::put('/settings', [SettingsAndGovernanceController::class, 'updateSettings']);
             Route::get('/deletion-requests', [ProfileController::class, 'indexDeletionRequests']);
             Route::post('/deletion-requests/{deletionRequest}/review', [ProfileController::class, 'reviewDeletionRequest']);

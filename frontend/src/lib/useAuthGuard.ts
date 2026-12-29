@@ -90,8 +90,15 @@ export function defaultRouteForUser(user: AuthUser): string {
 function isAuthorizedUser(
   user: AuthUser,
   allowedRoles: string[] | null,
-  requiredPerms: string[] | null
+  requiredPerms: string[] | null,
+  superAdminOnly = false
 ): boolean {
+  if (superAdminOnly) {
+    return (
+      user.role !== "PLATFORM_OWNER" &&
+      Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")
+    );
+  }
   if (requiredPerms && requiredPerms.length > 0) {
     return userHasPermission(user, ...requiredPerms);
   }
@@ -112,6 +119,7 @@ export function useAuthGuard(
     | {
         roles?: UserRole[];
         permissions?: string[];
+        superAdminOnly?: boolean;
       }
 ) {
   const router = useRouter();
@@ -124,6 +132,8 @@ export function useAuthGuard(
   const permsList = Array.isArray(allowedOrOptions)
     ? undefined
     : allowedOrOptions?.permissions;
+  const superAdminOnly =
+    !Array.isArray(allowedOrOptions) && Boolean(allowedOrOptions?.superAdminOnly);
 
   const allowedKey = rolesList ? rolesList.join(",") : "";
   const permsKey = permsList ? permsList.join(",") : "";
@@ -146,7 +156,7 @@ export function useAuthGuard(
       const cached = getStoredUser();
       const cachedJson = cached ? JSON.stringify(cached) : null;
       if (cached) {
-        if (!isAuthorizedUser(cached, allowedSet, permSet)) {
+        if (!isAuthorizedUser(cached, allowedSet, permSet, superAdminOnly)) {
           navigateClientHref(defaultRouteForUser(cached), router);
           setLoading(false);
           return;
@@ -162,7 +172,7 @@ export function useAuthGuard(
         if (freshJson !== cachedJson) {
           window.localStorage.setItem("pcp_ops_user", freshJson);
         }
-        if (!isAuthorizedUser(fresh, allowedSet, permSet)) {
+        if (!isAuthorizedUser(fresh, allowedSet, permSet, superAdminOnly)) {
           navigateClientHref(defaultRouteForUser(fresh), router);
           return;
         }
@@ -198,7 +208,7 @@ export function useAuthGuard(
       }
       try {
         const nextUser = JSON.parse(evt.newValue) as AuthUser;
-        if (!isAuthorizedUser(nextUser, allowedSet, permSet)) {
+        if (!isAuthorizedUser(nextUser, allowedSet, permSet, superAdminOnly)) {
           setUser(null);
           navigateClientHref(defaultRouteForUser(nextUser), router);
           return;
@@ -218,7 +228,7 @@ export function useAuthGuard(
       window.removeEventListener("pcp:user-updated", handleUserUpdated);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [router, allowedKey, permsKey]);
+  }, [router, allowedKey, permsKey, superAdminOnly]);
 
   return { user, loading };
 }

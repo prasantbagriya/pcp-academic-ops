@@ -54,6 +54,18 @@ final class SettingsAndGovernanceController extends Controller
         ]);
     }
 
+    public function showAdminSettings(Request $request): JsonResponse
+    {
+        if (! $request->user()->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Settings & Policies is restricted exclusively to Super Admin.',
+            ], 403);
+        }
+
+        return $this->showSettings($request);
+    }
+
     public function updateSettings(Request $request): JsonResponse
     {
         if (! $request->user()->isSuperAdmin()) {

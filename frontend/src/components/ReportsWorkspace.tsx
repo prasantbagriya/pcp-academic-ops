@@ -1529,7 +1529,7 @@ export function ReportsWorkspace({
                       <AdminPunctualityFlagsPanel
                         governance={data.punctuality_governance}
                         facultyOptions={data.faculty_options || []}
-                        canEditSettings={userHasPermission(user, "user_access_management")}
+                        canEditSettings={Boolean(user && (user.is_super_admin || user.role === "ADMIN_HEAD"))}
                         onReload={loadReport}
                       />
                     </div>

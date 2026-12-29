@@ -515,9 +515,9 @@ final class WingIsolationAndProfileScopeTest extends TestCase
         $this->assertSame(['PARC'], collect($dirRes->json('data.campuses'))->pluck('code')->all());
         $this->assertNotContains('PR99', collect($dirRes->json('data.profiles'))->pluck('faculty_code')->all());
 
-        // Settings wing_policies & /meta/policies must show ONLY PARC, never PIRC
-        $settingsRes = $this->getJson('/api/v1/admin/settings')->assertOk();
-        $this->assertSame(['PARC'], collect($settingsRes->json('data.wing_policies'))->pluck('code')->all());
+        // Settings & Policies (/admin/settings) is strictly Super Admin only; /meta/policies stays wing-isolated
+        $this->getJson('/api/v1/admin/settings')->assertStatus(403);
+        $this->putJson('/api/v1/admin/settings', [])->assertStatus(403);
         $metaPoliciesRes = $this->getJson('/api/v1/meta/policies')->assertOk();
         $this->assertSame(['PARC'], collect($metaPoliciesRes->json('data.wing_policies'))->pluck('code')->all());
 

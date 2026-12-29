@@ -423,4 +423,38 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         $this->assertSame(120, $acc['floor_submission_window_by_date']['2026-12-28']);
         $this->assertSame(1440, $acc['floor_submission_window_by_date']['2026-12-29']);
     }
+
+    public function test_admin_settings_endpoint_is_strictly_super_admin_only(): void
+    {
+        $roles = [
+            UserRole::ACADEMIC_HEAD,
+            UserRole::SCHEDULER,
+            UserRole::BUILDING_INCHARGE,
+            UserRole::FLOOR_INCHARGE,
+            UserRole::TEACHER,
+            UserRole::CA_ACCOUNTS,
+        ];
+
+        foreach ($roles as $idx => $role) {
+            $nonSuper = new User([
+                'name' => "NonSuper {$role->value}",
+                'email' => "nonsuper{$idx}@pcp.edu",
+                'password' => 'Pcp@2026',
+            ]);
+            $nonSuper->role = $role;
+            $nonSuper->is_super_admin = false;
+            $nonSuper->is_active = true;
+            $nonSuper->campus_id = $this->parc->id;
+            $nonSuper->permissions = ['ocs_scheduler', 'user_access_management', 'reports_all_faculty'];
+            $nonSuper->save();
+
+            Sanctum::actingAs($nonSuper, [$role->value]);
+            $this->getJson('/api/v1/admin/settings')->assertStatus(403);
+            $this->putJson('/api/v1/admin/settings', $this->basePolicyPayload())->assertStatus(403);
+        }
+
+        // Super Admin retains full GET + PUT access
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+        $this->getJson('/api/v1/admin/settings')->assertOk();
+    }
 }

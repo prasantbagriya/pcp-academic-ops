@@ -1038,12 +1038,14 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 Select Wing Time Slot (
                 {meta.campuses.find((c) => c.id === activeCampusId)?.code || "Wing"}) *
               </label>
-              <Link
-                href="/settings#wing-time-slots"
-                className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
-              >
-                Manage / Replace Slots in Settings →
-              </Link>
+              {Boolean(user && (user.is_super_admin || user.role === "ADMIN_HEAD")) && (
+                <Link
+                  href="/settings#wing-time-slots"
+                  className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
+                >
+                  Manage / Replace Slots in Settings →
+                </Link>
+              )}
             </div>
 
             <select
@@ -1083,12 +1085,14 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
             {!isBreakSlot && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                 <span>No fixed wing time slots configured yet for this wing.</span>
-                <Link
-                  href="/settings#wing-time-slots"
-                  className="font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
-                >
-                  Configure wing slots in Settings →
-                </Link>
+                {Boolean(user && (user.is_super_admin || user.role === "ADMIN_HEAD")) && (
+                  <Link
+                    href="/settings#wing-time-slots"
+                    className="font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
+                  >
+                    Configure wing slots in Settings →
+                  </Link>
+                )}
               </div>
             )}
             <div className="grid grid-cols-2 gap-3">

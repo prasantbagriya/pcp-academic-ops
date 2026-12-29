@@ -117,6 +117,7 @@ interface NavItem {
     | "Account & Admin";
   icon: React.ReactNode;
   permissions?: string[];
+  superAdminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -310,7 +311,7 @@ const NAV_ITEMS: NavItem[] = [
     showOnMobileBar: false,
     group: "Account & Admin",
     icon: <Settings className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
-    permissions: ["ocs_scheduler", "user_access_management"],
+    superAdminOnly: true,
   },
 ];
 
@@ -685,9 +686,15 @@ export function AppShell({
     }
   }
 
-  const visibleNav = NAV_ITEMS.filter(
-    (item) => !item.permissions || userHasPermission(user, ...item.permissions)
-  );
+  const visibleNav = NAV_ITEMS.filter((item) => {
+    if (item.superAdminOnly) {
+      return (
+        user.role !== "PLATFORM_OWNER" &&
+        Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")
+      );
+    }
+    return !item.permissions || userHasPermission(user, ...item.permissions);
+  });
   const groups = Array.from(new Set(visibleNav.map((n) => n.group)));
   const isSuperNav = user.is_super_admin || userHasPermission(user, "user_access_management");
   const mobileBottomItems = visibleNav

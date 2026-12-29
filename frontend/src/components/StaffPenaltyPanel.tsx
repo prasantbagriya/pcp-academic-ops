@@ -215,7 +215,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
       >
         {clEnabled
           ? `Staff CL Deduction: ON — ${policyMeta.points_per_half_cl} pts = ${policyMeta.cl_step} CL · Cycle Day ${policyMeta.cycle_day} (Separate from Teachers).`
-          : "Staff CL Deduction: OFF (Tracking Format Ready) — Floor Incharge, Building Incharge & OCS Scheduler points record cleanly with 0 CL deducted. Enable & tune points anytime in Settings & Policies (Section 4)."}
+          : "Staff CL Deduction: OFF (Tracking Format Ready) — Floor Incharge, Building Incharge & OCS Scheduler points record cleanly with 0 CL deducted. Super Admin can enable & tune points anytime in Settings & Policies."}
       </div>
 
       {banner && (
