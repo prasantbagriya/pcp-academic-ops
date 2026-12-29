@@ -14,12 +14,14 @@ use App\Models\Faculty;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\RoomBreakSlot;
 use App\Models\TaskTypeOption;
 use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 final class ScheduleTextSetService
@@ -244,6 +246,18 @@ final class ScheduleTextSetService
                 $created++;
             }
 
+            $roomBreaksCopied = $this->copyDateRoomBreaks(
+                sourceDate: $sourceDate,
+                targetDate: $targetDate,
+                sourceSlots: $sourceSlots,
+                existingTargetSlots: $existingTargetSlots,
+                divisionId: $divisionId,
+                campusId: $campusId,
+                buildingCode: $buildingCode,
+                mode: $mode,
+                actorUserId: $actorUserId,
+            );
+
             $clashSummary = $this->clashService->recomputeForDate($targetDate);
 
             AuditTrail::query()->create([
@@ -261,6 +275,7 @@ final class ScheduleTextSetService
                     'created_count' => $created,
                     'skipped_count' => $skipped,
                     'removed_count' => $removed,
+                    'room_breaks_copied' => $roomBreaksCopied,
                 ],
                 'created_at' => now(),
             ]);
@@ -273,11 +288,149 @@ final class ScheduleTextSetService
                 'created_count' => $created,
                 'skipped_count' => $skipped,
                 'removed_count' => $removed,
+                'room_breaks_copied' => $roomBreaksCopied,
                 'clash_summary' => $clashSummary,
             ];
         });
 
         return $summary;
+    }
+
+    /**
+     * Copy date-specific RoomBreakSlot rows from `$sourceDate` to `$targetDate` for the cloned scope.
+     * Editing or deleting a copied room break on `$targetDate` never impacts `$sourceDate` or past dates.
+     *
+     * @param  Collection<int, OcsSlot>  $sourceSlots
+     * @param  Collection<int, OcsSlot>  $existingTargetSlots
+     */
+    private function copyDateRoomBreaks(
+        string $sourceDate,
+        string $targetDate,
+        Collection $sourceSlots,
+        Collection $existingTargetSlots,
+        ?int $divisionId,
+        ?int $campusId,
+        ?string $buildingCode,
+        string $mode,
+        int $actorUserId,
+    ): int {
+        if (! Schema::hasTable('room_break_slots')) {
+            return 0;
+        }
+
+        $roomIdSet = $sourceSlots->pluck('room_id')
+            ->concat($existingTargetSlots->pluck('room_id'))
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $extraRoomIds = [];
+        if ($buildingCode !== null && trim($buildingCode) !== '') {
+            $bQuery = Building::query()->whereRaw('UPPER(code) = ?', [strtoupper(trim($buildingCode))]);
+            if ($campusId !== null && $campusId > 0) {
+                $bQuery->where('campus_id', $campusId);
+            }
+            $bIds = $bQuery->pluck('id')->all();
+            if ($bIds !== []) {
+                $extraRoomIds = Room::query()->whereIn('building_id', $bIds)->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+            }
+        } elseif ($campusId !== null && $campusId > 0 && ($divisionId === null || $divisionId <= 0)) {
+            $extraRoomIds = Room::query()->where('campus_id', $campusId)->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+        }
+
+        $scopedRoomIds = array_values(array_unique(array_merge($roomIdSet, $extraRoomIds)));
+        if ($scopedRoomIds === []) {
+            return 0;
+        }
+
+        $sourceBreaks = DateFilter::eq(
+            RoomBreakSlot::query()
+                ->where('is_active', true)
+                ->whereIn('room_id', $scopedRoomIds),
+            'schedule_date',
+            $sourceDate,
+        )->orderBy('start_time')->get();
+
+        if ($mode === 'REPLACE_SCOPE') {
+            DateFilter::eq(
+                RoomBreakSlot::query()
+                    ->where('is_active', true)
+                    ->whereIn('room_id', $scopedRoomIds),
+                'schedule_date',
+                $targetDate,
+            )->update(['is_active' => false]);
+        }
+
+        if ($sourceBreaks->isEmpty()) {
+            return 0;
+        }
+
+        $existingTargetSigs = [];
+        if ($mode !== 'REPLACE_SCOPE') {
+            $targetExisting = DateFilter::eq(
+                RoomBreakSlot::query()
+                    ->where('is_active', true)
+                    ->whereIn('room_id', $scopedRoomIds),
+                'schedule_date',
+                $targetDate,
+            )->get();
+            foreach ($targetExisting as $tb) {
+                $existingTargetSigs[sprintf(
+                    '%d|%s|%s|%s',
+                    (int) $tb->room_id,
+                    strtoupper((string) $tb->break_kind),
+                    substr((string) $tb->start_time, 0, 5),
+                    substr((string) $tb->end_time, 0, 5),
+                )] = true;
+            }
+        }
+
+        $copied = 0;
+        foreach ($sourceBreaks as $sb) {
+            $start = substr((string) $sb->start_time, 0, 5);
+            $end = substr((string) $sb->end_time, 0, 5);
+            $sig = sprintf('%d|%s|%s|%s', (int) $sb->room_id, strtoupper((string) $sb->break_kind), $start, $end);
+            if (isset($existingTargetSigs[$sig])) {
+                continue;
+            }
+            $existingTargetSigs[$sig] = true;
+
+            $match = DateFilter::eq(
+                RoomBreakSlot::query()
+                    ->where('room_id', $sb->room_id)
+                    ->where('break_kind', $sb->break_kind)
+                    ->where('start_time', $start)
+                    ->where('end_time', $end),
+                'schedule_date',
+                $targetDate,
+            )->first();
+
+            $attrs = [
+                'campus_id' => $sb->campus_id,
+                'building_id' => $sb->building_id,
+                'label' => $sb->label,
+                'duration_minutes' => (int) $sb->duration_minutes,
+                'is_active' => true,
+                'created_by_user_id' => $actorUserId,
+            ];
+
+            if ($match !== null) {
+                $match->update($attrs);
+            } else {
+                RoomBreakSlot::query()->create(array_merge([
+                    'room_id' => $sb->room_id,
+                    'schedule_date' => $targetDate,
+                    'break_kind' => strtoupper((string) $sb->break_kind),
+                    'start_time' => $start,
+                    'end_time' => $end,
+                ], $attrs));
+            }
+            $copied++;
+        }
+
+        return $copied;
     }
 
     /**

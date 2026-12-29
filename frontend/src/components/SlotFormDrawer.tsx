@@ -276,7 +276,6 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const [calendarDayLock, setCalendarDayLock] = useState<AcademicCalendarDayItem | null>(null);
 
   const [rbBreakKind, setRbBreakKind] = useState<"LUNCH_BREAK" | "CLASS_BREAK" | "SHORT_BREAK">("CLASS_BREAK");
-  const [rbScope, setRbScope] = useState<"RECURRING" | "DATE">("RECURRING");
   const [rbBuildingFilterId, setRbBuildingFilterId] = useState<number>(props.presetBuildingId || 0);
   const [rbSelectedRoomIds, setRbSelectedRoomIds] = useState<number[]>(
     props.presetRoomId && props.presetRoomId > 0 ? [props.presetRoomId] : []
@@ -565,7 +564,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
             label: formBatch.trim() || null,
             start_time: formStartTime,
             end_time: formEndTime,
-            schedule_date: rbScope === "DATE" ? scheduleDate : null,
+            schedule_date: scheduleDate,
           }),
         });
         setSlotFormErr(null);
@@ -906,16 +905,14 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
-                  Applies To
+                  Applies To Date
                 </label>
-                <select
-                  value={rbScope}
-                  onChange={(e) => setRbScope(e.target.value as "RECURRING" | "DATE")}
-                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440]"
-                >
-                  <option value="RECURRING">Every Day (Room Default)</option>
-                  <option value="DATE">Only {scheduleDate}</option>
-                </select>
+                <div className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440] font-semibold font-mono tabular-nums">
+                  {scheduleDate} only
+                </div>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Day copy karne par room breaks next date par copy honge; edit/change sirf us date par lagega.
+                </p>
               </div>
             </div>
 
@@ -1555,8 +1552,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     <div className="text-[11px] text-slate-500">
                       {brk.label} ·{" "}
                       {brk.scope === "DATE"
-                        ? `Override for ${brk.schedule_date}`
-                        : "Recurring Daily Default"}
+                        ? `For ${brk.schedule_date}`
+                        : "Legacy Daily Default"}
                     </div>
                   </div>
                   <button

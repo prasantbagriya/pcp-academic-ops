@@ -310,4 +310,71 @@ final class RoomBreakSlotsAndDeepReportTest extends TestCase
         $this->assertStringContainsString('305', $csv->streamedContent());
         $this->assertStringContainsString('12:30', $csv->streamedContent());
     }
+
+    public function test_date_only_room_breaks_copy_with_clone_set_and_remain_independent_per_date(): void
+    {
+        Sanctum::actingAs($this->admin, ['*']);
+        $today = '2026-12-16';
+        $tomorrow = '2026-12-17';
+
+        // Seed a class slot + date-specific room lunch break on TODAY
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->divParc->id,
+            'schedule_date' => $today,
+            'campus_id' => $this->parc->id,
+            'building_id' => $this->b5->id,
+            'room_id' => $this->r305->id,
+            'faculty_id' => $this->fac->id,
+            'batch_display' => 'N-Alpha EM',
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '09:00',
+            'end_time' => '10:20',
+        ])->assertCreated();
+
+        $this->postJson('/api/v1/ocs/room-breaks', [
+            'room_id' => $this->r305->id,
+            'schedule_date' => $today,
+            'break_kind' => 'LUNCH_BREAK',
+            'label' => 'R305 Day Lunch',
+            'start_time' => '13:00',
+            'end_time' => '13:40',
+        ])->assertCreated();
+
+        // Copy TODAY -> TOMORROW via clone-set
+        $clone = $this->postJson('/api/v1/ocs/clone-set', [
+            'source_date' => $today,
+            'target_date' => $tomorrow,
+            'division_id' => $this->divParc->id,
+            'mode' => 'REPLACE_SCOPE',
+        ])->assertOk()
+            ->assertJsonPath('data.room_breaks_copied', 1);
+
+        $svc = app(RoomBreakSlotService::class);
+        $tmrBreaks = $svc->effectiveBreaksByRoomIds([$this->r305->id], $tomorrow)[$this->r305->id] ?? [];
+        $this->assertCount(1, $tmrBreaks);
+        $this->assertSame('13:00–13:40', $tmrBreaks[0]['window']);
+        $this->assertSame($tomorrow, $tmrBreaks[0]['schedule_date']);
+
+        // Edit TOMORROW's copied break to 14:00-14:40 -> TODAY MUST STAY 13:00-13:40!
+        $tmrId = (int) $tmrBreaks[0]['id'];
+        $this->putJson("/api/v1/ocs/room-breaks/{$tmrId}", [
+            'start_time' => '14:00',
+            'end_time' => '14:40',
+        ])->assertOk();
+
+        $todayAfter = $svc->effectiveBreaksByRoomIds([$this->r305->id], $today)[$this->r305->id] ?? [];
+        $tmrAfter = $svc->effectiveBreaksByRoomIds([$this->r305->id], $tomorrow)[$this->r305->id] ?? [];
+        $this->assertSame('13:00–13:40', $todayAfter[0]['window']);
+        $this->assertSame('14:00–14:40', $tmrAfter[0]['window']);
+
+        // APPEND_ONLY re-clone does not duplicate existing break
+        $this->postJson('/api/v1/ocs/clone-set', [
+            'source_date' => $today,
+            'target_date' => $tomorrow,
+            'division_id' => $this->divParc->id,
+            'mode' => 'APPEND_ONLY',
+        ])->assertOk();
+        $tmrAppend = $svc->effectiveBreaksByRoomIds([$this->r305->id], $tomorrow)[$this->r305->id] ?? [];
+        $this->assertCount(2, $tmrAppend); // 14:00-14:40 preserved + 13:00-13:40 distinct window added
+    }
 }
