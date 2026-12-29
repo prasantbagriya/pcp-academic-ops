@@ -22,6 +22,7 @@ import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileB
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { getInitialsMonogram } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
+import { StaffNoticeInbox } from "@/components/StaffNoticeInbox";
 import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import {
   AdminDirectoryNoticesPanel,
@@ -248,6 +249,10 @@ export default function ProfileAndDirectoryPage() {
 
   const hasOwnFaculty = Boolean(myProfile?.faculty_id || user?.faculty?.id);
   const isTeacherUser = user?.role === "TEACHER";
+  const isStaffNoticeRecipient =
+    user?.role === "FLOOR_INCHARGE" ||
+    user?.role === "BUILDING_INCHARGE" ||
+    user?.role === "SCHEDULER";
   const isSupportOwner = user?.role === "PLATFORM_OWNER";
 
   const profileSectionItems = useMemo(() => {
@@ -265,8 +270,8 @@ export default function ProfileAndDirectoryPage() {
         icon: <BookOpenCheck className="w-3.5 h-3.5" />,
       });
     }
-    if (isTeacherUser) {
-      const noticeCount = myProfile?.stats?.notices_count ?? 0;
+    if (isTeacherUser || isStaffNoticeRecipient) {
+      const noticeCount = isTeacherUser ? (myProfile?.stats?.notices_count ?? 0) : 0;
       items.push({
         id: "notices",
         label: noticeCount > 0 ? `Notices (${noticeCount})` : "Notices",
@@ -286,7 +291,7 @@ export default function ProfileAndDirectoryPage() {
       icon: <KeyRound className="w-3.5 h-3.5" />,
     });
     return items;
-  }, [hasOwnFaculty, isTeacherUser, isSupportOwner, myProfile?.stats?.notices_count]);
+  }, [hasOwnFaculty, isTeacherUser, isStaffNoticeRecipient, isSupportOwner, myProfile?.stats?.notices_count]);
 
   const effectiveSection: ProfileSection = profileSectionItems.some((i) => i.id === section)
     ? section
@@ -475,7 +480,7 @@ export default function ProfileAndDirectoryPage() {
                       </button>
                     )}
 
-                    {isTeacherUser && (
+                    {(isTeacherUser || isStaffNoticeRecipient) && (
                       <button
                         type="button"
                         onClick={() => handleSectionChange("notices")}
@@ -487,7 +492,9 @@ export default function ProfileAndDirectoryPage() {
                             Official Notices
                           </div>
                           <div className="text-xs font-bold text-[#010440] mt-1 tabular-nums">
-                            {myProfile.stats?.notices_count ?? 0} Active Notices
+                            {isTeacherUser
+                              ? `${myProfile.stats?.notices_count ?? 0} Active Notices`
+                              : "View Notices & PDFs"}
                           </div>
                         </div>
                         <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
@@ -548,6 +555,13 @@ export default function ProfileAndDirectoryPage() {
                 subtitle="View formal notices sent by Academic Head, download PDF letters, acknowledge, or file an objection within the reply timeline."
                 facultyCodeFallback={user.faculty?.faculty_code || "FACULTY"}
                 onChanged={loadMine}
+              />
+            )}
+
+            {effectiveSection === "notices" && isStaffNoticeRecipient && (
+              <StaffNoticeInbox
+                heading="My Official Notices & Memorandums"
+                subtitle="View formal notices issued for your role, download A4 PDFs, acknowledge, or raise an objection within the reply timeline."
               />
             )}
 

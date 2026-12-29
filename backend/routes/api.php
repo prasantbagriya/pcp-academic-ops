@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\ResolutionAndNoticeController;
 use App\Http\Controllers\Api\RoomBreakSlotController;
 use App\Http\Controllers\Api\SettingsAndGovernanceController;
+use App\Http\Controllers\Api\StaffNoticeController;
 use App\Http\Controllers\Api\TeacherPortalController;
 use Illuminate\Support\Facades\Route;
 
@@ -188,9 +189,12 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/admin/resolutions', [ResolutionAndNoticeController::class, 'indexResolutions']);
             Route::post('/admin/resolutions/{objection}/resolve', [ResolutionAndNoticeController::class, 'resolve']);
             Route::post('/admin/notices/{notice}/review-reply', [ResolutionAndNoticeController::class, 'reviewNoticeReply']);
+            Route::post('/admin/staff-notices/{staffNotice}/review-reply', [StaffNoticeController::class, 'reviewReply']);
         });
 
         Route::get('/admin/notices', [ResolutionAndNoticeController::class, 'indexNotices'])
+            ->middleware('perm:notices_dispatch,resolutions_approval');
+        Route::get('/admin/staff-notices', [StaffNoticeController::class, 'adminIndex'])
             ->middleware('perm:notices_dispatch,resolutions_approval');
 
         // Admin Formal Notices, Reusable Templates & Complaints Dispatch Center
@@ -198,6 +202,10 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/admin/notices/next-reference', [ResolutionAndNoticeController::class, 'nextNoticeReference']);
             Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
             Route::post('/admin/notices/preview-pdf', [ResolutionAndNoticeController::class, 'previewFormalNoticePdf']);
+            Route::get('/admin/staff-notice-recipients', [StaffNoticeController::class, 'recipients']);
+            Route::get('/admin/staff-notices/next-reference', [StaffNoticeController::class, 'nextReference']);
+            Route::post('/admin/staff-notices/preview-pdf', [StaffNoticeController::class, 'previewPdf']);
+            Route::post('/admin/staff-notices', [StaffNoticeController::class, 'store']);
             Route::get('/admin/notice-templates', [ResolutionAndNoticeController::class, 'indexTemplates']);
             Route::post('/admin/notice-templates', [ResolutionAndNoticeController::class, 'storeTemplate']);
             Route::post('/admin/notice-templates/import-docx', [ResolutionAndNoticeController::class, 'importDocxTemplate']);
@@ -213,6 +221,16 @@ Route::prefix('v1')->group(function (): void {
         });
         Route::get('/notices/{notice}/pdf', [ResolutionAndNoticeController::class, 'downloadFormalNoticePdf'])
             ->middleware('perm:notices_self,notices_dispatch,teacher_portal,resolutions_approval,reports_self,reports_all_faculty,ca_payroll_approval');
+
+        // Official Staff Notices (Floor Incharge / Building Incharge / OCS Scheduler self-inbox & PDF)
+        Route::get('/staff/notices', [StaffNoticeController::class, 'selfIndex'])
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self,notices_dispatch,resolutions_approval');
+        Route::post('/staff/notices/{staffNotice}/acknowledge', [StaffNoticeController::class, 'acknowledge'])
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self');
+        Route::post('/staff/notices/{staffNotice}/reply', [StaffNoticeController::class, 'reply'])
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self');
+        Route::get('/staff/notices/{staffNotice}/pdf', [StaffNoticeController::class, 'downloadPdf'])
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self,notices_dispatch,resolutions_approval');
 
         // Super Admin User, Role, Module Permission & Operational Policy Settings
         Route::middleware('perm:user_access_management')->prefix('admin')->group(function (): void {

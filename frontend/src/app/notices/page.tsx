@@ -19,6 +19,7 @@ import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import { stripHtmlToText } from "@/components/NoticeRichEditor";
+import { StaffNoticeInbox, staffNoticeToDisplayItem } from "@/components/StaffNoticeInbox";
 const NoticeStudioDrawer = dynamic(
   () => import("@/components/NoticeStudioDrawer").then((m) => m.NoticeStudioDrawer),
   { ssr: false }
@@ -27,6 +28,7 @@ import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import {
   apiRequest,
   downloadFormalNoticePdf,
+  downloadStaffNoticePdf,
   downloadTeacherReportPdf,
   importDocxNoticeTemplate,
 } from "@/lib/api";
@@ -34,13 +36,30 @@ import { clampMaxDateYmd, getTodayIstYmd } from "@/lib/dateIst";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
+  NoticeTargetRole,
   NoticeTemplateItem,
+  StaffNoticeItem,
   TeacherNoticeItem,
 } from "@/lib/types";
 
+const TEMPLATE_ROLE_FILTERS: Array<{ id: "ALL" | NoticeTargetRole; label: string }> = [
+  { id: "ALL", label: "All Roles" },
+  { id: "TEACHER", label: "Teachers" },
+  { id: "FLOOR_INCHARGE", label: "Floor Incharge" },
+  { id: "BUILDING_INCHARGE", label: "Building Incharge" },
+  { id: "SCHEDULER", label: "OCS Scheduler" },
+];
+
 export default function NoticesPage() {
   const { user, loading } = useAuthGuard({
-    permissions: ["notices_self", "notices_dispatch", "resolutions_approval"],
+    permissions: [
+      "notices_self",
+      "notices_dispatch",
+      "resolutions_approval",
+      "floor_manager",
+      "building_incharge",
+      "ocs_scheduler",
+    ],
   });
 
   const canDispatch = userHasPermission(user, "notices_dispatch");
@@ -49,15 +68,26 @@ export default function NoticesPage() {
   );
   const canAdminView = canDispatch || canReviewObjections;
   const isTeacher = user?.role === "TEACHER";
+  const isStaffOnlyRecipient =
+    !canAdminView &&
+    (user?.role === "FLOOR_INCHARGE" ||
+      user?.role === "BUILDING_INCHARGE" ||
+      user?.role === "SCHEDULER");
   const todayIst = getTodayIstYmd();
 
   const [date, setDate] = useState(() => getTodayIstYmd());
+  const [adminScope, setAdminScope] = useState<"TEACHER" | "STAFF">("TEACHER");
   const [activeTab, setActiveTab] = useState<"notices" | "objections" | "rejected" | "templates">("notices");
+  const [templateRoleFilter, setTemplateRoleFilter] = useState<"ALL" | NoticeTargetRole>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [notices, setNotices] = useState<TeacherNoticeItem[]>([]);
   const [rejectedNotices, setRejectedNotices] = useState<TeacherNoticeItem[]>([]);
+  const [staffNotices, setStaffNotices] = useState<StaffNoticeItem[]>([]);
+  const [rejectedStaffNotices, setRejectedStaffNotices] = useState<StaffNoticeItem[]>([]);
   const [pendingObjectionsCount, setPendingObjectionsCount] = useState(0);
   const [rejectedCount, setRejectedCount] = useState(0);
+  const [pendingStaffObjectionsCount, setPendingStaffObjectionsCount] = useState(0);
+  const [rejectedStaffCount, setRejectedStaffCount] = useState(0);
   const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [busy, setBusy] = useState(true);
@@ -68,6 +98,7 @@ export default function NoticesPage() {
   const [importingDocx, setImportingDocx] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioTemplateId, setStudioTemplateId] = useState<number | null>(null);
+  const [studioTargetRole, setStudioTargetRole] = useState<NoticeTargetRole>("TEACHER");
   const [studioFacultyId, setStudioFacultyId] = useState<number | null>(null);
   const [archiveBusyId, setArchiveBusyId] = useState<number | null>(null);
 
@@ -92,17 +123,7 @@ export default function NoticesPage() {
     setBusy(true);
     try {
       if (canAdminView) {
-        const requests: [
-          Promise<{
-            success: boolean;
-            pending_objections_count?: number;
-            rejected_count?: number;
-            data: TeacherNoticeItem[];
-          }>,
-          Promise<{ success: boolean; data: TeacherNoticeItem[] }>,
-          Promise<{ success: boolean; data: BootstrapData }> | null,
-          Promise<{ success: boolean; data: NoticeTemplateItem[] }> | null,
-        ] = [
+        const [nRes, rejRes, snRes, sRejRes, mRes, tRes] = await Promise.all([
           apiRequest<{
             success: boolean;
             pending_objections_count?: number;
@@ -112,16 +133,26 @@ export default function NoticesPage() {
           apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>(
             "/admin/notices?reply_status=NOTICE_REJECTED"
           ),
-          canDispatch ? apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap") : null,
+          apiRequest<{
+            success: boolean;
+            pending_objections_count?: number;
+            rejected_count?: number;
+            data: StaffNoticeItem[];
+          }>("/admin/staff-notices").catch(() => ({
+            success: true,
+            pending_objections_count: 0,
+            rejected_count: 0,
+            data: [] as StaffNoticeItem[],
+          })),
+          apiRequest<{ success: boolean; data: StaffNoticeItem[] }>(
+            "/admin/staff-notices?reply_status=NOTICE_REJECTED"
+          ).catch(() => ({ success: true, data: [] as StaffNoticeItem[] })),
+          canDispatch ? apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap") : Promise.resolve(null),
           canDispatch
-            ? apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates")
-            : null,
-        ];
-        const [nRes, rejRes, mRes, tRes] = await Promise.all([
-          requests[0],
-          requests[1],
-          requests[2] || Promise.resolve(null),
-          requests[3] || Promise.resolve(null),
+            ? apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>(
+                "/admin/notice-templates?target_role=ALL"
+              )
+            : Promise.resolve(null),
         ]);
         const loaded = nRes.data || [];
         setNotices(loaded);
@@ -136,9 +167,22 @@ export default function NoticesPage() {
             ? nRes.rejected_count
             : (rejRes.data || []).length
         );
+        const loadedStaff = snRes.data || [];
+        setStaffNotices(loadedStaff);
+        setRejectedStaffNotices(sRejRes.data || []);
+        setPendingStaffObjectionsCount(
+          typeof snRes.pending_objections_count === "number"
+            ? snRes.pending_objections_count
+            : loadedStaff.filter((x) => x.reply_status === "OBJECTION_PENDING").length
+        );
+        setRejectedStaffCount(
+          typeof snRes.rejected_count === "number"
+            ? snRes.rejected_count
+            : (sRejRes.data || []).length
+        );
         if (mRes) setMeta(mRes.data);
         if (tRes) setTemplates(tRes.data || []);
-      } else {
+      } else if (isTeacher) {
         const nRes = await apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>(
           "/teacher/notices"
         );
@@ -152,7 +196,7 @@ export default function NoticesPage() {
     } finally {
       setBusy(false);
     }
-  }, [user, canAdminView, canDispatch]);
+  }, [user, canAdminView, canDispatch, isTeacher]);
 
   useEffect(() => {
     if (!user) return;
@@ -165,22 +209,40 @@ export default function NoticesPage() {
     };
   }, [user, loadAll]);
 
+  const staffDisplayNotices = useMemo(
+    () => staffNotices.map(staffNoticeToDisplayItem),
+    [staffNotices]
+  );
+  const rejectedStaffDisplayNotices = useMemo(
+    () => rejectedStaffNotices.map(staffNoticeToDisplayItem),
+    [rejectedStaffNotices]
+  );
+
   const selectedNotice = useMemo(() => {
     if (selectedNoticeId === null) return null;
+    if (adminScope === "STAFF") {
+      return (
+        staffDisplayNotices.find((x) => x.id === selectedNoticeId) ||
+        rejectedStaffDisplayNotices.find((x) => x.id === selectedNoticeId) ||
+        null
+      );
+    }
     return (
       notices.find((x) => x.id === selectedNoticeId) ||
       rejectedNotices.find((x) => x.id === selectedNoticeId) ||
       null
     );
-  }, [notices, rejectedNotices, selectedNoticeId]);
+  }, [adminScope, notices, rejectedNotices, staffDisplayNotices, rejectedStaffDisplayNotices, selectedNoticeId]);
 
   const displayedNotices = useMemo(() => {
+    const activeList = adminScope === "STAFF" ? staffDisplayNotices : notices;
+    const rejList = adminScope === "STAFF" ? rejectedStaffDisplayNotices : rejectedNotices;
     const base =
       activeTab === "objections"
-        ? notices.filter((n) => n.reply_status === "OBJECTION_PENDING")
+        ? activeList.filter((n) => n.reply_status === "OBJECTION_PENDING")
         : activeTab === "rejected"
-          ? rejectedNotices
-          : notices;
+          ? rejList
+          : activeList;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return base;
     return base.filter(
@@ -193,7 +255,12 @@ export default function NoticesPage() {
         (n.campus?.code || "").toLowerCase().includes(q) ||
         (n.notice_date || "").toLowerCase().includes(q)
     );
-  }, [activeTab, notices, rejectedNotices, searchQuery]);
+  }, [adminScope, activeTab, notices, rejectedNotices, staffDisplayNotices, rejectedStaffDisplayNotices, searchQuery]);
+
+  const filteredTemplates = useMemo(() => {
+    if (templateRoleFilter === "ALL") return templates;
+    return templates.filter((t) => (t.target_role || "TEACHER") === templateRoleFilter);
+  }, [templates, templateRoleFilter]);
 
   async function handlePdfDownload(
     targetDate: string,
@@ -213,10 +280,14 @@ export default function NoticesPage() {
 
   async function handleNoticeLetterPdf(notice: TeacherNoticeItem) {
     try {
-      await downloadFormalNoticePdf(
-        notice.id,
-        notice.reference_no || notice.faculty?.faculty_code || String(notice.id)
-      );
+      if (adminScope === "STAFF") {
+        await downloadStaffNoticePdf(notice.id, notice.reference_no || String(notice.id));
+      } else {
+        await downloadFormalNoticePdf(
+          notice.id,
+          notice.reference_no || notice.faculty?.faculty_code || String(notice.id)
+        );
+      }
     } catch (err) {
       setBanner({
         type: "err",
@@ -241,16 +312,18 @@ export default function NoticesPage() {
     setReviewBusyId(noticeId);
     setBanner(null);
     try {
-      const res = await apiRequest<{ success: boolean; message?: string }>(
-        `/admin/notices/${noticeId}/review-reply`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            decision,
-            ah_review_note: reviewNote.trim(),
-          }),
-        }
-      );
+      const endpoint =
+        adminScope === "STAFF"
+          ? `/admin/staff-notices/${noticeId}/review-reply`
+          : `/admin/notices/${noticeId}/review-reply`;
+      const res = await apiRequest<{ success: boolean; message?: string }>(endpoint, {
+        method: "POST",
+        body: JSON.stringify(
+          adminScope === "STAFF"
+            ? { decision, review_note: reviewNote.trim() }
+            : { decision, ah_review_note: reviewNote.trim() }
+        ),
+      });
       setBanner({
         type: "ok",
         text: res.message || "Notice decision saved.",
@@ -296,7 +369,13 @@ export default function NoticesPage() {
     setImportingDocx(true);
     setBanner(null);
     try {
-      const res = await importDocxNoticeTemplate(file, true);
+      const importRole =
+        templateRoleFilter !== "ALL"
+          ? templateRoleFilter
+          : adminScope === "STAFF"
+            ? "FLOOR_INCHARGE"
+            : "TEACHER";
+      const res = await importDocxNoticeTemplate(file, true, importRole);
       setBanner({
         type: "ok",
         text: res.message || "Imported .docx notice and saved to selectable templates.",
@@ -342,6 +421,7 @@ export default function NoticesPage() {
               type="button"
               onClick={() => {
                 setStudioTemplateId(null);
+                setStudioTargetRole(adminScope === "STAFF" ? "FLOOR_INCHARGE" : "TEACHER");
                 setStudioOpen(true);
               }}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
@@ -382,7 +462,40 @@ export default function NoticesPage() {
         )}
 
         {canAdminView && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+          <div className="space-y-2.5 border-b border-slate-200 pb-2.5">
+            {activeTab !== "templates" && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminScope("TEACHER");
+                    setSelectedNoticeId(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-[4px] text-xs font-bold border btn-tactile ${
+                    adminScope === "TEACHER"
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                      : "bg-white text-[#010440] border-slate-200"
+                  }`}
+                >
+                  Teachers ({notices.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminScope("STAFF");
+                    setSelectedNoticeId(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-[4px] text-xs font-bold border btn-tactile ${
+                    adminScope === "STAFF"
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                      : "bg-white text-[#010440] border-slate-200"
+                  }`}
+                >
+                  Staff: Floor / Building / OCS ({staffNotices.length})
+                </button>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -393,7 +506,7 @@ export default function NoticesPage() {
                     : "bg-white text-[#010440] border-slate-200"
                 }`}
               >
-                Active &amp; Approved ({notices.length})
+                Active &amp; Approved ({adminScope === "STAFF" ? staffNotices.length : notices.length})
               </button>
               <button
                 type="button"
@@ -401,13 +514,13 @@ export default function NoticesPage() {
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
                   activeTab === "objections"
                     ? "bg-[#010440] text-white border-[#010440]"
-                    : pendingObjectionsCount > 0
+                    : (adminScope === "STAFF" ? pendingStaffObjectionsCount : pendingObjectionsCount) > 0
                       ? "bg-amber-50 text-amber-950 border-amber-300"
                       : "bg-white text-[#010440] border-slate-200"
                 }`}
               >
                 <MessageSquareWarning className="w-3.5 h-3.5" />
-                Pending Objections ({pendingObjectionsCount})
+                Pending Objections ({adminScope === "STAFF" ? pendingStaffObjectionsCount : pendingObjectionsCount})
               </button>
               <button
                 type="button"
@@ -419,7 +532,7 @@ export default function NoticesPage() {
                 }`}
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
-                Rejected / Removed ({rejectedCount})
+                Rejected / Removed ({adminScope === "STAFF" ? rejectedStaffCount : rejectedCount})
               </button>
               {canDispatch && (
                 <button
@@ -470,6 +583,7 @@ export default function NoticesPage() {
                   </button>
                 </>
               )}
+            </div>
             </div>
           </div>
         )}
@@ -536,70 +650,100 @@ export default function NoticesPage() {
         )}
 
         {canDispatch && activeTab === "templates" ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {templates.map((tpl) => (
-              <div key={tpl.id} className="card-clean rounded-md p-3.5 bg-white flex flex-col justify-between gap-2.5">
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
-                        tpl.is_system
-                          ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
-                          : "bg-[#F3F5E4] border-[#99A637]/60 text-[#010440]"
-                      }`}
-                    >
-                      {tpl.is_system ? "PCP Standard" : "Saved Custom"}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
-                      {tpl.custom_type_label || tpl.category}
-                    </span>
-                    {tpl.penalty_rule && tpl.apply_fault_points !== false && (
-                      <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-mono font-bold text-rose-800">
-                        +{tpl.penalty_rule.default_points}pt
-                      </span>
-                    )}
-                    {tpl.campus?.code && (
-                      <span className="px-2 py-0.5 rounded-[4px] bg-slate-100 text-[10px] font-mono text-slate-600">
-                        {tpl.campus.code}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="text-xs font-bold text-[#010440] truncate">{tpl.name}</h3>
-                  <div className="text-[11px] text-slate-500 truncate">
-                    Subject: {tpl.default_subject}
-                  </div>
-                  <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
-                    {stripHtmlToText(tpl.body_html)}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {TEMPLATE_ROLE_FILTERS.map((rf) => {
+                const count =
+                  rf.id === "ALL"
+                    ? templates.length
+                    : templates.filter((t) => (t.target_role || "TEACHER") === rf.id).length;
+                return (
                   <button
+                    key={rf.id}
                     type="button"
-                    onClick={() => {
-                      setStudioTemplateId(tpl.id);
-                      setStudioOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                    onClick={() => setTemplateRoleFilter(rf.id)}
+                    className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
+                      templateRoleFilter === rf.id
+                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                        : "bg-white text-[#010440] border-slate-200"
+                    }`}
                   >
-                    <FilePenLine className="w-3.5 h-3.5" />
-                    Use / Edit Format
+                    {rf.label} ({count})
                   </button>
-                  {!tpl.is_system && (
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {filteredTemplates.map((tpl) => (
+                <div key={tpl.id} className="card-clean rounded-md p-3.5 bg-white flex flex-col justify-between gap-2.5">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                          tpl.is_system
+                            ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
+                            : "bg-[#F3F5E4] border-[#99A637]/60 text-[#010440]"
+                        }`}
+                      >
+                        {tpl.is_system ? "PCP Standard" : "Saved Custom"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[4px] bg-[#010440] text-white text-[10px] font-semibold">
+                        {(tpl.target_role || "TEACHER").replace(/_/g, " ")}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
+                        {tpl.custom_type_label || tpl.category}
+                      </span>
+                      {tpl.penalty_rule && tpl.apply_fault_points !== false && (
+                        <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-mono font-bold text-rose-800">
+                          +{tpl.penalty_rule.default_points}pt
+                        </span>
+                      )}
+                      {tpl.campus?.code && (
+                        <span className="px-2 py-0.5 rounded-[4px] bg-slate-100 text-[10px] font-mono text-slate-600">
+                          {tpl.campus.code}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-xs font-bold text-[#010440] truncate">{tpl.name}</h3>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      Subject: {tpl.default_subject}
+                    </div>
+                    <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
+                      {stripHtmlToText(tpl.body_html)}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                     <button
                       type="button"
-                      disabled={archiveBusyId === tpl.id}
-                      onClick={() => void handleArchiveTemplate(tpl)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-rose-300 text-rose-700 bg-white text-[11px] font-semibold"
+                      onClick={() => {
+                        setStudioTargetRole(tpl.target_role || "TEACHER");
+                        setStudioTemplateId(tpl.id);
+                        setStudioOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                     >
-                      <Archive className="w-3 h-3" />
-                      {archiveBusyId === tpl.id ? "Archiving..." : "Archive"}
+                      <FilePenLine className="w-3.5 h-3.5" />
+                      Use / Edit Format
                     </button>
-                  )}
+                    {!tpl.is_system && (
+                      <button
+                        type="button"
+                        disabled={archiveBusyId === tpl.id}
+                        onClick={() => void handleArchiveTemplate(tpl)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-rose-300 text-rose-700 bg-white text-[11px] font-semibold"
+                      >
+                        <Archive className="w-3 h-3" />
+                        {archiveBusyId === tpl.id ? "Archiving..." : "Archive"}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
+        ) : !canAdminView && isStaffOnlyRecipient ? (
+          <StaffNoticeInbox />
         ) : !canAdminView ? (
           <TeacherNoticeInbox
             externalNotices={notices}
@@ -645,12 +789,15 @@ export default function NoticesPage() {
           busy={selectedNotice ? reviewBusyId === selectedNotice.id : false}
           onClose={() => setSelectedNoticeId(null)}
           onDownloadPdf={(item) => void handleNoticeLetterPdf(item)}
-          onDownloadDprPdf={(item) =>
-            void handlePdfDownload(
-              item.notice_date,
-              item.faculty?.faculty_code || user.faculty?.faculty_code || "REPORT",
-              item.faculty_id
-            )
+          onDownloadDprPdf={
+            adminScope === "TEACHER"
+              ? (item) =>
+                  void handlePdfDownload(
+                    item.notice_date,
+                    item.faculty?.faculty_code || user.faculty?.faculty_code || "REPORT",
+                    item.faculty_id
+                  )
+              : undefined
           }
           onSubmitAhReview={(noticeId, decision, note) =>
             handleReviewNoticeReply(noticeId, decision, note)
@@ -670,6 +817,7 @@ export default function NoticesPage() {
           defaultDate={date}
           presetFacultyId={studioFacultyId ?? undefined}
           initialTemplateId={studioTemplateId}
+          initialTargetRole={studioTargetRole}
           onIssued={async (msg) => {
             setBanner({ type: "ok", text: msg });
             await loadAll();

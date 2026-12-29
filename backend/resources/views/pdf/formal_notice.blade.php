@@ -262,7 +262,7 @@
         <table class="doc-strip-table">
             <tr>
                 <td class="doc-strip-label">
-                    Official Faculty Notice / Memorandum ({{ strtoupper($wingProfile['wing_code'] ?? ($campus?->code ?? 'PCP')) }})
+                    Official {{ !empty($isStaffNotice) ? 'Staff' : 'Faculty' }} Notice / Memorandum ({{ strtoupper($wingProfile['wing_code'] ?? ($campus?->code ?? 'PCP')) }})
                 </td>
                 <td style="text-align: right;">
                     <span class="badge {{ $notice->severity === 'URGENT' ? 'badge-urgent' : ($notice->severity === 'WARNING' ? 'badge-warning' : 'badge-info') }}">
@@ -286,13 +286,25 @@
 
     <div class="to-block">
         <strong>To,</strong><br />
-        <strong>{{ $faculty->name }}</strong>
-        @if(!empty($faculty->faculty_code))
-            ({{ $faculty->faculty_code }}@if($showEmp && !empty($faculty->emp_code)) · EMP {{ $faculty->emp_code }}@endif)
+        @if(!empty($isStaffNotice) && !empty($staffRecipient))
+            <strong>{{ $staffRecipient->name }}</strong>
+            @if(!empty($staffRoleLabel))
+                ({{ $staffRoleLabel }})
+            @endif
+            <br />
+            @if(!empty($staffScopeLine))
+                {{ $staffScopeLine }}<br />
+            @endif
+            PCP, {{ $wingProfile['wing_name'] ?? ($campus?->name ?? 'Academic Wing') }}, {{ $wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)' }}
+        @else
+            <strong>{{ $faculty->name }}</strong>
+            @if(!empty($faculty->faculty_code))
+                ({{ $faculty->faculty_code }}@if($showEmp && !empty($faculty->emp_code)) · EMP {{ $faculty->emp_code }}@endif)
+            @endif
+            <br />
+            Educator, Department of {{ $faculty->department ?: ($faculty->subject ?: 'Academic') }}<br />
+            PCP, {{ $wingProfile['wing_name'] ?? ($campus?->name ?? 'Academic Wing') }}, {{ $wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)' }}
         @endif
-        <br />
-        Educator, Department of {{ $faculty->department ?: ($faculty->subject ?: 'Academic') }}<br />
-        PCP, {{ $wingProfile['wing_name'] ?? ($campus?->name ?? 'Academic Wing') }}, {{ $wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)' }}
     </div>
 
     <div class="subject-bar">
@@ -382,6 +394,8 @@
                     @endif
                     @if(!empty($notice->teacher_reply_text))
                         <br /><strong>Teacher Objection / Reply:</strong> {{ $notice->teacher_reply_text }}
+                    @elseif(!empty($notice->recipient_reply_text))
+                        <br /><strong>Staff Objection / Reply:</strong> {{ $notice->recipient_reply_text }}
                     @endif
                     @if(!empty($notice->ah_review_note))
                         <br /><strong>AH Review ({{ $notice->ahReviewer?->name ?? 'Academic Head' }}):</strong> {{ $notice->ah_review_note }}

@@ -538,9 +538,30 @@ export async function downloadFormalNoticePdf(noticeId: number, tag = "NOTICE"):
   return downloadAuthorizedFile(`/notices/${noticeId}/pdf`, `PCP_Notice_${safeTag}.pdf`);
 }
 
+export async function downloadStaffNoticePdf(noticeId: number, tag = "STAFF_NOTICE"): Promise<void> {
+  const safeTag = tag.replace(/[^A-Za-z0-9_-]/g, "_");
+  return downloadAuthorizedFile(`/staff/notices/${noticeId}/pdf`, `PCP_Staff_Notice_${safeTag}.pdf`);
+}
+
+export async function previewStaffNoticePdf(
+  payload: Record<string, unknown>,
+  fallbackFilename = "PCP_Staff_Notice_Preview.pdf"
+): Promise<void> {
+  return downloadAuthorizedFile("/admin/staff-notices/preview-pdf", fallbackFilename, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/pdf, application/json",
+    },
+    body: JSON.stringify(payload),
+    timeoutMs: 45000,
+  });
+}
+
 export async function importDocxNoticeTemplate(
   file: File,
-  saveAsTemplate = false
+  saveAsTemplate = false,
+  targetRole?: string
 ): Promise<{
   success: boolean;
   message: string;
@@ -568,6 +589,9 @@ export async function importDocxNoticeTemplate(
   const fd = new FormData();
   fd.append("file", file);
   fd.append("save_as_template", saveAsTemplate ? "1" : "0");
+  if (targetRole) {
+    fd.append("target_role", targetRole);
+  }
 
   return apiRequest("/admin/notice-templates/import-docx", {
     method: "POST",

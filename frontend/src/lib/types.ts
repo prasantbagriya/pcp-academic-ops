@@ -741,9 +741,102 @@ export interface SelectablePenaltyRuleItem {
   description?: string | null;
 }
 
+export type NoticeTargetRole = "TEACHER" | "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER";
+
+export interface StaffNoticeRecipient {
+  id: number;
+  name: string;
+  role: Exclude<NoticeTargetRole, "TEACHER">;
+  role_label: string;
+  campus_id: number | null;
+  campus_code: string | null;
+  campus_name: string | null;
+  building_id: number | null;
+  building_code: string | null;
+  building_name: string | null;
+  building_codes?: string[];
+  assigned_floor: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+export interface StaffNoticeItem {
+  id: number;
+  notice_scope: "STAFF";
+  recipient_user_id: number;
+  recipient_role: Exclude<NoticeTargetRole, "TEACHER">;
+  recipient_role_label: string;
+  campus_id: number | null;
+  building_id: number | null;
+  template_id?: number | null;
+  notice_date: string;
+  week_start_date: string;
+  reference_no?: string | null;
+  category: string;
+  custom_type_label?: string | null;
+  severity: "INFO" | "WARNING" | "URGENT";
+  title: string;
+  salutation?: string | null;
+  message: string;
+  body_html?: string | null;
+  structured_table_json?: NoticeStructuredTable | null;
+  action_required?: string | null;
+  reply_due_date?: string | null;
+  cc_line?: string | null;
+  signatory_line?: string | null;
+  signatory_designation?: string | null;
+  contact_line?: string | null;
+  ah_contact_name?: string | null;
+  ah_contact_phone?: string | null;
+  email_status: string;
+  push_status: string;
+  acknowledged_at: string | null;
+  reply_status?: string;
+  recipient_reply_text?: string | null;
+  recipient_replied_at?: string | null;
+  ah_review_note?: string | null;
+  ah_reviewed_at?: string | null;
+  ah_reviewer_name?: string | null;
+  effective_reply_deadline?: string | null;
+  effective_reply_deadline_slash?: string | null;
+  is_reply_window_open?: boolean;
+  is_deadline_expired?: boolean;
+  final_validity_status?: string;
+  final_validity_label?: string;
+  issuer_name?: string;
+  created_at?: string | null;
+  campus?: {
+    id: number;
+    code: string;
+    name: string;
+    wing_address?: string | null;
+  } | null;
+  building?: {
+    id: number;
+    code: string;
+    name: string;
+  } | null;
+  recipient?: {
+    id: number;
+    name: string;
+    role: string;
+    role_label: string;
+    assigned_floor?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  } | null;
+  template?: {
+    id: number;
+    name: string;
+    slug: string | null;
+    target_role?: NoticeTargetRole;
+  } | null;
+}
+
 export interface NoticeTemplateItem {
   id: number;
   campus_id: number | null;
+  target_role?: NoticeTargetRole;
   slug: string | null;
   name: string;
   category: string;

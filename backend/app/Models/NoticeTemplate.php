@@ -10,8 +10,22 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 final class NoticeTemplate extends Model
 {
+    public const TARGET_ROLES = [
+        'TEACHER',
+        'FLOOR_INCHARGE',
+        'BUILDING_INCHARGE',
+        'SCHEDULER',
+    ];
+
+    public const STAFF_TARGET_ROLES = [
+        'FLOOR_INCHARGE',
+        'BUILDING_INCHARGE',
+        'SCHEDULER',
+    ];
+
     protected $fillable = [
         'campus_id',
+        'target_role',
         'slug',
         'name',
         'category',
@@ -71,5 +85,15 @@ final class NoticeTemplate extends Model
                     $sub->whereNull('campus_id')->orWhere('campus_id', $wingCampusId);
                 });
             });
+    }
+
+    public function scopeForTargetRole(Builder $query, ?string $targetRole): Builder
+    {
+        $role = strtoupper(trim((string) $targetRole));
+        if ($role === '' || $role === 'ALL') {
+            return $query;
+        }
+
+        return $query->where('target_role', $role);
     }
 }

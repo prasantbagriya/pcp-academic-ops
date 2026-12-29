@@ -199,7 +199,7 @@ export function NoticeCompactCard({
             {isObjPending && (
               <span className="inline-flex items-center gap-1 text-amber-800 font-semibold">
                 <MessageSquareWarning className="w-3 h-3 shrink-0" />
-                {mode === "admin" ? "Teacher objection awaiting review" : "Objection pending AH review"}
+                {mode === "admin" ? "Objection awaiting review" : "Objection pending AH review"}
               </span>
             )}
             {!isObjPending && n.ah_review_note && (

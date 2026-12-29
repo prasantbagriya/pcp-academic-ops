@@ -24,6 +24,7 @@ import {
   apiRequest,
   importDocxNoticeTemplate,
   previewFormalNoticePdf,
+  previewStaffNoticePdf,
 } from "@/lib/api";
 import { shiftDateYmd } from "@/lib/dateIst";
 import {
@@ -37,9 +38,18 @@ import type {
   BootstrapData,
   DprTaskItem,
   NoticeStructuredTable,
+  NoticeTargetRole,
   NoticeTemplateItem,
   SelectablePenaltyRuleItem,
+  StaffNoticeRecipient,
 } from "@/lib/types";
+
+const TARGET_ROLE_OPTIONS: Array<{ value: NoticeTargetRole; label: string; short: string; prefix: string }> = [
+  { value: "TEACHER", label: "Teacher (Faculty)", short: "Teachers", prefix: "No./AHO" },
+  { value: "FLOOR_INCHARGE", label: "Floor Incharge", short: "Floor Incharge", prefix: "No./AHO-FI" },
+  { value: "BUILDING_INCHARGE", label: "Building Incharge", short: "Building Incharge", prefix: "No./AHO-BI" },
+  { value: "SCHEDULER", label: "OCS Scheduler", short: "OCS Scheduler", prefix: "No./AHO-OCS" },
+];
 
 export interface DprNoticeSeedContext {
   batch_name?: string;
@@ -86,6 +96,7 @@ export function NoticeStudioDrawer({
   defaultDate,
   presetFacultyId,
   initialTemplateId,
+  initialTargetRole,
   paperPrefill,
   dprTasks = [],
   onIssued,
@@ -98,6 +109,7 @@ export function NoticeStudioDrawer({
   defaultDate: string;
   presetFacultyId?: number;
   initialTemplateId?: number | null;
+  initialTargetRole?: NoticeTargetRole;
   paperPrefill?: QuestionPaperNoticePrefill | null;
   dprTasks?: DprTaskItem[];
   onIssued: (message: string) => Promise<void> | void;
@@ -108,18 +120,19 @@ export function NoticeStudioDrawer({
       open={open}
       onClose={onClose}
       title="Official Custom Notice & Template Studio"
-      subtitle="Choose or edit an exact PCP format, optimize text, save reusable templates, preview A4 PDF & dispatch"
+      subtitle="Select role (Teacher, Floor Incharge, Building Incharge, OCS Scheduler), edit or save reusable PCP/.docx formats, preview A4 PDF & file"
       widthClass="max-w-full sm:max-w-[94vw] 2xl:max-w-[1600px]"
     >
       {open ? (
         <NoticeStudioDrawerBody
-          key={`${presetFacultyId || "any"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${defaultDate}`}
+          key={`${presetFacultyId || "any"}-${initialTargetRole || "TEACHER"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${defaultDate}`}
           onClose={onClose}
           meta={meta}
           user={user}
           defaultDate={defaultDate}
           presetFacultyId={presetFacultyId}
           initialTemplateId={initialTemplateId}
+          initialTargetRole={initialTargetRole}
           paperPrefill={paperPrefill}
           dprTasks={dprTasks}
           onIssued={onIssued}
@@ -137,6 +150,7 @@ function NoticeStudioDrawerBody({
   defaultDate,
   presetFacultyId,
   initialTemplateId,
+  initialTargetRole,
   paperPrefill,
   dprTasks = [],
   onIssued,
@@ -148,12 +162,20 @@ function NoticeStudioDrawerBody({
   defaultDate: string;
   presetFacultyId?: number;
   initialTemplateId?: number | null;
+  initialTargetRole?: NoticeTargetRole;
   paperPrefill?: QuestionPaperNoticePrefill | null;
   dprTasks?: DprTaskItem[];
   onIssued: (message: string) => Promise<void> | void;
   onTemplatesChanged?: () => Promise<void> | void;
 }) {
   const facultyList = useMemo(() => meta?.faculty || [], [meta?.faculty]);
+  const [targetRole, setTargetRole] = useState<NoticeTargetRole>(
+    presetFacultyId ? "TEACHER" : (initialTargetRole || "TEACHER")
+  );
+  const isStaffMode = targetRole !== "TEACHER";
+  const [staffList, setStaffList] = useState<StaffNoticeRecipient[]>([]);
+  const [staffRecipientId, setStaffRecipientId] = useState<string>("");
+  const [staffRecipientIds, setStaffRecipientIds] = useState<number[]>([]);
   const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
   const [penaltyRules, setPenaltyRules] = useState<SelectablePenaltyRuleItem[]>([]);
   const [loadingTpl, setLoadingTpl] = useState(true);
@@ -269,7 +291,8 @@ function NoticeStudioDrawerBody({
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
 
-  const resetToBlankCustom = useCallback(() => {
+  const resetToBlankCustom = useCallback((roleOverride?: NoticeTargetRole) => {
+    const r = roleOverride ?? targetRole;
     setSelectedTemplateId("");
     setCategory("CUSTOM");
     setCustomTypeLabel("Custom Circular");
@@ -280,13 +303,13 @@ function NoticeStudioDrawerBody({
     setFaultPointsOverride("");
     setCustomFaultName("");
     setTitle("");
-    setSalutation("Dear {{faculty_name}},");
+    setSalutation(r === "TEACHER" ? "Dear {{faculty_name}}," : "Dear {{recipient_name}},");
     setBodyHtml("<p></p>");
     setHasTable(false);
     setActionRequired("");
     setOkMsg("Blank Custom Notice mode ready.");
     setErrMsg(null);
-  }, []);
+  }, [targetRole]);
 
   const applyTemplate = useCallback((tpl: NoticeTemplateItem) => {
     setSelectedTemplateId(String(tpl.id));
@@ -339,46 +362,105 @@ function NoticeStudioDrawerBody({
     setErrMsg(null);
   }, []);
 
-  const loadTemplates = useCallback(async () => {
+  const loadTemplates = useCallback(async (roleOverride?: NoticeTargetRole) => {
+    const r = roleOverride ?? targetRole;
     setLoadingTpl(true);
     try {
       const [res, rulesRes] = await Promise.all([
-        apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates"),
-        apiRequest<{ success: boolean; data: SelectablePenaltyRuleItem[] }>(
-          "/governance/penalty-rules/selectable"
-        ).catch(() => ({ success: false, data: [] as SelectablePenaltyRuleItem[] })),
+        apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>(
+          `/admin/notice-templates?target_role=${encodeURIComponent(r)}`
+        ),
+        r === "TEACHER"
+          ? apiRequest<{ success: boolean; data: SelectablePenaltyRuleItem[] }>(
+              "/governance/penalty-rules/selectable"
+            ).catch(() => ({ success: false, data: [] as SelectablePenaltyRuleItem[] }))
+          : Promise.resolve({ success: true, data: [] as SelectablePenaltyRuleItem[] }),
       ]);
       setTemplates(res.data || []);
-      setPenaltyRules(rulesRes.data || []);
+      if (r === "TEACHER") setPenaltyRules(rulesRes.data || []);
     } catch {
       setTemplates([]);
     } finally {
       setLoadingTpl(false);
     }
-  }, []);
+  }, [targetRole]);
+
+  useEffect(() => {
+    if (presetFacultyId) return;
+    let cancelled = false;
+    void apiRequest<{ success: boolean; data: StaffNoticeRecipient[] }>("/admin/staff-notice-recipients")
+      .then((res) => {
+        if (!cancelled) setStaffList(res.data || []);
+      })
+      .catch(() => {
+        if (!cancelled) setStaffList([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [presetFacultyId]);
+
+  const roleFilteredStaff = useMemo(() => {
+    if (!isStaffMode) return [];
+    return staffList.filter((s) => s.role === targetRole);
+  }, [staffList, targetRole, isStaffMode]);
+
+  const activeStaffRecipient = useMemo(() => {
+    if (!isStaffMode) return null;
+    const idNum = effectiveMultiMode ? staffRecipientIds[0] : Number(staffRecipientId);
+    return (
+      roleFilteredStaff.find((s) => s.id === idNum) ||
+      roleFilteredStaff[0] ||
+      null
+    );
+  }, [isStaffMode, roleFilteredStaff, effectiveMultiMode, staffRecipientId, staffRecipientIds]);
+
+  const handleTargetRoleSwitch = useCallback((nextRole: NoticeTargetRole) => {
+    if (isLockedRecipient || nextRole === targetRole) return;
+    setTargetRole(nextRole);
+    setSelectedTemplateId("");
+    setStaffRecipientId("");
+    setStaffRecipientIds([]);
+    setFacSearch("");
+    setApplyFaultPoints(false);
+    setPenaltyRuleId("");
+    setFaultPointsOverride("");
+    setCustomFaultName("");
+    setIncludeDailyReportPdf(false);
+    setSalutation(nextRole === "TEACHER" ? "Dear {{faculty_name}}," : "Dear {{recipient_name}},");
+    setOkMsg(`Switched to ${TARGET_ROLE_OPTIONS.find((o) => o.value === nextRole)?.label || nextRole} notices.`);
+    setErrMsg(null);
+  }, [isLockedRecipient, targetRole]);
 
   useEffect(() => {
     let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setLoadingTpl(true);
+    });
     void Promise.all([
-      apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates"),
-      apiRequest<{ success: boolean; data: SelectablePenaltyRuleItem[] }>(
-        "/governance/penalty-rules/selectable"
-      ).catch(() => ({ success: false, data: [] as SelectablePenaltyRuleItem[] })),
+      apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>(
+        `/admin/notice-templates?target_role=${encodeURIComponent(targetRole)}`
+      ),
+      targetRole === "TEACHER"
+        ? apiRequest<{ success: boolean; data: SelectablePenaltyRuleItem[] }>(
+            "/governance/penalty-rules/selectable"
+          ).catch(() => ({ success: false, data: [] as SelectablePenaltyRuleItem[] }))
+        : Promise.resolve({ success: true, data: [] as SelectablePenaltyRuleItem[] }),
     ])
       .then(([res, rulesRes]) => {
         if (cancelled) return;
         const list = res.data || [];
         const rulesList = rulesRes.data || [];
         setTemplates(list);
-        setPenaltyRules(rulesList);
+        if (targetRole === "TEACHER") setPenaltyRules(rulesList);
         if (initialTemplateId) {
           const match = list.find((t) => t.id === initialTemplateId);
           if (match) applyTemplate(match);
-        } else if (paperPrefill?.templateSlug) {
+        } else if (targetRole === "TEACHER" && paperPrefill?.templateSlug) {
           const slugMatch = list.find((t) => t.slug === paperPrefill.templateSlug);
           if (slugMatch) applyTemplate(slugMatch);
         }
-        if (paperPrefill) {
+        if (targetRole === "TEACHER" && paperPrefill) {
           if (paperPrefill.category) setCategory(paperPrefill.category);
           if (paperPrefill.severity) setSeverity(paperPrefill.severity);
           if (paperPrefill.title) setTitle(paperPrefill.title);
@@ -405,15 +487,61 @@ function NoticeStudioDrawerBody({
     return () => {
       cancelled = true;
     };
-  }, [initialTemplateId, paperPrefill, applyTemplate]);
+  }, [targetRole, initialTemplateId, paperPrefill, applyTemplate]);
 
   const activeFaculty = useMemo(() => {
+    if (isStaffMode) return null;
     const idNum = effectiveMultiMode ? facultyIds[0] : Number(effectiveFacultyId);
     return facultyList.find((f) => f.id === idNum) || (isLockedRecipient ? null : facultyList[0] || null);
-  }, [facultyList, effectiveMultiMode, effectiveFacultyId, facultyIds, isLockedRecipient]);
+  }, [isStaffMode, facultyList, effectiveMultiMode, effectiveFacultyId, facultyIds, isLockedRecipient]);
 
   useEffect(() => {
     let cancelled = false;
+    if (isStaffMode) {
+      const uidForQuery = effectiveMultiMode ? "" : activeStaffRecipient?.id ? String(activeStaffRecipient.id) : "";
+      if (effectiveMultiMode || (!uidForQuery && !wingCampusId)) {
+        Promise.resolve().then(() => {
+          if (cancelled) return;
+          setRefMeta(null);
+          setLoadingRefMeta(false);
+        });
+        return () => {
+          cancelled = true;
+        };
+      }
+      const params = new URLSearchParams();
+      params.set("recipient_role", targetRole);
+      if (uidForQuery) params.set("recipient_user_id", uidForQuery);
+      if (wingCampusId) params.set("campus_id", wingCampusId);
+      if (selectedTemplateId) params.set("template_id", selectedTemplateId);
+      Promise.resolve()
+        .then(() => {
+          if (!cancelled) setLoadingRefMeta(true);
+          return apiRequest<{
+            success: boolean;
+            data: {
+              reference_no: string;
+              existing_active_count: number;
+              next_sequence: number;
+              wing_active_count: number;
+              campus_code: string;
+            };
+          }>(`/admin/staff-notices/next-reference?${params.toString()}`);
+        })
+        .then((res) => {
+          if (!cancelled) setRefMeta(res.data);
+        })
+        .catch(() => {
+          if (!cancelled) setRefMeta(null);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingRefMeta(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const facIdForQuery = effectiveMultiMode ? "" : activeFaculty?.id ? String(activeFaculty.id) : "";
     if (effectiveMultiMode || (!facIdForQuery && !wingCampusId)) {
       Promise.resolve().then(() => {
@@ -460,12 +588,13 @@ function NoticeStudioDrawerBody({
     return () => {
       cancelled = true;
     };
-  }, [effectiveMultiMode, activeFaculty?.id, wingCampusId, selectedTemplateId, noticeDate]);
+  }, [isStaffMode, targetRole, effectiveMultiMode, activeStaffRecipient?.id, activeFaculty?.id, wingCampusId, selectedTemplateId, noticeDate]);
 
   const tokenMap = useMemo(
     () =>
       buildClientNoticeTokens({
         faculty: activeFaculty,
+        staffRecipient: activeStaffRecipient,
         campuses: meta?.campuses,
         wingCampus: selectedWingCampus,
         issuer: user,
@@ -479,6 +608,7 @@ function NoticeStudioDrawerBody({
       }),
     [
       activeFaculty,
+      activeStaffRecipient,
       meta?.campuses,
       selectedWingCampus,
       user,
@@ -568,6 +698,51 @@ function NoticeStudioDrawerBody({
 
   function buildSubmitPayload() {
     const plain = stripHtmlToText(bodyHtml);
+    if (isStaffMode) {
+      const chosenStaffIds = effectiveMultiMode
+        ? staffRecipientIds
+        : activeStaffRecipient
+          ? [activeStaffRecipient.id]
+          : [];
+
+      return {
+        ...(effectiveMultiMode
+          ? { recipient_user_ids: chosenStaffIds }
+          : { recipient_user_id: chosenStaffIds[0] }),
+        campus_id: wingCampusId ? Number(wingCampusId) : undefined,
+        building_id: activeStaffRecipient?.building_id ?? undefined,
+        notice_date: noticeDate,
+        template_id: selectedTemplateId ? Number(selectedTemplateId) : undefined,
+        category,
+        custom_type_label: customTypeLabel.trim() || undefined,
+        severity,
+        title: title.trim(),
+        salutation: salutation.trim() || undefined,
+        message: plain,
+        body_html: bodyHtml,
+        structured_table_json: hasTable ? tableData : null,
+        action_required: actionRequired.trim() || undefined,
+        reply_due_date: replyDueDate || undefined,
+        cc_line: ccLine.trim() || undefined,
+        signatory_line: signatoryLine.trim() || undefined,
+        signatory_designation: signatoryDesignation.trim() || undefined,
+        contact_line: contactLine.trim() || undefined,
+        ah_contact_name: ahContactName.trim() || undefined,
+        ah_contact_phone: ahContactPhone.trim() || undefined,
+        send_email: sendEmail,
+        send_push: sendPush,
+        context: {
+          batch_name: ctxBatchName.trim() || undefined,
+          slot_window: ctxSlotWindow.trim() || undefined,
+          start_time_12h: ctxStart12h.trim() || undefined,
+          end_time_12h: ctxEnd12h.trim() || undefined,
+          late_minutes: ctxLateMinutes.trim() || undefined,
+          building_name: tokenMap["{{building_name}}"],
+          assigned_floor: tokenMap["{{assigned_floor}}"],
+        },
+      };
+    }
+
     const chosenIds = effectiveMultiMode
       ? facultyIds
       : effectiveFacultyId
@@ -635,19 +810,22 @@ function NoticeStudioDrawerBody({
       return;
     }
 
+    const roleMeta = TARGET_ROLE_OPTIONS.find((o) => o.value === targetRole);
     setSavingFmt(true);
     try {
       const tplPayload = {
+        target_role: targetRole,
         name: tplName,
         category: category === "NOTICE" || category === "COMPLAINT" || category === "COMPLIANCE_WARNING" ? category : "CUSTOM",
         custom_type_label: customTypeLabel.trim() || null,
         severity,
-        penalty_rule_id: penaltyRuleId ? Number(penaltyRuleId) : null,
-        apply_fault_points: applyFaultPoints && Boolean(penaltyRuleId),
+        penalty_rule_id: !isStaffMode && penaltyRuleId ? Number(penaltyRuleId) : null,
+        apply_fault_points: !isStaffMode && applyFaultPoints && Boolean(penaltyRuleId),
         default_fault_quantity: safeFaultQty,
-        reference_prefix: "No./AHO/",
+        reference_prefix: `${roleMeta?.prefix || "No./AHO"}/`,
         default_subject: title.trim(),
-        default_salutation: salutation.trim() || "Dear {{faculty_name}},",
+        default_salutation:
+          salutation.trim() || (isStaffMode ? "Dear {{recipient_name}}," : "Dear {{faculty_name}},"),
         body_html: bodyHtml,
         structured_table_json: hasTable ? tableData : null,
         default_action_note: actionRequired.trim() || null,
@@ -656,7 +834,12 @@ function NoticeStudioDrawerBody({
         default_designation: signatoryDesignation.trim() || "Academic Head ({{campus_code}}) Campus",
         default_contact_line: contactLine.trim() || null,
         campus_id:
-          user.wing_restricted_campus_id ?? (fmtGlobal ? null : activeFaculty?.home_campus_id ?? null),
+          user.wing_restricted_campus_id ??
+          (fmtGlobal
+            ? null
+            : isStaffMode
+              ? activeStaffRecipient?.campus_id ?? null
+              : activeFaculty?.home_campus_id ?? null),
       };
 
       const res =
@@ -674,7 +857,7 @@ function NoticeStudioDrawerBody({
       setFmtName("");
       if (res.data?.id) setSelectedTemplateId(String(res.data.id));
       setOkMsg(res.message || "Notice format saved.");
-      await loadTemplates();
+      await loadTemplates(targetRole);
       if (onTemplatesChanged) await onTemplatesChanged();
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "Failed to save template.");
@@ -688,10 +871,17 @@ function NoticeStudioDrawerBody({
     setPreviewBusy(true);
     try {
       const payload = buildSubmitPayload();
-      await previewFormalNoticePdf(
-        payload,
-        `PCP_Notice_Preview_${activeFaculty?.faculty_code || "FACULTY"}.pdf`
-      );
+      if (isStaffMode) {
+        await previewStaffNoticePdf(
+          payload,
+          `PCP_Staff_Notice_Preview_${targetRole}.pdf`
+        );
+      } else {
+        await previewFormalNoticePdf(
+          payload,
+          `PCP_Notice_Preview_${activeFaculty?.faculty_code || "FACULTY"}.pdf`
+        );
+      }
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "Failed to render PDF preview.");
     } finally {
@@ -703,14 +893,26 @@ function NoticeStudioDrawerBody({
     e.preventDefault();
     setErrMsg(null);
     setOkMsg(null);
-    const chosenIds = effectiveMultiMode
-      ? facultyIds
-      : effectiveFacultyId
-        ? [Number(effectiveFacultyId)]
-        : [];
-    if (chosenIds.length === 0) {
-      setErrMsg("Select at least one recipient faculty member.");
-      return;
+    if (isStaffMode) {
+      const chosenStaffIds = effectiveMultiMode
+        ? staffRecipientIds
+        : activeStaffRecipient
+          ? [activeStaffRecipient.id]
+          : [];
+      if (chosenStaffIds.length === 0) {
+        setErrMsg(`Select at least one ${TARGET_ROLE_OPTIONS.find((o) => o.value === targetRole)?.label || "staff member"}.`);
+        return;
+      }
+    } else {
+      const chosenIds = effectiveMultiMode
+        ? facultyIds
+        : effectiveFacultyId
+          ? [Number(effectiveFacultyId)]
+          : [];
+      if (chosenIds.length === 0) {
+        setErrMsg("Select at least one recipient faculty member.");
+        return;
+      }
     }
     if (!title.trim() || !stripHtmlToText(bodyHtml)) {
       setErrMsg("Notice Subject and formatted message body are required.");
@@ -719,11 +921,12 @@ function NoticeStudioDrawerBody({
 
     setSending(true);
     try {
-      const res = await apiRequest<{ success: boolean; message: string }>("/admin/notices", {
+      const endpoint = isStaffMode ? "/admin/staff-notices" : "/admin/notices";
+      const res = await apiRequest<{ success: boolean; message: string }>(endpoint, {
         method: "POST",
         body: JSON.stringify(buildSubmitPayload()),
       });
-      await onIssued(res.message || "Official notice dispatched.");
+      await onIssued(res.message || "Official notice filed & dispatched.");
       onClose();
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "Failed to dispatch notice.");
@@ -741,10 +944,10 @@ function NoticeStudioDrawerBody({
     setOkMsg(null);
     setImportingDocx(true);
     try {
-      const res = await importDocxNoticeTemplate(file, true);
+      const res = await importDocxNoticeTemplate(file, true, targetRole);
       if (res.data?.template) {
         applyTemplate(res.data.template);
-        await loadTemplates();
+        await loadTemplates(targetRole);
         if (onTemplatesChanged) await onTemplatesChanged();
         setOkMsg(res.message || `Imported & saved "${res.data.template.name}".`);
       } else if (res.data?.parsed) {
@@ -757,7 +960,9 @@ function NoticeStudioDrawerBody({
         setCustomTypeLabel(p.custom_type_label || "");
         setSeverity(p.severity || "INFO");
         setTitle(p.default_subject || "");
-        setSalutation(p.default_salutation || "Dear {{faculty_name}},");
+        setSalutation(
+          p.default_salutation || (isStaffMode ? "Dear {{recipient_name}}," : "Dear {{faculty_name}},")
+        );
         setBodyHtml(p.body_html || "<p></p>");
         if (p.structured_table_json?.columns?.length) {
           setHasTable(true);
@@ -765,7 +970,7 @@ function NoticeStudioDrawerBody({
         }
         setSignatoryLine(p.default_signatory || "{{issuer_name}}");
         setSignatoryDesignation(p.default_designation || "Academic Head ({{campus_code}}) Campus");
-        setContactLine(p.default_contact_line || "www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938");
+        setContactLine(p.default_contact_line || "{{wing_website}} · {{wing_email}}");
         setOkMsg(res.message);
       }
     } catch (err) {
@@ -785,14 +990,48 @@ function NoticeStudioDrawerBody({
     );
   }, [facultyList, facSearch]);
 
+  const filteredStaffRecipients = useMemo(() => {
+    const q = facSearch.trim().toLowerCase();
+    if (!q) return roleFilteredStaff;
+    return roleFilteredStaff.filter((s) =>
+      `${s.name} ${s.role_label} ${s.building_code || ""} ${s.assigned_floor || ""} ${s.campus_code || ""}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [roleFilteredStaff, facSearch]);
+
+  const activeRoleOption = TARGET_ROLE_OPTIONS.find((o) => o.value === targetRole) || TARGET_ROLE_OPTIONS[0];
+
   return (
     <form onSubmit={handleDispatch} className="space-y-3 text-xs">
       {/* Top Format / Template Bar */}
       <div className="card-clean rounded-[4px] p-3 bg-[#F6F8FA] space-y-2.5">
+        {!isLockedRecipient && (
+          <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-200/80">
+            <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
+              Notice For:
+            </span>
+            {TARGET_ROLE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => handleTargetRoleSwitch(opt.value)}
+                className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                  targetRole === opt.value
+                    ? "bg-[#010440] text-white border-[#010440]"
+                    : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex-1 min-w-0">
             <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
-              Select Saved PCP / .docx Format or Blank Custom Notice ({templates.length} Saved)
+              Select Saved PCP / .docx Format or Blank Custom Notice — {activeRoleOption.label} ({templates.length} Saved)
             </label>
             <select
               disabled={loadingTpl}
@@ -800,7 +1039,7 @@ function NoticeStudioDrawerBody({
               onChange={(e) => {
                 const val = e.target.value;
                 if (!val) {
-                  resetToBlankCustom();
+                  resetToBlankCustom(targetRole);
                   return;
                 }
                 const found = templates.find((t) => String(t.id) === val);
@@ -813,7 +1052,7 @@ function NoticeStudioDrawerBody({
                 <option key={t.id} value={t.id}>
                   {t.is_system ? "[PCP Standard] " : "[Saved] "}
                   {t.name}
-                  {t.penalty_rule && t.apply_fault_points !== false
+                  {!isStaffMode && t.penalty_rule && t.apply_fault_points !== false
                     ? ` [+${t.penalty_rule.default_points}pt ${t.penalty_rule.code}]`
                     : ""}
                   {t.campus?.code ? ` (${t.campus.code})` : ""}
@@ -960,8 +1199,8 @@ function NoticeStudioDrawerBody({
                 >
                   <Users className="w-3 h-3 text-[#3B4FBF]" />
                   {effectiveMultiMode
-                    ? `Batch Mode (${facultyIds.length} selected)`
-                    : "Switch to Multi-Teacher"}
+                    ? `Batch Mode (${isStaffMode ? staffRecipientIds.length : facultyIds.length} selected)`
+                    : `Switch to Multi-${isStaffMode ? "Staff" : "Teacher"}`}
                 </button>
               )}
             </div>
@@ -981,6 +1220,66 @@ function NoticeStudioDrawerBody({
                 </div>
                 <Lock className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" aria-hidden="true" />
               </div>
+            ) : isStaffMode ? (
+              roleFilteredStaff.length === 0 ? (
+                <div className="px-3 py-2 rounded-[4px] border border-amber-200 bg-amber-50 text-[11px] text-amber-900 font-medium">
+                  No active {activeRoleOption.label} accounts found in your wing scope.
+                </div>
+              ) : !effectiveMultiMode ? (
+                <select
+                  required
+                  value={activeStaffRecipient ? String(activeStaffRecipient.id) : ""}
+                  onChange={(e) => setStaffRecipientId(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-xs font-medium"
+                >
+                  {roleFilteredStaff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.building_code ? ` · ${s.building_code}` : ""}
+                      {s.assigned_floor ? ` (${s.assigned_floor})` : ""}
+                      {s.campus_code ? ` [${s.campus_code}]` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="space-y-1.5 border border-slate-200 rounded-[4px] p-2 bg-[#F6F8FA]">
+                  <input
+                    type="text"
+                    value={facSearch}
+                    onChange={(e) => setFacSearch(e.target.value)}
+                    placeholder={`Search ${activeRoleOption.short}, building or wing...`}
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs"
+                  />
+                  <div className="max-h-32 overflow-y-auto ocs-scroll grid grid-cols-1 sm:grid-cols-2 gap-1">
+                    {filteredStaffRecipients.map((s) => {
+                      const checked = staffRecipientIds.includes(s.id);
+                      return (
+                        <label
+                          key={s.id}
+                          className={`flex items-center gap-1.5 px-2 py-1 rounded-[4px] border text-[11px] cursor-pointer ${
+                            checked ? "bg-white border-[#3B4FBF] font-semibold" : "bg-white/70 border-slate-200"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setStaffRecipientIds((prev) =>
+                                e.target.checked ? [...prev, s.id] : prev.filter((id) => id !== s.id)
+                              )
+                            }
+                          />
+                          <span className="truncate">
+                            {s.name}
+                            {s.building_code ? ` · ${s.building_code}` : ""}
+                            {s.assigned_floor ? ` (${s.assigned_floor})` : ""}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )
             ) : !effectiveMultiMode ? (
               <select
                 required
@@ -1089,10 +1388,10 @@ function NoticeStudioDrawerBody({
                 >
                   <span className="truncate">
                     {effectiveMultiMode
-                      ? `Auto per teacher (No./AHO-${tokenMap["{{campus_code}}"]}/1, 2...)`
+                      ? `Auto per recipient (${activeRoleOption.prefix}-${tokenMap["{{campus_code}}"]}/1, 2...)`
                       : loadingRefMeta
                         ? "Fetching from DB..."
-                        : refMeta?.reference_no || `No./AHO-${tokenMap["{{campus_code}}"]}/1/`}
+                        : refMeta?.reference_no || `${activeRoleOption.prefix}-${tokenMap["{{campus_code}}"]}/1/`}
                   </span>
                   <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-white border border-slate-200 text-[#64748B] shrink-0">
                     Locked
@@ -1139,7 +1438,8 @@ function NoticeStudioDrawerBody({
               </label>
             </div>
 
-            {/* Linked Fault Point Rule (Auto-syncs with Fault Point Ledger & CL on approval) */}
+            {/* Linked Fault Point Rule (Teacher notices only; excluded for Floor/Building/OCS staff) */}
+            {!isStaffMode && (
             <div className="p-2.5 rounded-[4px] border border-rose-200 bg-rose-50/40 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[#010440] cursor-pointer">
@@ -1250,6 +1550,7 @@ function NoticeStudioDrawerBody({
                 </div>
               )}
             </div>
+            )}
 
             {/* Optional Context Values (used by Late/Missed/Correction templates) */}
             <details className="border border-slate-200 rounded-[4px] bg-[#F6F8FA] px-2.5 py-1.5">
@@ -1553,14 +1854,16 @@ function NoticeStudioDrawerBody({
                 <input type="checkbox" checked={sendPush} onChange={(e) => setSendPush(e.target.checked)} />
                 <span>Send Push Notification</span>
               </label>
-              <label className="inline-flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={includeDailyReportPdf}
-                  onChange={(e) => setIncludeDailyReportPdf(e.target.checked)}
-                />
-                <span>Also attach Daily DPR Report PDF</span>
-              </label>
+              {!isStaffMode && (
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={includeDailyReportPdf}
+                    onChange={(e) => setIncludeDailyReportPdf(e.target.checked)}
+                  />
+                  <span>Also attach Daily DPR Report PDF</span>
+                </label>
+              )}
             </div>
           </div>
         </div>
@@ -1599,7 +1902,7 @@ function NoticeStudioDrawerBody({
 
             <div className="px-5 py-2 bg-[#EEF2FF] border-b-2 border-[#3B4FBF] flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#010440]">
-                Official Faculty Notice / Memorandum ({tokenMap["{{campus_code}}"]})
+                Official {isStaffMode ? "Staff" : "Faculty"} Notice / Memorandum ({tokenMap["{{campus_code}}"]})
               </span>
               <span
                 className={`px-2 py-0.5 rounded-[4px] text-[10px] font-extrabold uppercase tracking-wider border shrink-0 ${
@@ -1619,17 +1922,31 @@ function NoticeStudioDrawerBody({
                 <span>
                   Ref:{" "}
                   {refMeta?.reference_no ||
-                    `No./AHO-${tokenMap["{{campus_code}}"]}/1/`}
+                    `${activeRoleOption.prefix}-${tokenMap["{{campus_code}}"]}/1/`}
                 </span>
                 <span>Date: {resolveClientNoticeTokens("{{notice_date_slash}}", tokenMap)}</span>
               </div>
 
               <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border-l-2 border-[#3B4FBF] text-[11px] leading-snug">
                 <div className="font-bold">To,</div>
-                <div className="font-semibold">
-                  {activeFaculty?.name || "Faculty Name"} ({activeFaculty?.faculty_code || "CODE"})
-                </div>
-                <div>Educator, Department of {tokenMap["{{department}}"]}</div>
+                {isStaffMode ? (
+                  <>
+                    <div className="font-semibold">
+                      {activeStaffRecipient?.name || "Staff Member"} ({activeRoleOption.label})
+                    </div>
+                    <div>
+                      {tokenMap["{{building_name}}"]}
+                      {activeStaffRecipient?.assigned_floor ? ` · Floor: ${activeStaffRecipient.assigned_floor}` : ""}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="font-semibold">
+                      {activeFaculty?.name || "Faculty Name"} ({activeFaculty?.faculty_code || "CODE"})
+                    </div>
+                    <div>Educator, Department of {tokenMap["{{department}}"]}</div>
+                  </>
+                )}
                 <div>
                   PCP, {tokenMap["{{campus_name}}"]}, {tokenMap["{{wing_address}}"]}
                 </div>
@@ -1729,7 +2046,7 @@ function NoticeStudioDrawerBody({
       <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
-          disabled={previewBusy || !activeFaculty || !title.trim()}
+          disabled={previewBusy || (isStaffMode ? !activeStaffRecipient : !activeFaculty) || !title.trim()}
           onClick={() => void handlePreviewPdf()}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-50"
         >
@@ -1752,10 +2069,14 @@ function NoticeStudioDrawerBody({
           >
             <Send className="w-3.5 h-3.5" />
             {sending
-              ? "Dispatching..."
-              : effectiveMultiMode && facultyIds.length > 1
-                ? `Send to ${facultyIds.length} Teachers`
-                : "Send Official Notice"}
+              ? "Filing & Sending..."
+              : isStaffMode
+                ? effectiveMultiMode && staffRecipientIds.length > 1
+                  ? `File & Send to ${staffRecipientIds.length} Staff`
+                  : `File & Send (${activeRoleOption.short})`
+                : effectiveMultiMode && facultyIds.length > 1
+                  ? `Send to ${facultyIds.length} Teachers`
+                  : "Send Official Notice"}
           </button>
         </div>
       </div>

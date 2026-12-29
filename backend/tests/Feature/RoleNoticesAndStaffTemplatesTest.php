@@ -1,0 +1,301 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Enums\UserRole;
+use App\Models\Building;
+use App\Models\Campus;
+use App\Models\NoticeTemplate;
+use App\Models\StaffNotice;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+final class RoleNoticesAndStaffTemplatesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Campus $parc;
+
+    private Campus $pirc;
+
+    private Building $parcB1;
+
+    private Building $pircB1;
+
+    private User $superAdmin;
+
+    private User $wingAdminParc;
+
+    private User $floorParc;
+
+    private User $floorPirc;
+
+    private User $buildingParc;
+
+    private User $schedulerParc;
+
+    private User $teacherUser;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Mail::fake();
+
+        $this->parc = Campus::query()->create([
+            'code' => 'PARC',
+            'name' => 'PaRC Wing',
+            'short_name' => 'PaRC',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+        $this->pirc = Campus::query()->create([
+            'code' => 'PIRC',
+            'name' => 'PiRC Wing',
+            'short_name' => 'PiRC',
+            'sort_order' => 2,
+            'is_active' => true,
+        ]);
+        $this->parcB1 = Building::query()->create([
+            'campus_id' => $this->parc->id,
+            'code' => 'PB',
+            'name' => 'PB Block',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+        $this->pircB1 = Building::query()->create([
+            'campus_id' => $this->pirc->id,
+            'code' => 'PI',
+            'name' => 'PiRC Block',
+            'sort_order' => 2,
+            'is_active' => true,
+        ]);
+
+        $this->superAdmin = $this->makeUser('Super Admin', '9999000001', 'sa.role.notices@pcp.edu', UserRole::ADMIN_HEAD, [
+            'is_super_admin' => true,
+        ]);
+        $this->wingAdminParc = $this->makeUser('Wing Admin PARC', '9999000002', 'ah.parc.rn@pcp.edu', UserRole::ACADEMIC_HEAD, [
+            'campus_id' => $this->parc->id,
+        ]);
+        $this->floorParc = $this->makeUser('Ravi Floor', '9999000003', 'floor.parc.rn@pcp.edu', UserRole::FLOOR_INCHARGE, [
+            'campus_id' => $this->parc->id,
+            'assigned_building_id' => $this->parcB1->id,
+            'assigned_floor' => '1st Floor',
+        ]);
+        $this->floorPirc = $this->makeUser('Sunil Floor PiRC', '9999000004', 'floor.pirc.rn@pcp.edu', UserRole::FLOOR_INCHARGE, [
+            'campus_id' => $this->pirc->id,
+            'assigned_building_id' => $this->pircB1->id,
+            'assigned_floor' => '2nd Floor',
+        ]);
+        $this->buildingParc = $this->makeUser('Meena Building', '9999000005', 'bi.parc.rn@pcp.edu', UserRole::BUILDING_INCHARGE, [
+            'campus_id' => $this->parc->id,
+            'assigned_building_id' => $this->parcB1->id,
+        ]);
+        $this->schedulerParc = $this->makeUser('Arjun Scheduler', '9999000006', 'ocs.parc.rn@pcp.edu', UserRole::SCHEDULER, [
+            'campus_id' => $this->parc->id,
+        ]);
+        $this->teacherUser = $this->makeUser('Teacher User', '9999000007', 't.rn@pcp.edu', UserRole::TEACHER, [
+            'campus_id' => $this->parc->id,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    private function makeUser(string $name, string $phone, string $email, UserRole $role, array $extra = []): User
+    {
+        $user = User::query()->create([
+            'name' => $name,
+            'phone' => $phone,
+            'email' => $email,
+            'password' => 'Secret@123',
+        ]);
+        $user->forceFill([
+            'role' => $role,
+            'is_active' => true,
+            ...$extra,
+        ])->save();
+
+        return $user->fresh();
+    }
+
+    public function test_role_based_system_templates_seed_cleanly_and_keep_teacher_default(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        // Default remains strictly 9 TEACHER formats (backward compatible)
+        $this->getJson('/api/v1/admin/notice-templates')
+            ->assertOk()
+            ->assertJsonCount(9, 'data');
+
+        $this->getJson('/api/v1/admin/notice-templates?target_role=FLOOR_INCHARGE')
+            ->assertOk()
+            ->assertJsonCount(4, 'data');
+
+        $this->getJson('/api/v1/admin/notice-templates?target_role=BUILDING_INCHARGE')
+            ->assertOk()
+            ->assertJsonCount(4, 'data');
+
+        $this->getJson('/api/v1/admin/notice-templates?target_role=SCHEDULER')
+            ->assertOk()
+            ->assertJsonCount(4, 'data');
+
+        $this->getJson('/api/v1/admin/notice-templates?target_role=ALL')
+            ->assertOk()
+            ->assertJsonCount(21, 'data');
+
+        // Custom Floor Incharge template stays isolated from Teacher default list
+        $createRes = $this->postJson('/api/v1/admin/notice-templates', [
+            'target_role' => 'FLOOR_INCHARGE',
+            'name' => 'Corridor Quiet Hours Circular',
+            'category' => 'CUSTOM',
+            'custom_type_label' => 'Floor Circular',
+            'severity' => 'INFO',
+            'default_subject' => 'Maintain silent transition on {{assigned_floor}}',
+            'body_html' => '<p>Please ensure quiet batch transitions in {{building_name}}.</p>',
+        ])->assertCreated();
+
+        $this->assertSame('FLOOR_INCHARGE', $createRes->json('data.target_role'));
+        $this->assertSame('No./AHO-FI/', $createRes->json('data.reference_prefix'));
+
+        $this->getJson('/api/v1/admin/notice-templates')->assertOk()->assertJsonCount(9, 'data');
+        $this->getJson('/api/v1/admin/notice-templates?target_role=FLOOR_INCHARGE')->assertOk()->assertJsonCount(5, 'data');
+    }
+
+    public function test_staff_notice_dispatch_pdf_objection_review_and_wing_isolation(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+        $futureDate = now('Asia/Kolkata')->addDays(2)->toDateString();
+
+        Sanctum::actingAs($this->wingAdminParc);
+
+        // Fetch templates to pick real IDs
+        $fiTpl = $this->getJson('/api/v1/admin/notice-templates?target_role=FLOOR_INCHARGE')->assertOk()->json('data.0');
+        $biTpl = $this->getJson('/api/v1/admin/notice-templates?target_role=BUILDING_INCHARGE')->assertOk()->json('data.0');
+        $ocsTpl = $this->getJson('/api/v1/admin/notice-templates?target_role=SCHEDULER')->assertOk()->json('data.0');
+
+        // Future date lock
+        $this->postJson('/api/v1/admin/staff-notices', [
+            'recipient_user_id' => $this->floorParc->id,
+            'notice_date' => $futureDate,
+            'category' => 'NOTICE',
+            'severity' => 'INFO',
+            'title' => 'Future Notice',
+            'body_html' => '<p>Blocked.</p>',
+        ])->assertStatus(422);
+
+        // Reject Teacher as staff notice recipient
+        $this->postJson('/api/v1/admin/staff-notices', [
+            'recipient_user_id' => $this->teacherUser->id,
+            'notice_date' => $today,
+            'category' => 'NOTICE',
+            'severity' => 'INFO',
+            'title' => 'Wrong Role',
+            'body_html' => '<p>Blocked.</p>',
+        ])->assertStatus(422);
+
+        // Wing isolation: PARC AH cannot issue to PiRC Floor Incharge
+        $this->postJson('/api/v1/admin/staff-notices', [
+            'recipient_user_id' => $this->floorPirc->id,
+            'notice_date' => $today,
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Cross Wing Block',
+            'body_html' => '<p>Blocked.</p>',
+        ])->assertStatus(403);
+
+        // Issue official notices to Floor Incharge, Building Incharge, and OCS Scheduler
+        $fiRes = $this->postJson('/api/v1/admin/staff-notices', [
+            'recipient_user_id' => $this->floorParc->id,
+            'notice_date' => $today,
+            'template_id' => $fiTpl['id'],
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => $fiTpl['default_subject'],
+            'body_html' => $fiTpl['body_html'],
+            'structured_table_json' => $fiTpl['structured_table_json'],
+            'send_email' => true,
+            'send_push' => true,
+            'context' => [
+                'slot_window' => '09:40 AM - 11:10 AM',
+                'late_minutes' => '45',
+            ],
+        ])->assertCreated();
+
+        $fiNoticeId = (int) $fiRes->json('data.id');
+        $this->assertSame('No./AHO-FI-PARC/1/', $fiRes->json('data.reference_no'));
+        $this->assertStringContainsString('PB', (string) $fiRes->json('data.body_html'));
+        $this->assertStringContainsString('1st Floor', (string) $fiRes->json('data.body_html'));
+
+        $biRes = $this->postJson('/api/v1/admin/staff-notices', [
+            'recipient_user_id' => $this->buildingParc->id,
+            'notice_date' => $today,
+            'template_id' => $biTpl['id'],
+            'category' => 'COMPLAINT',
+            'severity' => 'URGENT',
+            'title' => $biTpl['default_subject'],
+            'body_html' => $biTpl['body_html'],
+            'send_email' => false,
+            'send_push' => true,
+        ])->assertCreated();
+        $this->assertSame('No./AHO-BI-PARC/1/', $biRes->json('data.reference_no'));
+
+        $ocsRes = $this->postJson('/api/v1/admin/staff-notices', [
+            'recipient_user_id' => $this->schedulerParc->id,
+            'notice_date' => $today,
+            'template_id' => $ocsTpl['id'],
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => $ocsTpl['default_subject'],
+            'body_html' => $ocsTpl['body_html'],
+            'send_email' => false,
+            'send_push' => true,
+        ])->assertCreated();
+        $this->assertSame('No./AHO-OCS-PARC/1/', $ocsRes->json('data.reference_no'));
+
+        // PDF preview + download returns real PDF bytes
+        $pdfRes = $this->get("/api/v1/staff/notices/{$fiNoticeId}/pdf")->assertOk();
+        $this->assertStringStartsWith('%PDF', $pdfRes->getContent());
+
+        // Cross-user isolation: another Floor Incharge cannot read or download Ravi's notice
+        Sanctum::actingAs($this->floorPirc);
+        $this->get("/api/v1/staff/notices/{$fiNoticeId}/pdf")->assertStatus(403);
+        $this->postJson("/api/v1/staff/notices/{$fiNoticeId}/reply", [
+            'action' => 'ACKNOWLEDGE',
+        ])->assertStatus(403);
+
+        // Recipient views own inbox & submits objection
+        Sanctum::actingAs($this->floorParc);
+        $this->getJson('/api/v1/staff/notices')->assertOk()->assertJsonCount(1, 'data');
+        $this->postJson("/api/v1/staff/notices/{$fiNoticeId}/reply", [
+            'action' => 'OBJECTION',
+            'reply_text' => 'Internet outage occurred on 1st floor during that slot.',
+        ])->assertOk()->assertJsonPath('data.reply_status', 'OBJECTION_PENDING');
+
+        // Academic Head accepts objection -> notice removed from active inbox
+        Sanctum::actingAs($this->wingAdminParc);
+        $this->postJson("/api/v1/admin/staff-notices/{$fiNoticeId}/review-reply", [
+            'decision' => 'REJECT_NOTICE',
+            'review_note' => 'Network outage confirmed with IT desk.',
+        ])->assertOk()->assertJsonPath('data.reply_status', 'NOTICE_REJECTED');
+
+        Sanctum::actingAs($this->floorParc);
+        $this->getJson('/api/v1/staff/notices')->assertOk()->assertJsonCount(0, 'data');
+
+        // Building Incharge can simply acknowledge their notice
+        Sanctum::actingAs($this->buildingParc);
+        $biId = (int) $biRes->json('data.id');
+        $this->postJson("/api/v1/staff/notices/{$biId}/acknowledge")
+            ->assertOk()
+            ->assertJsonPath('data.reply_status', 'ACKNOWLEDGED');
+
+        // Confirm zero fault penalty entries were created for staff notices
+        $this->assertSame(0, \Illuminate\Support\Facades\DB::table('faculty_penalty_entries')->count());
+        $this->assertSame(3, StaffNotice::query()->count());
+        $this->assertTrue(NoticeTemplate::query()->where('target_role', 'SCHEDULER')->exists());
+    }
+}

@@ -44,7 +44,7 @@
                     <tr>
                         <td style="padding:22px;">
                             <p style="margin:0 0 12px 0;font-size:13.5px;font-weight:600;color:#010440;">
-                                {{ $notice->salutation ?: ('Dear ' . $faculty->name . ' (' . $faculty->faculty_code . '),') }}
+                                {{ $notice->salutation ?: ('Dear ' . ($recipientName ?? $faculty?->name ?? 'Member') . (!empty($faculty?->faculty_code) ? ' (' . $faculty->faculty_code . ')' : '') . ',') }}
                             </p>
 
                             <div style="background-color:#f6f8fa;border:1px solid #ccd3d9;border-radius:8px;padding:14px 16px;font-size:13px;line-height:1.6;color:#1e293b;margin-bottom:16px;">
@@ -101,12 +101,12 @@
                             @endif
 
                             <p style="margin:0 0 16px 0;font-size:12px;line-height:1.5;color:#334155;">
-                                <strong>Attached PDF:</strong> Your formal PCP Official Notice Letterhead PDF{{ $notice->include_daily_report_pdf ? ' and Complete Daily Report PDF' : '' }} is attached to this email and also visible inside your Teacher Home &amp; Profile.
+                                <strong>Attached PDF:</strong> Your formal PCP Official Notice Letterhead PDF{{ !empty($notice->include_daily_report_pdf) ? ' and Complete Daily Report PDF' : '' }} is attached to this email and also visible inside your {{ !empty($isStaffNotice) ? 'Staff Notices Inbox' : 'Teacher Home & Profile' }}.
                             </p>
 
                             <div style="text-align:center;margin-bottom:16px;">
                                 <a href="{{ $portalUrl }}" target="_blank" style="display:inline-block;background-color:#3b4fbf;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 22px;border-radius:6px;">
-                                    Open Teacher Portal &amp; Reply / Acknowledge
+                                    {{ !empty($isStaffNotice) ? 'Open Staff Portal & Reply / Acknowledge' : 'Open Teacher Portal & Reply / Acknowledge' }}
                                 </a>
                             </div>
 

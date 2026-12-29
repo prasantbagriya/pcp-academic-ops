@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\NoticeTemplate;
 use App\Models\PenaltyRule;
+use App\Models\StaffNotice;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Support\NoticeHtmlSanitizer;
@@ -27,13 +29,20 @@ final class NoticeTemplateService
             ? PenaltyRule::query()->pluck('id', 'code')
             : collect();
         $hasFaultCols = Schema::hasColumn('notice_templates', 'penalty_rule_id');
+        $hasTargetRoleCol = Schema::hasColumn('notice_templates', 'target_role');
 
         foreach ($this->systemPresets() as $preset) {
             $faultCode = (string) ($preset['_fault_rule_code'] ?? '');
             $defaultQty = max(1, (int) ($preset['_default_fault_quantity'] ?? 1));
+            $targetRole = strtoupper((string) ($preset['target_role'] ?? 'TEACHER'));
             unset($preset['_fault_rule_code'], $preset['_default_fault_quantity']);
+            if (! $hasTargetRoleCol) {
+                unset($preset['target_role']);
+            } else {
+                $preset['target_role'] = $targetRole;
+            }
 
-            $ruleId = $faultCode !== '' && $rulesByCode->has($faultCode)
+            $ruleId = ($targetRole === 'TEACHER' && $faultCode !== '' && $rulesByCode->has($faultCode))
                 ? (int) $rulesByCode->get($faultCode)
                 : null;
 
@@ -57,7 +66,10 @@ final class NoticeTemplateService
                     'structured_table_json' => $preset['structured_table_json'],
                     'default_contact_line' => $preset['default_contact_line'],
                 ];
-                if ($hasFaultCols && $existing->penalty_rule_id === null && $ruleId !== null) {
+                if ($hasTargetRoleCol) {
+                    $updates['target_role'] = $targetRole;
+                }
+                if ($hasFaultCols && $targetRole === 'TEACHER' && $existing->penalty_rule_id === null && $ruleId !== null) {
                     $updates['penalty_rule_id'] = $ruleId;
                     $updates['apply_fault_points'] = true;
                     $updates['default_fault_quantity'] = $defaultQty;
@@ -65,10 +77,13 @@ final class NoticeTemplateService
                 $existing->forceFill($updates)->saveQuietly();
             } else {
                 $updates = [];
+                if ($hasTargetRoleCol && empty($existing->target_role)) {
+                    $updates['target_role'] = $targetRole;
+                }
                 if ($existing->is_system && $existing->default_contact_line === 'www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938') {
                     $updates['default_contact_line'] = $preset['default_contact_line'];
                 }
-                if ($hasFaultCols && $existing->is_system && $existing->penalty_rule_id === null && $ruleId !== null) {
+                if ($hasFaultCols && $targetRole === 'TEACHER' && $existing->is_system && $existing->penalty_rule_id === null && $ruleId !== null) {
                     $updates['penalty_rule_id'] = $ruleId;
                     $updates['apply_fault_points'] = true;
                     $updates['default_fault_quantity'] = $defaultQty;
@@ -250,6 +265,173 @@ final class NoticeTemplateService
             'wing_active_count' => $wingActiveCount,
             'campus_code' => $resolvedCode !== '' ? $resolvedCode : 'PCP',
         ];
+    }
+
+    /**
+     * Build merge tokens for a Floor Incharge, Building Incharge, or OCS Scheduler recipient.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, string>
+     */
+    public function buildTokenContextForStaff(
+        User $recipient,
+        User $issuer,
+        string $noticeDate,
+        array $overrides = [],
+        ?Campus $noticeCampus = null,
+        ?Building $building = null,
+    ): array {
+        $recipient->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings']);
+        $parsedDate = Carbon::canBeCreatedFromFormat($noticeDate, 'Y-m-d')
+            ? Carbon::createFromFormat('Y-m-d', $noticeDate, 'Asia/Kolkata')
+            : now('Asia/Kolkata');
+
+        $targetBuilding = $building ?? $recipient->assignedBuilding ?? $recipient->assignedBuildings->first();
+        $targetCampus = $noticeCampus ?? $targetBuilding?->campus ?? $recipient->campus ?? $issuer->campus;
+        $wingProfile = $targetCampus?->effectiveNoticeProfile();
+
+        $campusCode = trim((string) ($targetCampus?->code ?? 'PCP'));
+        $campusName = trim((string) ($targetCampus?->name ?? 'PCP Sikar'));
+        $wingAddress = trim((string) ($wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)'));
+        $wingEmail = trim((string) ($wingProfile['wing_contact_email'] ?? 'pcpsikar@gmail.com'));
+        $wingWebsite = trim((string) ($wingProfile['wing_website'] ?? 'www.pcpsikar.com'));
+        $ahName = trim((string) ($wingProfile['academic_head_name'] ?? 'Academic Head'));
+        $ahPhone = trim((string) ($wingProfile['academic_head_phone'] ?? ''));
+
+        $roleLabel = $recipient->role?->label() ?? 'Operational Staff';
+        $buildingLabel = $targetBuilding
+            ? trim(($targetBuilding->code ? "{$targetBuilding->code} — " : '').($targetBuilding->name ?? ''))
+            : trim((string) ($overrides['building_name'] ?? $campusName));
+        $floorLabel = trim((string) ($recipient->assigned_floor ?? $overrides['assigned_floor'] ?? 'All Assigned Floors'));
+
+        $issuerDesignation = trim((string) ($overrides['signatory_designation'] ?? ''));
+        if ($issuerDesignation === '') {
+            $issuerDesignation = $issuer->is_super_admin
+                ? "Academic Head ({$campusCode}) Campus"
+                : ($issuer->role?->label() ?? 'Academic Coordinator');
+        }
+
+        $recipientName = trim((string) $recipient->name);
+
+        return [
+            '{{recipient_name}}' => $recipientName,
+            '{{recipient_role}}' => $roleLabel,
+            '{{building_name}}' => $buildingLabel !== '' ? $buildingLabel : $campusName,
+            '{{assigned_floor}}' => $floorLabel !== '' ? $floorLabel : 'All Assigned Floors',
+            '{{faculty_name}}' => $recipientName,
+            '{{faculty_code}}' => strtoupper(str_replace('_', '-', (string) ($recipient->role?->value ?? 'STAFF'))),
+            '{{emp_code}}' => '',
+            '{{department}}' => $roleLabel,
+            '{{subject}}' => trim((string) ($overrides['subject'] ?? $roleLabel)),
+            '{{campus_code}}' => $campusCode,
+            '{{campus_name}}' => $campusName,
+            '{{wing_address}}' => $wingAddress,
+            '{{wing_email}}' => $wingEmail,
+            '{{wing_website}}' => $wingWebsite,
+            '{{ah_name}}' => $ahName,
+            '{{ah_phone}}' => $ahPhone,
+            '{{date}}' => $parsedDate->format('Y-m-d'),
+            '{{notice_date_slash}}' => $parsedDate->format('d/m/Y'),
+            '{{notice_date_dot}}' => $parsedDate->format('d.m.Y'),
+            '{{issuer_name}}' => trim((string) $issuer->name),
+            '{{issuer_designation}}' => $issuerDesignation,
+            '{{batch_name}}' => trim((string) ($overrides['batch_name'] ?? 'Batch')),
+            '{{slot_window}}' => trim((string) ($overrides['slot_window'] ?? '09:00 AM - 11:00 AM')),
+            '{{start_time_12h}}' => trim((string) ($overrides['start_time_12h'] ?? '09:00 AM')),
+            '{{end_time_12h}}' => trim((string) ($overrides['end_time_12h'] ?? '11:00 AM')),
+            '{{late_minutes}}' => trim((string) ($overrides['late_minutes'] ?? '30')),
+        ];
+    }
+
+    /**
+     * Compute next sequential tamper-proof Reference No. for a staff member's official notice.
+     *
+     * @return array{reference_no: string, existing_active_count: int, next_sequence: int, wing_active_count: int, campus_code: string}
+     */
+    public function previewReferenceMetaForStaff(
+        string $prefix = 'No./AHO-FI/',
+        ?int $recipientUserId = null,
+        ?int $campusId = null,
+        ?string $campusCode = null,
+        ?string $targetRole = null,
+    ): array {
+        $resolvedCode = strtoupper(trim((string) $campusCode));
+        if ($resolvedCode === '' && $campusId !== null) {
+            $resolvedCode = strtoupper(trim((string) (Campus::query()->whereKey($campusId)->value('code') ?? '')));
+        }
+
+        $defaultPrefix = match (strtoupper((string) $targetRole)) {
+            'BUILDING_INCHARGE' => 'No./AHO-BI/',
+            'SCHEDULER' => 'No./AHO-OCS/',
+            default => 'No./AHO-FI/',
+        };
+
+        $baseStem = rtrim(trim($prefix) !== '' ? trim($prefix) : $defaultPrefix, '/');
+        if ($resolvedCode !== '' && ! str_ends_with(strtoupper($baseStem), "-{$resolvedCode}")) {
+            $cleanPrefix = rtrim($baseStem, '.')."-{$resolvedCode}/";
+        } else {
+            $cleanPrefix = "{$baseStem}/";
+        }
+
+        if (! Schema::hasTable('staff_notices')) {
+            return [
+                'reference_no' => "{$cleanPrefix}1/",
+                'existing_active_count' => 0,
+                'next_sequence' => 1,
+                'wing_active_count' => 0,
+                'campus_code' => $resolvedCode !== '' ? $resolvedCode : 'PCP',
+            ];
+        }
+
+        $wingActiveCount = $campusId !== null
+            ? StaffNotice::query()->activeForProfileAndReports()->visibleInWing($campusId)->count()
+            : StaffNotice::query()->activeForProfileAndReports()->count();
+
+        if ($recipientUserId !== null) {
+            $userQuery = StaffNotice::query()
+                ->activeForProfileAndReports()
+                ->where('recipient_user_id', $recipientUserId);
+            if ($campusId !== null) {
+                $userQuery->visibleInWing($campusId);
+            }
+            $existingActiveCount = $userQuery->count();
+        } else {
+            $existingActiveCount = $wingActiveCount;
+        }
+
+        $seq = $existingActiveCount + 1;
+        $candidate = "{$cleanPrefix}{$seq}/";
+
+        if ($recipientUserId !== null) {
+            while (
+                StaffNotice::query()
+                    ->activeForProfileAndReports()
+                    ->where('recipient_user_id', $recipientUserId)
+                    ->where('reference_no', $candidate)
+                    ->exists()
+            ) {
+                $seq++;
+                $candidate = "{$cleanPrefix}{$seq}/";
+            }
+        }
+
+        return [
+            'reference_no' => $candidate,
+            'existing_active_count' => $existingActiveCount,
+            'next_sequence' => $seq,
+            'wing_active_count' => $wingActiveCount,
+            'campus_code' => $resolvedCode !== '' ? $resolvedCode : 'PCP',
+        ];
+    }
+
+    public function generateReferenceNoForStaff(
+        string $prefix = 'No./AHO-FI/',
+        ?int $campusId = null,
+        ?string $campusCode = null,
+        ?int $recipientUserId = null,
+        ?string $targetRole = null,
+    ): string {
+        return $this->previewReferenceMetaForStaff($prefix, $recipientUserId, $campusId, $campusCode, $targetRole)['reference_no'];
     }
 
     public function generateReferenceNo(
@@ -497,6 +679,333 @@ final class NoticeTemplateService
                 'default_action_note' => 'Mobile phone usage at Doubt Counter is strictly prohibited except emergencies.',
                 'default_cc' => $defaultCc,
                 'default_signatory' => '{{issuer_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+
+            // ==================== FLOOR INCHARGE OFFICIAL NOTICE FORMATS (4) ====================
+            [
+                'target_role' => 'FLOOR_INCHARGE',
+                'slug' => 'pcp-fi-missed-monitoring-window',
+                'name' => 'Reminder: Missed Floor Monitoring Entry / Exit Window',
+                'category' => 'COMPLIANCE_WARNING',
+                'custom_type_label' => 'Floor Window Default',
+                'severity' => 'WARNING',
+                'reference_prefix' => 'No./AHO-FI/',
+                'default_subject' => 'Reminder: Missed floor monitoring entry / exit window',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>This is to bring to your attention that the scheduled classroom monitoring entry and/or exit log for <strong>{{building_name}} ({{assigned_floor}})</strong> on <strong>{{notice_date_slash}}</strong> during slot <strong>{{slot_window}}</strong> was not recorded within the prescribed submission window.</p>',
+                    '<p>Timely floor logging is essential for accurate academic oversight, live classroom tracking, and reliable daily progress records. Repeated missed windows cause auto-applied defaults that affect building accountability reports.</p>',
+                    '<p>You are instructed to ensure strict adherence to the monitoring window for every scheduled class and to immediately notify your Building Incharge in case of any genuine operational constraint or network issue.</p>',
+                ]),
+                'structured_table_json' => [
+                    'columns' => ['Date', 'Building / Floor', 'Slot Window', 'Miss Type', 'Recorded Delay'],
+                    'rows' => [
+                        ['{{notice_date_slash}}', '{{building_name}} ({{assigned_floor}})', '{{slot_window}}', 'MISSED_ENTRY / EXIT', '{{late_minutes}} min'],
+                    ],
+                ],
+                'default_action_note' => 'Acknowledge this notice or submit a valid operational explanation within the reply timeline.',
+                'default_cc' => 'Building Incharge · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'FLOOR_INCHARGE',
+                'slug' => 'pcp-fi-unmarked-slot-escalation',
+                'name' => 'Show Cause: Unmarked / Incomplete Class Monitoring Slots',
+                'category' => 'COMPLAINT',
+                'custom_type_label' => 'Incomplete Monitoring',
+                'severity' => 'URGENT',
+                'reference_prefix' => 'No./AHO-FI/',
+                'default_subject' => 'Show Cause Notice: Unmarked / incomplete floor monitoring slots',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>It has been observed from the Floor Accountability Report for <strong>{{building_name}} ({{assigned_floor}})</strong> on <strong>{{notice_date_slash}}</strong> that one or more assigned classroom slots remained unmarked or left incomplete without closing exit logs.</p>',
+                    '<p>Leaving monitoring slots open disrupts faculty attendance accuracy, live operational dashboards, and daily institutional audits. As Floor / House Manager, complete entry-to-exit closure of every assigned slot is a core duty.</p>',
+                    '<p>Please submit a clear written explanation detailing the reason for the unmarked/incomplete slot(s) and confirm corrective steps to prevent recurrence.</p>',
+                ]),
+                'structured_table_json' => [
+                    'columns' => ['Date', 'Building / Floor', 'Batch / Slot', 'Status Observed', 'Remarks'],
+                    'rows' => [
+                        ['{{notice_date_slash}}', '{{building_name}} ({{assigned_floor}})', '{{batch_name}} ({{slot_window}})', 'NOT SUBMITTED / EXIT PENDING', 'Pending explanation'],
+                    ],
+                ],
+                'default_action_note' => 'Submit written explanation / objection by the reply deadline and close all pending floor slots daily.',
+                'default_cc' => 'Building Incharge · Principal · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'FLOOR_INCHARGE',
+                'slug' => 'pcp-fi-punctuality-duty-presence',
+                'name' => 'Reminder: On-Floor Presence & Discipline Duty Compliance',
+                'category' => 'COMPLIANCE_WARNING',
+                'custom_type_label' => 'Floor Duty Presence',
+                'severity' => 'WARNING',
+                'reference_prefix' => 'No./AHO-FI/',
+                'default_subject' => 'Reminder: On-floor presence and discipline duty compliance',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>During routine academic supervision of <strong>{{building_name}} ({{assigned_floor}})</strong> on <strong>{{notice_date_slash}}</strong>, it was noted that active floor presence and corridor/classroom transition supervision were not maintained as required during peak slot hours ({{slot_window}}).</p>',
+                    '<p>Consistent on-floor presence is essential for smooth batch movement, timely class starts, student discipline, and immediate reporting of room or faculty issues.</p>',
+                    '<p>You are advised to remain stationed on your assigned floor during duty hours and inform the Building Incharge beforehand whenever stepping away for an urgent requirement.</p>',
+                ]),
+                'structured_table_json' => null,
+                'default_action_note' => 'Ensure continuous floor presence during active class transitions and coordinate breaks with Building Incharge.',
+                'default_cc' => 'Building Incharge · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'FLOOR_INCHARGE',
+                'slug' => 'pcp-fi-data-accuracy-objection',
+                'name' => 'Advisory: Accurate Floor Entry / Exit Recording (Repeat Objections)',
+                'category' => 'NOTICE',
+                'custom_type_label' => 'Monitoring Accuracy',
+                'severity' => 'WARNING',
+                'reference_prefix' => 'No./AHO-FI/',
+                'default_subject' => 'Advisory: Improving accuracy in floor entry / exit recording',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>A review of recent monitoring records for <strong>{{building_name}} ({{assigned_floor}})</strong> indicates repeated timing or status corrections raised through faculty resolution requests.</p>',
+                    '<p>Please ensure that actual class entry time, exit time, waiting status, and room handover details are physically verified on the floor before submission rather than entered retrospectively or by approximation.</p>',
+                    '<p>If any timetable room/floor mapping appears incorrect in your queue, report it promptly to the OCS Scheduler and Building Incharge so records remain accurate from the source.</p>',
+                ]),
+                'structured_table_json' => null,
+                'default_action_note' => 'Verify actual physical entry/exit timings before saving every floor monitoring log.',
+                'default_cc' => 'Building Incharge · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+
+            // ==================== BUILDING INCHARGE OFFICIAL NOTICE FORMATS (4) ====================
+            [
+                'target_role' => 'BUILDING_INCHARGE',
+                'slug' => 'pcp-bi-uncovered-floor-leave',
+                'name' => 'Urgent Notice: Uncovered Floor Leave Without Replacement',
+                'category' => 'COMPLAINT',
+                'custom_type_label' => 'Uncovered Floor Leave',
+                'severity' => 'URGENT',
+                'reference_prefix' => 'No./AHO-BI/',
+                'default_subject' => 'Urgent Notice: Floor left uncovered without mandatory replacement',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>It has been observed on <strong>{{notice_date_slash}}</strong> that a floor under your supervision in <strong>{{building_name}}</strong> remained without a mandatory replacement Floor Incharge despite approved leave coverage requirements.</p>',
+                    '<p>As Building Incharge, ensuring uninterrupted floor supervision and assigning timely replacement coverage prior to shift commencement is mandatory to safeguard live classroom tracking and student discipline.</p>',
+                    '<p>Please ensure immediate replacement allocation in the Floor Coverage panel and submit a brief explanation outlining why prior coverage was not arranged.</p>',
+                ]),
+                'structured_table_json' => [
+                    'columns' => ['Date', 'Building', 'Uncovered Floor', 'Replacement Assigned?', 'Action Needed'],
+                    'rows' => [
+                        ['{{notice_date_slash}}', '{{building_name}}', '{{assigned_floor}}', 'No', 'Assign coverage immediately'],
+                    ],
+                ],
+                'default_action_note' => 'Assign replacement coverage immediately and provide reason before the reply deadline.',
+                'default_cc' => 'Principal · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'BUILDING_INCHARGE',
+                'slug' => 'pcp-bi-delayed-oversight-review',
+                'name' => 'Reminder: Building Oversight Review & Unresolved Floor Defaults',
+                'category' => 'COMPLIANCE_WARNING',
+                'custom_type_label' => 'Oversight Delay',
+                'severity' => 'WARNING',
+                'reference_prefix' => 'No./AHO-BI/',
+                'default_subject' => 'Reminder: Timely review of floor defaults and oversight alerts',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>A review of the Building Oversight dashboard for <strong>{{building_name}}</strong> as of <strong>{{notice_date_slash}}</strong> shows pending floor missed-window defaults and open alerts that have not yet been reviewed or followed up with the concerned Floor Managers.</p>',
+                    '<p>Proactive daily supervision and timely corrective warnings by the Building Incharge are essential to prevent recurring gaps across floors.</p>',
+                    '<p>You are requested to audit your building’s weekly accountability summary, issue documented follow-ups where required, and confirm corrective action with the Academic Head.</p>',
+                ]),
+                'structured_table_json' => null,
+                'default_action_note' => 'Complete oversight review of pending defaults and update status / warning follow-ups today.',
+                'default_cc' => 'Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'BUILDING_INCHARGE',
+                'slug' => 'pcp-bi-room-facility-readiness',
+                'name' => 'Instruction: Classroom Readiness, Signage & Floor Discipline Audit',
+                'category' => 'NOTICE',
+                'custom_type_label' => 'Facility Readiness',
+                'severity' => 'INFO',
+                'reference_prefix' => 'No./AHO-BI/',
+                'default_subject' => 'Instruction: Classroom readiness and floor discipline verification',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>Please conduct a structured readiness check across all assigned classrooms and corridors in <strong>{{building_name}}</strong> on <strong>{{notice_date_slash}}</strong> covering board/smart-panel readiness, seating capacity, room numbering signage, electricity/AC status, and cleanliness prior to morning batch arrival.</p>',
+                    '<p>Any classroom facility defect or incorrect room-floor allocation observed during inspection should be escalated immediately so classes run without disruption.</p>',
+                ]),
+                'structured_table_json' => null,
+                'default_action_note' => 'Acknowledge receipt and share any pending facility / room-mapping defects with Academic Operations.',
+                'default_cc' => 'Administration · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'BUILDING_INCHARGE',
+                'slug' => 'pcp-bi-weekly-accountability-gap',
+                'name' => 'Show Cause: Repeated Weekly Floor Compliance Gaps',
+                'category' => 'COMPLAINT',
+                'custom_type_label' => 'Compliance Gap',
+                'severity' => 'URGENT',
+                'reference_prefix' => 'No./AHO-BI/',
+                'default_subject' => 'Show Cause Notice: Repeated weekly compliance gaps in building supervision',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>Review of the consolidated weekly accountability report for <strong>{{building_name}}</strong> reflects a drop in overall monitoring compliance below acceptable institutional standards, accompanied by recurring unaddressed defaults across multiple slots.</p>',
+                    '<p>Consistent supervision, floor-wise accountability tracking, and escalation of chronic issues are primary responsibilities of the Building Incharge role.</p>',
+                    '<p>Please submit a concise action plan detailing root causes observed and the concrete supervision measures you will implement immediately.</p>',
+                ]),
+                'structured_table_json' => [
+                    'columns' => ['Review Date', 'Building', 'Observed Gap', 'Target Standard', 'Corrective Plan Due'],
+                    'rows' => [
+                        ['{{notice_date_slash}}', '{{building_name}}', 'Repeated defaults / low closure %', '≥ 95% timely slot closure', '{{notice_date_slash}}'],
+                    ],
+                ],
+                'default_action_note' => 'Submit written root-cause note and corrective supervision plan within the reply timeline.',
+                'default_cc' => 'Principal · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+
+            // ==================== OCS SCHEDULER OFFICIAL NOTICE FORMATS (4) ====================
+            [
+                'target_role' => 'SCHEDULER',
+                'slug' => 'pcp-ocs-late-publish-deadline',
+                'name' => 'Reminder: Delayed OCS Timetable Publication',
+                'category' => 'COMPLIANCE_WARNING',
+                'custom_type_label' => 'Late OCS Publish',
+                'severity' => 'WARNING',
+                'reference_prefix' => 'No./AHO-OCS/',
+                'default_subject' => 'Reminder: Delayed publication of daily / weekly OCS timetable',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>This is to bring to your attention that the OCS timetable for <strong>{{campus_name}} ({{campus_code}})</strong> scheduled for <strong>{{notice_date_slash}}</strong> was not published within the prescribed cutoff time.</p>',
+                    '<p>Delayed timetable publication prevents teachers, Floor Managers, and Building Incharges from preparing in advance, causes confusion during morning class starts, and disrupts live monitoring queues.</p>',
+                    '<p>Please ensure all upcoming schedules are finalized, clash-checked, and published ahead of the deadline. Inform the Academic Head immediately whenever upstream input delays occur.</p>',
+                ]),
+                'structured_table_json' => [
+                    'columns' => ['Wing', 'Target Date', 'Delay Observed', 'Impact Area'],
+                    'rows' => [
+                        ['{{campus_code}}', '{{notice_date_slash}}', '{{late_minutes}} min past cutoff', 'Teachers / Floor Monitoring Queue'],
+                    ],
+                ],
+                'default_action_note' => 'Acknowledge this notice and confirm timely publication workflow for upcoming schedules.',
+                'default_cc' => 'Academic Head ({{campus_code}}) · Principal',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'SCHEDULER',
+                'slug' => 'pcp-ocs-schedule-clash-error',
+                'name' => 'Notice: Faculty / Room / Batch Clash in Published Schedule',
+                'category' => 'COMPLAINT',
+                'custom_type_label' => 'OCS Clash Error',
+                'severity' => 'URGENT',
+                'reference_prefix' => 'No./AHO-OCS/',
+                'default_subject' => 'Notice: Scheduling clash detected in published OCS timetable',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>An overlapping clash (faculty, room, or batch conflict) was detected in the published timetable for <strong>{{campus_name}} ({{campus_code}})</strong> on <strong>{{notice_date_slash}}</strong> affecting <strong>{{batch_name}}</strong> during slot <strong>{{slot_window}}</strong>.</p>',
+                    '<p>Timetable clashes disrupt classes, waste student instructional time, and generate avoidable monitoring and resolution overhead across wings.</p>',
+                    '<p>You are instructed to rectify the affected slot immediately, notify the concerned teachers and Floor Incharge, and run pre-publish conflict validation before finalizing future timetables.</p>',
+                ]),
+                'structured_table_json' => [
+                    'columns' => ['Date', 'Wing', 'Batch / Room', 'Slot Window', 'Clash Type'],
+                    'rows' => [
+                        ['{{notice_date_slash}}', '{{campus_code}}', '{{batch_name}}', '{{slot_window}}', 'Faculty / Room / Batch Overlap'],
+                    ],
+                ],
+                'default_action_note' => 'Resolve clash immediately and submit explanation / corrective note within reply timeline.',
+                'default_cc' => 'Academic Head ({{campus_code}}) · Building Incharge',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'SCHEDULER',
+                'slug' => 'pcp-ocs-wrong-room-floor-mapping',
+                'name' => 'Advisory: Unmapped Room / Floor Assignment Affecting Monitoring',
+                'category' => 'NOTICE',
+                'custom_type_label' => 'Room / Floor Mapping',
+                'severity' => 'WARNING',
+                'reference_prefix' => 'No./AHO-OCS/',
+                'default_subject' => 'Advisory: Correct room and floor mapping for accurate floor queues',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>It has been observed that one or more rooms scheduled for <strong>{{campus_name}} ({{campus_code}})</strong> on <strong>{{notice_date_slash}}</strong> carry an incorrect or unmapped floor assignment (e.g., Common Area instead of the actual physical floor), causing classes to disappear from the responsible Floor Incharge’s monitoring queue.</p>',
+                    '<p>Please coordinate with the Building Incharge and verify every active room’s exact building and floor number inside Setup &rarr; Rooms &amp; Floors before publishing schedules.</p>',
+                ]),
+                'structured_table_json' => [
+                    'columns' => ['Date', 'Wing / Building', 'Room / Batch', 'Mapped Floor', 'Actual Floor Required'],
+                    'rows' => [
+                        ['{{notice_date_slash}}', '{{building_name}}', '{{batch_name}}', 'Common Area / Wrong Floor', 'Verify & Update'],
+                    ],
+                ],
+                'default_action_note' => 'Audit unmapped rooms in Setup → Rooms & Floors and confirm completion with Academic Head.',
+                'default_cc' => 'Building Incharge · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
+                'default_designation' => 'Academic Head ({{campus_code}}) Campus',
+                'default_contact_line' => $defaultWebsite,
+                'is_system' => true,
+                'is_active' => true,
+            ],
+            [
+                'target_role' => 'SCHEDULER',
+                'slug' => 'pcp-ocs-unapproved-adhoc-change',
+                'name' => 'Show Cause: Last-Minute Timetable Change Without Proper Communication',
+                'category' => 'COMPLIANCE_WARNING',
+                'custom_type_label' => 'Uncommunicated Change',
+                'severity' => 'URGENT',
+                'reference_prefix' => 'No./AHO-OCS/',
+                'default_subject' => 'Show Cause: Last-minute timetable modification without prior communication',
+                'default_salutation' => 'Dear {{recipient_name}},',
+                'body_html' => implode("\n", [
+                    '<p>It has come to notice that a live timetable modification for <strong>{{campus_name}} ({{campus_code}})</strong> on <strong>{{notice_date_slash}}</strong> ({{batch_name}}, {{slot_window}}) was carried out at the last moment without prior approval or timely intimation to affected faculty and floor monitoring staff.</p>',
+                    '<p>Uncommunicated changes lead to missed classes, false absence flags, and unnecessary confusion for students and supervisors.</p>',
+                    '<p>Please explain the urgency behind the modification and ensure all future emergency adjustments are approved and pushed through official system updates immediately.</p>',
+                ]),
+                'structured_table_json' => null,
+                'default_action_note' => 'Submit written explanation / objection within the reply timeline and follow formal change protocol.',
+                'default_cc' => 'Principal · Academic Head ({{campus_code}})',
+                'default_signatory' => '{{ah_name}}',
                 'default_designation' => 'Academic Head ({{campus_code}}) Campus',
                 'default_contact_line' => $defaultWebsite,
                 'is_system' => true,

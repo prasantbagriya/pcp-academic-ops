@@ -1444,11 +1444,11 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Section 3: Floor Manager Submission Window & Monthly Penalty Cycle */}
+              {/* Section 3: Teacher Fault Points, CL Deduction & CA Cycle (Teachers Only) */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold">
-                    3. Floor Window &amp; Negative Penalty Credit Cycle
+                    3. Teacher Fault Points, CL Deduction &amp; CA Cycle (Teachers Only)
                   </div>
                   <span className="text-[10px] font-mono font-semibold text-[#495113]">
                     {clDeductionEnabled
@@ -1467,28 +1467,14 @@ export default function SettingsPage() {
                       />
                       <span>
                         <strong className="text-[#010440] block">
-                          Enable CL Deduction from Fault Points
+                          Enable CL Deduction from Fault Points (Teachers Only)
                         </strong>
                         <span className="text-[11px] text-slate-500">
-                          When unchecked, fault points keep recording normally with zero CL deduction and no automatic CL notices. Enable anytime later.
+                          When unchecked, teacher fault points keep recording normally with zero CL deduction and no automatic CL notices. Does not affect Floor, Building, or OCS Scheduler notices.
                         </span>
                       </span>
                     </label>
                   </div>
-                  <label className="space-y-1 block">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                      Floor Entry &amp; Exit Window (Min)
-                    </span>
-                    <input
-                      type="number"
-                      min={5}
-                      max={120}
-                      value={floorWindowMinutes}
-                      onChange={(e) => setFloorWindowMinutes(e.target.value)}
-                      required
-                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
-                    />
-                  </label>
                   <label className={`space-y-1 block ${!clDeductionEnabled ? "opacity-55" : ""}`}>
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                       Fault Points Threshold per CL Step (e.g. 9 = 0.5 CL)
@@ -1522,23 +1508,23 @@ export default function SettingsPage() {
                       className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                     />
                   </label>
+                  <label className={`space-y-1 block ${!clDeductionEnabled ? "opacity-55" : ""}`}>
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      CL Deduction Step (e.g. 0.5 CL)
+                    </span>
+                    <input
+                      type="number"
+                      step="0.25"
+                      min={clDeductionEnabled ? 0.25 : 0}
+                      max={5}
+                      value={penaltyClStep}
+                      onChange={(e) => setPenaltyClStep(e.target.value)}
+                      disabled={!clDeductionEnabled}
+                      required={clDeductionEnabled}
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
+                    />
+                  </label>
                   <div className="md:col-span-3 grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/70">
-                    <label className={`space-y-1 block ${!clDeductionEnabled ? "opacity-55" : ""}`}>
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                        CL Deduction Step (e.g. 0.5 CL)
-                      </span>
-                      <input
-                        type="number"
-                        step="0.25"
-                        min={clDeductionEnabled ? 0.25 : 0}
-                        max={5}
-                        value={penaltyClStep}
-                        onChange={(e) => setPenaltyClStep(e.target.value)}
-                        disabled={!clDeductionEnabled}
-                        required={clDeductionEnabled}
-                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
-                      />
-                    </label>
                     <label className={`space-y-1 block ${!autoSendCaEnabled ? "opacity-55" : ""}`}>
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                         CA Auto-Dispatch Day (1–28)
@@ -1567,37 +1553,39 @@ export default function SettingsPage() {
                         className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                       />
                     </label>
-                    <label className={`flex items-start gap-2 text-xs sm:col-span-2 ${!clDeductionEnabled ? "opacity-55 cursor-not-allowed" : "cursor-pointer"}`}>
-                      <input
-                        type="checkbox"
-                        checked={clDeductionEnabled && penaltyCarryForwardEnabled}
-                        disabled={!clDeductionEnabled}
-                        onChange={(e) => setPenaltyCarryForwardEnabled(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
-                      />
-                      <span className="inline-flex items-center gap-1">
-                        <strong className="text-[#010440]">Carry forward remaining points to next month</strong>
-                        <InfoHint
-                          title="Carry Forward"
-                          text={`Example: ${penaltyPointsPerHalfCl || 9} pts = ${penaltyClStep || 0.5} CL. Leftover points move to next month's opening balance.`}
+                    <div className="flex flex-col justify-end gap-2 pb-1">
+                      <label className={`flex items-start gap-2 text-xs ${!clDeductionEnabled ? "opacity-55 cursor-not-allowed" : "cursor-pointer"}`}>
+                        <input
+                          type="checkbox"
+                          checked={clDeductionEnabled && penaltyCarryForwardEnabled}
+                          disabled={!clDeductionEnabled}
+                          onChange={(e) => setPenaltyCarryForwardEnabled(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
                         />
-                      </span>
-                    </label>
-                    <label className="flex items-start gap-2 text-xs cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={autoSendCaEnabled}
-                        onChange={(e) => setAutoSendCaEnabled(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
-                      />
-                      <span className="inline-flex items-center gap-1">
-                        <strong className="text-[#010440]">Auto-send prior month to CA</strong>
-                        <InfoHint
-                          title="CA Auto-Send"
-                          text={`Sends the monthly CL statement to CA on day ${caDispatchDay || 1} at ${caDispatchTime || "09:00"} IST.`}
+                        <span className="inline-flex items-center gap-1">
+                          <strong className="text-[#010440]">Carry forward remaining points</strong>
+                          <InfoHint
+                            title="Carry Forward"
+                            text={`Example: ${penaltyPointsPerHalfCl || 9} pts = ${penaltyClStep || 0.5} CL. Leftover points move to next month's opening balance.`}
+                          />
+                        </span>
+                      </label>
+                      <label className="flex items-start gap-2 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoSendCaEnabled}
+                          onChange={(e) => setAutoSendCaEnabled(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
                         />
-                      </span>
-                    </label>
+                        <span className="inline-flex items-center gap-1">
+                          <strong className="text-[#010440]">Auto-send prior month to CA</strong>
+                          <InfoHint
+                            title="CA Auto-Send"
+                            text={`Sends the monthly CL statement to CA on day ${caDispatchDay || 1} at ${caDispatchTime || "09:00"} IST.`}
+                          />
+                        </span>
+                      </label>
+                    </div>
                     <label className="flex items-start gap-2 text-xs cursor-pointer sm:col-span-3">
                       <input
                         type="checkbox"
@@ -1614,37 +1602,66 @@ export default function SettingsPage() {
                       </span>
                     </label>
                   </div>
-                  <div className="md:col-span-3 pt-3 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="flex items-start gap-2 text-xs cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={requireRoomToPublish}
-                        onChange={(e) => setRequireRoomToPublish(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
-                      />
-                      <span className="inline-flex items-center gap-1">
-                        <strong className="text-[#010440]">Require Room to Publish Timetable</strong>
-                        <InfoHint
-                          title="Room Requirement"
-                          text="Blocks publish if any class or duty slot (excluding Lunch, Transit, and Biometric) has no room assigned."
-                        />
-                      </span>
-                    </label>
-                    <label className="flex items-start gap-2 text-xs cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={showEmpInPdf}
-                        onChange={(e) => setShowEmpInPdf(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
-                      />
-                      <span>
-                        <strong className="text-[#010440]">Show EMP Code in Faculty PDFs</strong>
-                        <span className="block text-[11px] text-slate-500">
-                          Hidden by default on printable teacher timetable cards and faculty reports.
-                        </span>
-                      </span>
-                    </label>
+                </div>
+              </div>
+
+              {/* Section 4: Floor / Building / OCS Global Operations Policy (Separate from Teacher CL) */}
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold">
+                    4. Floor / Building / OCS Global Operations Policy
                   </div>
+                  <span className="text-[10px] font-mono font-semibold text-[#3B4FBF]">
+                    Floor Window: {floorWindowMinutes || 30} min · Separate from Teacher CL
+                  </span>
+                </div>
+                <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-end">
+                  <label className="space-y-1 block">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Floor Entry &amp; Exit Window (Min)
+                    </span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={120}
+                      value={floorWindowMinutes}
+                      onChange={(e) => setFloorWindowMinutes(e.target.value)}
+                      required
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                    />
+                    <span className="text-[10px] text-slate-500 block">
+                      Applies to Floor Manager entry/exit logging &amp; Building oversight defaults.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 text-xs cursor-pointer pb-1">
+                    <input
+                      type="checkbox"
+                      checked={requireRoomToPublish}
+                      onChange={(e) => setRequireRoomToPublish(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                    />
+                    <span className="inline-flex items-center gap-1">
+                      <strong className="text-[#010440]">Require Room to Publish Timetable</strong>
+                      <InfoHint
+                        title="Room Requirement"
+                        text="Blocks OCS Scheduler publish if any class or duty slot (excluding Lunch, Transit, and Biometric) has no room assigned."
+                      />
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 text-xs cursor-pointer pb-1">
+                    <input
+                      type="checkbox"
+                      checked={showEmpInPdf}
+                      onChange={(e) => setShowEmpInPdf(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                    />
+                    <span>
+                      <strong className="text-[#010440]">Show EMP Code in Faculty PDFs</strong>
+                      <span className="block text-[11px] text-slate-500">
+                        Hidden by default on printable teacher timetable cards and faculty reports.
+                      </span>
+                    </span>
+                  </label>
                 </div>
               </div>
 

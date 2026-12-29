@@ -1,10 +1,17 @@
 "use client";
 
 import React from "react";
-import type { AuthUser, BootstrapData, Campus, NoticeStructuredTable } from "@/lib/types";
+import type {
+  AuthUser,
+  BootstrapData,
+  Campus,
+  NoticeStructuredTable,
+  StaffNoticeRecipient,
+} from "@/lib/types";
 
 export interface NoticeTokenContextInput {
   faculty?: BootstrapData["faculty"][number] | null;
+  staffRecipient?: StaffNoticeRecipient | null;
   campuses?: BootstrapData["campuses"];
   wingCampus?: Campus | null;
   issuer?: AuthUser | null;
@@ -19,27 +26,38 @@ export interface NoticeTokenContextInput {
 
 export function buildClientNoticeTokens(input: NoticeTokenContextInput): Record<string, string> {
   const fac = input.faculty;
+  const staff = input.staffRecipient;
   const dateParts = (input.noticeDate || "").split("-");
   const dd = dateParts[2] || "01";
   const mm = dateParts[1] || "01";
   const yyyy = dateParts[0] || "2026";
   const matchedCampus =
-    input.wingCampus || input.campuses?.find((c) => c.id === fac?.home_campus_id) || null;
-  const campusCode = matchedCampus?.code || fac?.home_campus_code || "PCP";
-  const campusName = matchedCampus?.name || campusCode || "PCP Sikar";
+    input.wingCampus ||
+    input.campuses?.find((c) => c.id === (staff?.campus_id ?? fac?.home_campus_id)) ||
+    null;
+  const campusCode = matchedCampus?.code || staff?.campus_code || fac?.home_campus_code || "PCP";
+  const campusName = matchedCampus?.name || staff?.campus_name || campusCode || "PCP Sikar";
   const wingAddress = matchedCampus?.wing_address || "Prince Eduhub, Sikar (Rajasthan)";
   const wingEmail = matchedCampus?.wing_contact_email || "pcpsikar@gmail.com";
   const wingWebsite = matchedCampus?.wing_website || "www.pcpsikar.com";
   const ahName = matchedCampus?.academic_head_name || input.issuer?.name || "Academic Head";
   const ahPhone = matchedCampus?.academic_head_phone || "";
-  const dept = fac?.subject || "Academic";
+  const dept = staff ? staff.role_label : fac?.subject || "Academic";
+  const buildingName = staff?.building_code
+    ? `${staff.building_code}${staff.building_name ? ` — ${staff.building_name}` : ""}`
+    : campusName;
+  const assignedFloor = staff?.assigned_floor || "All Assigned Floors";
   const defaultDesig =
     input.signatoryDesignation?.trim() ||
     (input.issuer?.is_super_admin ? `Academic Head (${campusCode}) Campus` : "Academic Coordinator");
 
   return {
-    "{{faculty_name}}": fac?.name || "Faculty Name",
-    "{{faculty_code}}": fac?.faculty_code || "CODE",
+    "{{recipient_name}}": staff?.name || fac?.name || "Staff Member",
+    "{{recipient_role}}": staff?.role_label || "Teacher (Faculty)",
+    "{{building_name}}": buildingName,
+    "{{assigned_floor}}": assignedFloor,
+    "{{faculty_name}}": staff?.name || fac?.name || "Faculty Name",
+    "{{faculty_code}}": staff ? staff.role.replace(/_/g, "-") : fac?.faculty_code || "CODE",
     "{{emp_code}}": fac?.emp_code || "",
     "{{department}}": dept,
     "{{subject}}": fac?.subject || dept,

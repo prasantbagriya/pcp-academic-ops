@@ -554,10 +554,15 @@ final class ResolutionAndNoticeController extends Controller
     {
         $this->templateService->ensureSystemTemplates();
         $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $requestedRole = strtoupper(trim((string) $request->query('target_role', 'TEACHER')));
+        $effectiveRole = in_array($requestedRole, [...NoticeTemplate::TARGET_ROLES, 'ALL'], true)
+            ? $requestedRole
+            : 'TEACHER';
 
         $templates = NoticeTemplate::query()
             ->with(['campus:id,code,name', 'penaltyRule:id,code,name,category,default_points,is_active'])
             ->visibleToWing($wingCampusId)
+            ->when(\Illuminate\Support\Facades\Schema::hasColumn('notice_templates', 'target_role'), fn ($q) => $q->forTargetRole($effectiveRole))
             ->orderByDesc('is_system')
             ->orderBy('id')
             ->get();
@@ -573,14 +578,22 @@ final class ResolutionAndNoticeController extends Controller
         $data = $this->validateTemplatePayload($request);
         $wingCampusId = $request->user()->wingRestrictedCampusId();
         $resolvedCampusId = $wingCampusId ?? ($data['campus_id'] ?? null);
-        $ruleId = isset($data['penalty_rule_id']) && $data['penalty_rule_id'] !== null
+        $targetRole = strtoupper((string) ($data['target_role'] ?? 'TEACHER'));
+        $isTeacher = $targetRole === 'TEACHER';
+        $ruleId = ($isTeacher && isset($data['penalty_rule_id']) && $data['penalty_rule_id'] !== null)
             ? (int) $data['penalty_rule_id']
             : null;
-        $applyFault = array_key_exists('apply_fault_points', $data)
+        $applyFault = $isTeacher && (array_key_exists('apply_fault_points', $data)
             ? (bool) $data['apply_fault_points']
-            : ($ruleId !== null);
+            : ($ruleId !== null));
+        $defaultPrefix = match ($targetRole) {
+            'FLOOR_INCHARGE' => 'No./AHO-FI/',
+            'BUILDING_INCHARGE' => 'No./AHO-BI/',
+            'SCHEDULER' => 'No./AHO-OCS/',
+            default => 'No./AHO/',
+        };
 
-        $template = NoticeTemplate::query()->create([
+        $payload = [
             'campus_id' => $resolvedCampusId,
             'name' => trim((string) $data['name']),
             'category' => $data['category'],
@@ -593,11 +606,11 @@ final class ResolutionAndNoticeController extends Controller
             'default_fault_quantity' => max(1, min(100, (int) ($data['default_fault_quantity'] ?? 1))),
             'reference_prefix' => isset($data['reference_prefix']) && trim((string) $data['reference_prefix']) !== ''
                 ? trim((string) $data['reference_prefix'])
-                : 'No./AHO/',
+                : $defaultPrefix,
             'default_subject' => trim((string) $data['default_subject']),
             'default_salutation' => isset($data['default_salutation']) && trim((string) $data['default_salutation']) !== ''
                 ? trim((string) $data['default_salutation'])
-                : 'Dear {{faculty_name}},',
+                : ($isTeacher ? 'Dear {{faculty_name}},' : 'Dear {{recipient_name}},'),
             'body_html' => NoticeHtmlSanitizer::sanitize((string) $data['body_html']),
             'structured_table_json' => NoticeHtmlSanitizer::sanitizeStructuredTable($data['structured_table_json'] ?? null),
             'default_action_note' => isset($data['default_action_note']) && trim((string) $data['default_action_note']) !== ''
@@ -618,7 +631,12 @@ final class ResolutionAndNoticeController extends Controller
             'is_system' => false,
             'is_active' => true,
             'created_by_user_id' => $request->user()->id,
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notice_templates', 'target_role')) {
+            $payload['target_role'] = $targetRole;
+        }
+
+        $template = NoticeTemplate::query()->create($payload);
 
         return response()->json([
             'success' => true,
@@ -638,12 +656,22 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $data = $this->validateTemplatePayload($request);
-        $ruleId = array_key_exists('penalty_rule_id', $data)
-            ? ($data['penalty_rule_id'] !== null ? (int) $data['penalty_rule_id'] : null)
-            : $template->penalty_rule_id;
-        $applyFault = array_key_exists('apply_fault_points', $data)
+        $targetRole = strtoupper((string) ($data['target_role'] ?? $template->target_role ?? 'TEACHER'));
+        $isTeacher = $targetRole === 'TEACHER';
+        $ruleId = $isTeacher
+            ? (array_key_exists('penalty_rule_id', $data)
+                ? ($data['penalty_rule_id'] !== null ? (int) $data['penalty_rule_id'] : null)
+                : $template->penalty_rule_id)
+            : null;
+        $applyFault = $isTeacher && (array_key_exists('apply_fault_points', $data)
             ? (bool) $data['apply_fault_points']
-            : ($ruleId !== null);
+            : ($ruleId !== null));
+        $defaultPrefix = match ($targetRole) {
+            'FLOOR_INCHARGE' => 'No./AHO-FI/',
+            'BUILDING_INCHARGE' => 'No./AHO-BI/',
+            'SCHEDULER' => 'No./AHO-OCS/',
+            default => 'No./AHO/',
+        };
 
         $attrs = [
             'name' => trim((string) $data['name']),
@@ -657,7 +685,7 @@ final class ResolutionAndNoticeController extends Controller
             'default_fault_quantity' => max(1, min(100, (int) ($data['default_fault_quantity'] ?? $template->default_fault_quantity ?? 1))),
             'reference_prefix' => isset($data['reference_prefix']) && trim((string) $data['reference_prefix']) !== ''
                 ? trim((string) $data['reference_prefix'])
-                : 'No./AHO/',
+                : $defaultPrefix,
             'default_subject' => trim((string) $data['default_subject']),
             'default_salutation' => isset($data['default_salutation']) && trim((string) $data['default_salutation']) !== ''
                 ? trim((string) $data['default_salutation'])
@@ -680,6 +708,9 @@ final class ResolutionAndNoticeController extends Controller
                 ? trim((string) $data['default_contact_line'])
                 : 'www.pcpsikar.com · pcpsikar@gmail.com',
         ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notice_templates', 'target_role')) {
+            $attrs['target_role'] = $targetRole;
+        }
 
         // Wing Admin customizing a Global/System preset clones a dedicated Wing copy so other wings stay intact
         if ($wingCampusId !== null && $template->campus_id === null) {
@@ -749,6 +780,7 @@ final class ResolutionAndNoticeController extends Controller
             ],
             'save_as_template' => ['nullable', 'boolean'],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'target_role' => ['nullable', 'in:TEACHER,FLOOR_INCHARGE,BUILDING_INCHARGE,SCHEDULER'],
             'name' => ['nullable', 'string', 'min:2', 'max:140'],
         ]);
 
@@ -776,16 +808,23 @@ final class ResolutionAndNoticeController extends Controller
         if ($request->boolean('save_as_template', false)) {
             $wingCampusId = $request->user()->wingRestrictedCampusId();
             $resolvedCampusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->input('campus_id') : null);
-
-            $savedTemplate = NoticeTemplate::query()->create([
+            $importTargetRole = strtoupper((string) ($request->input('target_role', 'TEACHER')));
+            $createAttrs = [
                 'campus_id' => $resolvedCampusId,
                 'name' => $parsed['name'],
                 'category' => $parsed['category'],
                 'custom_type_label' => $parsed['custom_type_label'],
                 'severity' => $parsed['severity'],
-                'reference_prefix' => $parsed['reference_prefix'],
+                'reference_prefix' => match ($importTargetRole) {
+                    'FLOOR_INCHARGE' => 'No./AHO-FI/',
+                    'BUILDING_INCHARGE' => 'No./AHO-BI/',
+                    'SCHEDULER' => 'No./AHO-OCS/',
+                    default => $parsed['reference_prefix'],
+                },
                 'default_subject' => $parsed['default_subject'],
-                'default_salutation' => $parsed['default_salutation'],
+                'default_salutation' => $importTargetRole === 'TEACHER'
+                    ? $parsed['default_salutation']
+                    : 'Dear {{recipient_name}},',
                 'body_html' => $parsed['body_html'],
                 'structured_table_json' => $parsed['structured_table_json'],
                 'default_action_note' => $parsed['default_action_note'],
@@ -796,7 +835,12 @@ final class ResolutionAndNoticeController extends Controller
                 'is_system' => false,
                 'is_active' => true,
                 'created_by_user_id' => $request->user()->id,
-            ])->fresh('campus:id,code,name');
+            ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('notice_templates', 'target_role')) {
+                $createAttrs['target_role'] = $importTargetRole;
+            }
+
+            $savedTemplate = NoticeTemplate::query()->create($createAttrs)->fresh('campus:id,code,name');
         }
 
         return response()->json([
@@ -1163,6 +1207,7 @@ final class ResolutionAndNoticeController extends Controller
     {
         return $request->validate([
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'target_role' => ['nullable', 'in:TEACHER,FLOOR_INCHARGE,BUILDING_INCHARGE,SCHEDULER'],
             'name' => ['required', 'string', 'min:2', 'max:140'],
             'category' => ['required', 'in:NOTICE,COMPLAINT,COMPLIANCE_WARNING,CUSTOM'],
             'custom_type_label' => ['nullable', 'string', 'max:80'],

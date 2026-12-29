@@ -10,6 +10,7 @@ use App\Models\FacultyDprTask;
 use App\Models\FacultyLeave;
 use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
+use App\Models\StaffNotice;
 use App\Models\TaskTypeOption;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
@@ -367,6 +368,61 @@ final class TeacherReportPdfService
             'wingProfile' => $wingProfile,
             'timeline' => $timeline,
             'showEmp' => (bool) $policy->show_emp_in_pdf,
+            'logoDataUri' => $this->resolveInstitutionalLogoDataUri(),
+            'bodyHtml' => $notice->effectiveBodyHtml(),
+            'structuredTable' => $notice->structured_table_json,
+            'noticeDateFormatted' => $noticeDateStr,
+            'generatedAtIst' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+        ])
+            ->setPaper('a4', 'portrait')
+            ->output();
+    }
+
+    public function renderStaffNoticePdfBinary(StaffNotice $notice): string
+    {
+        $notice->loadMissing([
+            'campus.academicHeadUser',
+            'building.campus.academicHeadUser',
+            'recipient.campus',
+            'recipient.assignedBuilding',
+            'recipient.assignedBuildings',
+            'issuer',
+            'ahReviewer',
+        ]);
+        $recipient = $notice->recipient;
+        $campus = $notice->effectiveCampus();
+        $wingProfile = $campus?->effectiveNoticeProfile();
+        $timeline = $notice->timelineSummary();
+        $noticeDateStr = $notice->notice_date?->format('d/m/Y') ?? now('Asia/Kolkata')->format('d/m/Y');
+
+        $building = $notice->building ?? $recipient?->assignedBuilding ?? $recipient?->assignedBuildings?->first();
+        $scopeParts = [];
+        if ($building !== null) {
+            $scopeParts[] = trim(($building->code ? "{$building->code}" : '').($building->name ? " ({$building->name})" : ''));
+        }
+        if (! empty($recipient?->assigned_floor)) {
+            $scopeParts[] = "Floor: {$recipient->assigned_floor}";
+        } elseif ($notice->recipient_role === 'BUILDING_INCHARGE' && $recipient !== null && $recipient->assignedBuildings->count() > 1) {
+            $codes = $recipient->assignedBuildings->pluck('code')->filter()->implode(', ');
+            if ($codes !== '') {
+                $scopeParts = ["Assigned Buildings: {$codes}"];
+            }
+        }
+        $staffScopeLine = $scopeParts !== []
+            ? implode(' · ', $scopeParts)
+            : ($campus ? "Wing: {$campus->name} ({$campus->code})" : 'Academic Operations');
+
+        return Pdf::loadView('pdf.formal_notice', [
+            'notice' => $notice,
+            'isStaffNotice' => true,
+            'staffRecipient' => $recipient,
+            'staffRoleLabel' => $notice->roleLabel(),
+            'staffScopeLine' => $staffScopeLine,
+            'faculty' => null,
+            'campus' => $campus,
+            'wingProfile' => $wingProfile,
+            'timeline' => $timeline,
+            'showEmp' => false,
             'logoDataUri' => $this->resolveInstitutionalLogoDataUri(),
             'bodyHtml' => $notice->effectiveBodyHtml(),
             'structuredTable' => $notice->structured_table_json,
