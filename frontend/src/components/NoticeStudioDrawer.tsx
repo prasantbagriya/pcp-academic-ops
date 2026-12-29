@@ -1011,33 +1011,30 @@ function NoticeStudioDrawerBody({
 
   return (
     <form onSubmit={handleDispatch} className="space-y-3 text-xs">
-      {/* Top Format / Template Bar */}
+      {/* Top Format / Template Bar — Notice For + Saved Format on ONE single clean row */}
       <div className="card-clean rounded-[4px] p-3 bg-[#F6F8FA] space-y-2.5">
-        {!isLockedRecipient && (
-          <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-200/80">
-            <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
-              Notice For:
-            </span>
-            {TARGET_ROLE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => handleTargetRoleSwitch(opt.value)}
-                className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
-                  targetRole === opt.value
-                    ? "bg-[#010440] text-white border-[#010440]"
-                    : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                }`}
+        <div className="flex flex-col lg:flex-row lg:items-end gap-2">
+          {!isLockedRecipient && (
+            <label className="w-full lg:w-52 shrink-0">
+              <span className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
+                Notice For
+              </span>
+              <select
+                value={targetRole}
+                onChange={(e) => handleTargetRoleSwitch(e.target.value as NoticeTargetRole)}
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs font-bold text-[#010440]"
               >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        )}
+                {TARGET_ROLE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
+            <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1 truncate">
               Select Saved PCP / .docx Format or Blank Custom Notice — {activeRoleOption.label} ({templates.length} Saved)
             </label>
             <select
@@ -1068,7 +1065,7 @@ function NoticeStudioDrawerBody({
             </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0 sm:pt-4">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <input
               ref={docxInputRef}
               type="file"

@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  FileText,
   LayoutGrid,
   List,
   Lock,
@@ -28,6 +29,7 @@ import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
+import { StaffNoticeInbox } from "@/components/StaffNoticeInbox";
 import { ApiError, apiRequest } from "@/lib/api";
 import {
   clampMaxDateYmd,
@@ -164,11 +166,12 @@ function hhmmToMinutes(hhmm: string): number {
 export default function FloorQueuePage() {
   const { user, loading } = useAuthGuard({ permissions: ["floor_manager", "building_incharge"] });
   const todayIst = getTodayIstYmd();
-  const [activeTab, setActiveTab] = useState<"queue" | "coverage" | "weekly_report">(() => {
+  const [activeTab, setActiveTab] = useState<"queue" | "coverage" | "notices" | "weekly_report">(() => {
     if (typeof window === "undefined") return "queue";
     const tab = new URLSearchParams(window.location.search).get("tab");
     if (tab === "weekly_report") return "weekly_report";
     if (tab === "coverage") return "coverage";
+    if (tab === "notices") return "notices";
     return "queue";
   });
 
@@ -1051,28 +1054,34 @@ export default function FloorQueuePage() {
               tone: (queueSummary?.unsubmitted_overdue_count ?? 0) > 0 ? "rose" : "default",
             },
           ]}
-          actions={
-            canManageFloorCoverage || activeTab !== "queue"
+          actions={[
+            {
+              label: `Queue${stats.pending + stats.exitPending > 0 ? ` (${stats.pending + stats.exitPending})` : ""}`,
+              icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
+              active: activeTab === "queue",
+              onClick: () => setActiveTab("queue"),
+            },
+            ...(canManageFloorCoverage
               ? [
                   {
-                    label: `Queue${stats.pending + stats.exitPending > 0 ? ` (${stats.pending + stats.exitPending})` : ""}`,
-                    icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
-                    active: activeTab === "queue",
-                    onClick: () => setActiveTab("queue"),
+                    label: `Leave & Coverage${covAlertCount > 0 ? ` (${covAlertCount})` : ""}`,
+                    icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
+                    active: activeTab === "coverage",
+                    onClick: () => setActiveTab("coverage"),
                   },
-                  ...(canManageFloorCoverage
-                    ? [
-                        {
-                          label: `Leave & Coverage${covAlertCount > 0 ? ` (${covAlertCount})` : ""}`,
-                          icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
-                          active: activeTab === "coverage",
-                          onClick: () => setActiveTab("coverage"),
-                        },
-                      ]
-                    : []),
                 ]
-              : []
-          }
+              : []),
+            ...((user.role === "FLOOR_INCHARGE" || user.role === "BUILDING_INCHARGE")
+              ? [
+                  {
+                    label: "Notices & Faults",
+                    icon: <FileText className="w-3.5 h-3.5 shrink-0" />,
+                    active: activeTab === "notices",
+                    onClick: () => setActiveTab("notices"),
+                  },
+                ]
+              : []),
+          ]}
         />
       </div>
 
@@ -1997,6 +2006,11 @@ export default function FloorQueuePage() {
             )}
           </div>
         </div>
+      ) : activeTab === "notices" && (user.role === "FLOOR_INCHARGE" || user.role === "BUILDING_INCHARGE") ? (
+        <StaffNoticeInbox
+          heading="My Official Notices, Warnings & Fault Points"
+          subtitle="Read official PCP notices issued for your role, download A4 PDFs, acknowledge or raise objections, and check your Fault Points / CL status."
+        />
       ) : (
         /* TAB 2: FLOOR INCHARGE WEEKLY ACCOUNTABILITY REPORT */
         <div className="space-y-4">
