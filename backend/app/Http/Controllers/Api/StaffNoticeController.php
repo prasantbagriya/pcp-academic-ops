@@ -402,6 +402,15 @@ final class StaffNoticeController extends Controller
                 'ah_review_note' => $note !== '' ? $note : null,
                 'ah_reviewed_at' => now(),
             ]);
+            AuditTrail::query()->create([
+                'actor_user_id' => $admin->id,
+                'entity_type' => 'StaffNotice',
+                'entity_id' => $locked->id,
+                'action' => $nextStatus === 'NOTICE_APPROVED' ? 'STAFF_NOTICE_APPROVED_BY_AH' : 'STAFF_NOTICE_REJECTED_BY_AH',
+                'old_values' => ['reply_status' => 'OBJECTION_PENDING'],
+                'new_values' => ['reply_status' => $nextStatus, 'ah_review_note' => $note !== '' ? $note : null],
+                'reason' => $note !== '' ? $note : "AH decided {$nextStatus} on staff notice.",
+            ]);
         });
 
         if ($alreadyDecided) {
@@ -482,7 +491,17 @@ final class StaffNoticeController extends Controller
             $updates['recipient_replied_at'] = $staffNotice->recipient_replied_at ?? now();
         }
         if ($updates !== []) {
+            $oldStatus = $staffNotice->reply_status;
             $staffNotice->update($updates);
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'StaffNotice',
+                'entity_id' => $staffNotice->id,
+                'action' => 'STAFF_NOTICE_ACKNOWLEDGED',
+                'old_values' => ['reply_status' => $oldStatus],
+                'new_values' => ['reply_status' => $staffNotice->reply_status],
+                'reason' => 'Staff acknowledged official notice',
+            ]);
         }
 
         $fresh = $staffNotice->fresh(['campus.academicHeadUser', 'building:id,code,name,campus_id', 'recipient', 'issuer:id,name', 'ahReviewer:id,name', 'template:id,name,slug,target_role']);
@@ -521,7 +540,7 @@ final class StaffNoticeController extends Controller
         $conflictMessage = null;
         $deadlineMessage = null;
 
-        DB::transaction(function () use ($staffNotice, $action, $replyText, $todayIst, &$conflictMessage, &$deadlineMessage): void {
+        DB::transaction(function () use ($staffNotice, $user, $action, $replyText, $todayIst, &$conflictMessage, &$deadlineMessage): void {
             $locked = StaffNotice::query()->whereKey($staffNotice->id)->lockForUpdate()->first();
             if ($locked === null) {
                 $conflictMessage = 'Notice not found.';
@@ -543,11 +562,22 @@ final class StaffNoticeController extends Controller
 
                 return;
             }
+            $oldStatus = $locked->reply_status;
+            $nextStatus = $action === 'OBJECTION' ? 'OBJECTION_PENDING' : 'ACKNOWLEDGED';
             $locked->update([
                 'acknowledged_at' => $action === 'ACKNOWLEDGE' ? now() : $locked->acknowledged_at,
-                'reply_status' => $action === 'OBJECTION' ? 'OBJECTION_PENDING' : 'ACKNOWLEDGED',
+                'reply_status' => $nextStatus,
                 'recipient_reply_text' => $replyText !== '' ? $replyText : null,
                 'recipient_replied_at' => now(),
+            ]);
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'StaffNotice',
+                'entity_id' => $locked->id,
+                'action' => $action === 'OBJECTION' ? 'STAFF_NOTICE_OBJECTION_SUBMITTED' : 'STAFF_NOTICE_ACKNOWLEDGED',
+                'old_values' => ['reply_status' => $oldStatus],
+                'new_values' => ['reply_status' => $nextStatus, 'recipient_reply_text' => $replyText !== '' ? $replyText : null],
+                'reason' => $replyText !== '' ? $replyText : 'Staff accepted & acknowledged official notice',
             ]);
         });
 
@@ -559,6 +589,40 @@ final class StaffNoticeController extends Controller
         }
 
         $fresh = $staffNotice->fresh(['campus.academicHeadUser', 'building:id,code,name,campus_id', 'recipient', 'issuer:id,name', 'ahReviewer:id,name', 'template:id,name,slug,target_role']);
+
+        if ($action === 'OBJECTION' && $fresh !== null) {
+            $wingId = $fresh->campus_id ?? $fresh->building?->campus_id ?? $fresh->recipient?->campus_id;
+            $ahRecipients = User::query()
+                ->with('pushSubscriptions')
+                ->where('is_active', true)
+                ->whereIn('role', [UserRole::ADMIN_HEAD->value, UserRole::ACADEMIC_HEAD->value])
+                ->when($wingId !== null, static fn ($q) => $q->where(static fn ($sq) => $sq->where('campus_id', $wingId)->orWhereNull('campus_id')))
+                ->get();
+
+            if ($fresh->issuer !== null && $fresh->issuer->is_active && ! $ahRecipients->contains('id', $fresh->issuer->id)) {
+                $fresh->issuer->loadMissing('pushSubscriptions');
+                $ahRecipients->push($fresh->issuer);
+            }
+
+            foreach ($ahRecipients as $recipientUser) {
+                $this->notificationService->notifyChange(
+                    faculty: null,
+                    targetUser: $recipientUser,
+                    scheduleDate: $fresh->notice_date?->toDateString() ?? $todayIst,
+                    eventType: 'STAFF_NOTICE_OBJECTION',
+                    eventLabel: 'Staff Notice Objection Raised',
+                    title: "{$fresh->roleLabel()} objected on Notice: {$fresh->title}",
+                    reason: $replyText,
+                    changes: [
+                        ['field' => 'Recipient', 'old' => '—', 'new' => $fresh->recipient?->name ?: $fresh->roleLabel()],
+                        ['field' => 'Notice Ref', 'old' => 'ISSUED', 'new' => $fresh->reference_no ?: "#{$fresh->id}"],
+                        ['field' => 'Objection Status', 'old' => 'OPEN', 'new' => 'PENDING AH APPROVAL'],
+                    ],
+                    actor: $user,
+                    targetUrl: '/notices',
+                );
+            }
+        }
 
         return response()->json([
             'success' => true,

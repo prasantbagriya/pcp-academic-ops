@@ -271,7 +271,7 @@ export default function ProfileAndDirectoryPage() {
       });
     }
     if (isTeacherUser || isStaffNoticeRecipient) {
-      const noticeCount = isTeacherUser ? (myProfile?.stats?.notices_count ?? 0) : 0;
+      const noticeCount = myProfile?.stats?.notices_count ?? 0;
       items.push({
         id: "notices",
         label: noticeCount > 0 ? `Notices (${noticeCount})` : "Notices",
@@ -492,7 +492,7 @@ export default function ProfileAndDirectoryPage() {
                             Official Notices
                           </div>
                           <div className="text-xs font-bold text-[#010440] mt-1 tabular-nums">
-                            {isTeacherUser
+                            {(myProfile.stats?.notices_count ?? 0) > 0 || isTeacherUser
                               ? `${myProfile.stats?.notices_count ?? 0} Active Notices`
                               : "View Notices & PDFs"}
                           </div>

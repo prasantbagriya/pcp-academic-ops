@@ -1289,6 +1289,9 @@ final class GovernanceController extends Controller
                     'ca_status' => $hasCaStatusCol ? strtoupper((string) ($l->ca_status ?: 'DRAFT')) : 'DRAFT',
                     'notice_sent_at' => $l->notice_sent_at?->toIso8601String(),
                 ])->values()->all(),
+                'cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+                    ? (bool) (OperationalPolicy::current()->cl_deduction_enabled ?? true)
+                    : true,
             ],
         ]);
     }

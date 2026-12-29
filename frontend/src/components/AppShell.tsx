@@ -191,7 +191,14 @@ const NAV_ITEMS: NavItem[] = [
     mobileLabel: "Notices",
     group: "Governance & Workflows",
     icon: <FileText className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
-    permissions: ["notices_self", "notices_dispatch", "resolutions_approval"],
+    permissions: [
+      "notices_self",
+      "notices_dispatch",
+      "resolutions_approval",
+      "floor_manager",
+      "building_incharge",
+      "ocs_scheduler",
+    ],
   },
   {
     href: "/mail",

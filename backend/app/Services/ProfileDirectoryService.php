@@ -12,6 +12,7 @@ use App\Models\EodTeachingLog;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
+use App\Models\StaffNotice;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use Carbon\Carbon;
@@ -422,11 +423,19 @@ final class ProfileDirectoryService
     private function buildProfileStats(?User $user, ?Faculty $faculty, ?int $viewerWingCampusId = null, bool $onlyPublished = false): array
     {
         if ($faculty === null) {
+            $staffNoticesCount = ($user !== null && \Illuminate\Support\Facades\Schema::hasTable('staff_notices'))
+                ? StaffNotice::query()
+                    ->activeForProfileAndReports()
+                    ->where('recipient_user_id', $user->id)
+                    ->when($viewerWingCampusId !== null, fn ($q) => $q->visibleInWing($viewerWingCampusId))
+                    ->count()
+                : 0;
+
             return [
                 'total_scheduled_tasks' => 0,
                 'eod_submitted_count' => 0,
                 'open_resolutions_count' => 0,
-                'notices_count' => 0,
+                'notices_count' => $staffNoticesCount,
             ];
         }
 

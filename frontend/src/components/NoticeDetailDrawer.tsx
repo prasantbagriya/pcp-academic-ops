@@ -594,15 +594,15 @@ function NoticeDetailDrawerBody({
         </div>
       )}
 
-      {/* Teacher Objection / Reply Thread */}
+      {/* Objection / Reply Thread */}
       {n.teacher_reply_text && (
         <div className="px-3.5 py-2.5 rounded-md bg-[#EEF2FF] border border-[#3B4FBF]/30 text-xs text-[#010440]">
           <div className="font-bold flex items-center gap-1.5">
             <MessageSquareWarning className="w-3.5 h-3.5 text-[#3B4FBF]" />
             <span>
               {mode === "admin"
-                ? `Teacher Objection / Reply (${n.faculty?.faculty_code || "TEACHER"} · ${
-                    n.faculty?.name || "Faculty"
+                ? `Objection / Reply (${n.faculty?.faculty_code || "RECIPIENT"} · ${
+                    n.faculty?.name || "Member"
                   })`
                 : `Your Objection / Reply${
                     n.reply_status === "OBJECTION_PENDING"

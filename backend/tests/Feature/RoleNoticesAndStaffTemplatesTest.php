@@ -297,5 +297,30 @@ final class RoleNoticesAndStaffTemplatesTest extends TestCase
         $this->assertSame(0, \Illuminate\Support\Facades\DB::table('faculty_penalty_entries')->count());
         $this->assertSame(3, StaffNotice::query()->count());
         $this->assertTrue(NoticeTemplate::query()->where('target_role', 'SCHEDULER')->exists());
+
+        // AuditTrail recorded across issue -> objection -> AH decision -> acknowledge
+        $this->assertTrue(\App\Models\AuditTrail::query()->where('action', 'STAFF_NOTICE_ISSUED')->exists());
+        $this->assertTrue(\App\Models\AuditTrail::query()->where('action', 'STAFF_NOTICE_OBJECTION_SUBMITTED')->exists());
+        $this->assertTrue(\App\Models\AuditTrail::query()->where('action', 'STAFF_NOTICE_REJECTED_BY_AH')->exists());
+        $this->assertTrue(\App\Models\AuditTrail::query()->where('action', 'STAFF_NOTICE_ACKNOWLEDGED')->exists());
+
+        // Academic Head / issuer notified when staff submitted objection
+        $this->assertTrue(
+            \App\Models\NotificationLog::query()
+                ->where('event_type', 'STAFF_NOTICE_OBJECTION')
+                ->where('user_id', $this->wingAdminParc->id)
+                ->exists()
+        );
+
+        // Staff profile stats reflect active staff notices count
+        Sanctum::actingAs($this->buildingParc);
+        $this->getJson('/api/v1/profile')
+            ->assertOk()
+            ->assertJsonPath('data.profile.stats.notices_count', 1);
+
+        // Super Admin cannot hard-delete staff user who has StaffNotice history
+        Sanctum::actingAs($this->superAdmin);
+        $this->deleteJson("/api/v1/admin/users/{$this->buildingParc->id}")
+            ->assertStatus(422);
     }
 }

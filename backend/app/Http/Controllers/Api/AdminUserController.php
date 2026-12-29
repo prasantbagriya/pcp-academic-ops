@@ -20,6 +20,7 @@ use App\Models\OfficeComplianceScore;
 use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
 use App\Models\SchedulePublication;
+use App\Models\StaffNotice;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\TeacherPunctualityFlag;
@@ -1008,6 +1009,7 @@ final class AdminUserController extends Controller
                 || MonitoringLog::query()->where('logged_by_user_id', $lockedUser->id)->orWhere('corrected_by_user_id', $lockedUser->id)->exists()
                 || PunctualityObjection::query()->where('reviewed_by_user_id', $lockedUser->id)->exists()
                 || TeacherNotice::query()->where('issued_by_user_id', $lockedUser->id)->exists()
+                || (Schema::hasTable('staff_notices') && StaffNotice::query()->where('recipient_user_id', $lockedUser->id)->orWhere('issued_by_user_id', $lockedUser->id)->orWhere('ah_reviewed_by_user_id', $lockedUser->id)->exists())
                 || FloorInchargeWarning::query()->where('floor_user_id', $lockedUser->id)->orWhere('issued_by_user_id', $lockedUser->id)->exists()
                 || FloorMissedEscalation::query()->where('floor_user_id', $lockedUser->id)->orWhere('resolved_by_user_id', $lockedUser->id)->exists()
                 || OfficeComplianceScore::query()->where('evaluator_user_id', $lockedUser->id)->exists()

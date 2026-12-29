@@ -338,11 +338,11 @@ export default function SettingsPage() {
           weekly_flag_require_both: weeklyRequireBoth,
           floor_submission_window_minutes: Number(floorWindowMinutes),
           cl_deduction_enabled: clDeductionEnabled,
-          penalty_points_per_half_cl: clDeductionEnabled ? Number(penaltyPointsPerHalfCl || 9) : 9,
-          penalty_cl_step: clDeductionEnabled ? Number(penaltyClStep || 0.5) : 0.5,
-          penalty_carry_forward_enabled: clDeductionEnabled ? penaltyCarryForwardEnabled : false,
-          penalty_cycle_day: clDeductionEnabled ? Number(penaltyCycleDay || 10) : 10,
-          ca_dispatch_day: autoSendCaEnabled ? Number(caDispatchDay || 1) : 1,
+          penalty_points_per_half_cl: Number(penaltyPointsPerHalfCl) >= 1 ? Number(penaltyPointsPerHalfCl) : 9,
+          penalty_cl_step: Number(penaltyClStep) >= 0.25 ? Number(penaltyClStep) : 0.5,
+          penalty_carry_forward_enabled: penaltyCarryForwardEnabled,
+          penalty_cycle_day: Number(penaltyCycleDay) >= 1 ? Number(penaltyCycleDay) : 10,
+          ca_dispatch_day: Number(caDispatchDay) >= 1 ? Number(caDispatchDay) : 1,
           ca_dispatch_time: caDispatchTime || "09:00",
           auto_send_ca_enabled: autoSendCaEnabled,
           auto_notice_on_late_approval: autoNoticeOnLateApproval,
@@ -1986,7 +1986,7 @@ export default function SettingsPage() {
                 </div>
               )}
 
-              {/* Section 4: Per-Wing Threshold Overrides */}
+              {/* Section 5: Lecture Plan Tracking Rules */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">

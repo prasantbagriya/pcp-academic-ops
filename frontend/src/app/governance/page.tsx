@@ -371,6 +371,7 @@ export default function GovernancePage() {
   // Penalties state
   const [penaltyEntries, setPenaltyEntries] = useState<PenaltyEntryItem[]>([]);
   const [monthlyLedgers, setMonthlyLedgers] = useState<MonthlyLedgerItem[]>([]);
+  const [clDeductionEnabled, setClDeductionEnabled] = useState(true);
   const [dispatchNotices, setDispatchNotices] = useState(false);
 
   // Leaves & Coverage state
@@ -467,10 +468,12 @@ export default function GovernancePage() {
           data: {
             entries: PenaltyEntryItem[];
             monthly_ledgers: MonthlyLedgerItem[];
+            cl_deduction_enabled?: boolean;
           };
         }>(`/governance/penalties?billing_month=${encodeURIComponent(billingMonth)}`);
         setPenaltyEntries(res.data.entries || []);
         setMonthlyLedgers(res.data.monthly_ledgers || []);
+        setClDeductionEnabled(res.data.cl_deduction_enabled !== false);
       } else if (tab === "leaves" && canAccessLeaves) {
         const [lvRes, covRes] = await Promise.all([
           apiRequest<{
@@ -2035,6 +2038,11 @@ export default function GovernancePage() {
         {/* TAB 2: PENALTY & CL LEDGER */}
         {tab === "penalties" && canManagePenalties && (
           <div className="space-y-4">
+            {!clDeductionEnabled && (
+              <div className="px-3.5 py-2.5 rounded-md border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-950">
+                CL Deduction: OFF (Teachers Only) — Approved fault points keep tracking normally, with 0 CL deducted and no automatic CL notices. Toggle anytime in Settings &amp; Policies (Section 3).
+              </div>
+            )}
             {/* KPI Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               <button
