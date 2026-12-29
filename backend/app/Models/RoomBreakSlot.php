@@ -14,6 +14,8 @@ final class RoomBreakSlot extends Model
         'building_id',
         'room_id',
         'schedule_date',
+        'effective_from',
+        'effective_to',
         'break_kind',
         'label',
         'start_time',
@@ -27,6 +29,8 @@ final class RoomBreakSlot extends Model
     {
         return [
             'schedule_date' => 'date',
+            'effective_from' => 'date',
+            'effective_to' => 'date',
             'duration_minutes' => 'integer',
             'is_active' => 'boolean',
         ];

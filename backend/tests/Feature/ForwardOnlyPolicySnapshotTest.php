@@ -457,4 +457,127 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
         $this->getJson('/api/v1/admin/settings')->assertOk();
     }
+
+    public function test_faculty_norms_staff_scope_and_recurring_room_breaks_stay_frozen_for_past_dates(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 29, 10, 0, 0, 'Asia/Kolkata'));
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+
+        // 1. Create a second building + room so we can move the Floor Incharge today
+        $b5 = Building::query()->create([
+            'campus_id' => $this->parc->id,
+            'code' => 'B99',
+            'name' => 'Block 99',
+            'sort_order' => 99,
+        ]);
+        $this->room->update(['floor_label' => 'Ground Floor']);
+        $this->floorUser->assigned_building_id = $this->b4->id;
+        $this->floorUser->assigned_floor = 'Ground Floor';
+        $this->floorUser->assigned_floors = ['Ground Floor'];
+        $this->floorUser->save();
+        $this->floorUser->assignedBuildings()->sync([$this->b4->id]);
+
+        // Create yesterday (2026-12-28) & today (2026-12-29) unlogged tasks in B4 Ground Floor
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-28',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'Batch Y',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-29',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'Batch T',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        // Create recurring room break for B4-01 (13:00-13:40) on 2026-12-28 (yesterday), then edit on 2026-12-29 (today)
+        Carbon::setTestNow(Carbon::create(2026, 12, 28, 10, 0, 0, 'Asia/Kolkata'));
+        $breakRes = $this->postJson('/api/v1/ocs/room-breaks', [
+            'room_id' => $this->room->id,
+            'break_kind' => 'LUNCH_BREAK',
+            'label' => 'Old Lunch',
+            'start_time' => '13:00',
+            'end_time' => '13:40',
+        ])->assertCreated();
+        $breakId = (int) $breakRes->json('data.room_break.id');
+        Carbon::setTestNow(Carbon::create(2026, 12, 29, 10, 0, 0, 'Asia/Kolkata'));
+
+        // 2. Move Floor Incharge from B4 Ground Floor -> B5 First Floor today
+        $this->putJson("/api/v1/admin/users/{$this->floorUser->id}", [
+            'assigned_building_ids' => [$b5->id],
+            'assigned_floors' => ['First Floor'],
+        ])->assertOk();
+
+        // Change Faculty norm from 480 -> 240 and disable monitoring today
+        $this->faculty->update([
+            'min_daily_duty_minutes' => 240,
+            'monitoring_enabled' => false,
+        ]);
+
+        // Edit recurring break today -> should version (soft-close old on 2026-12-28, new from 2026-12-29)
+        $this->putJson("/api/v1/ocs/room-breaks/{$breakId}", [
+            'label' => 'New Lunch',
+            'start_time' => '13:30',
+            'end_time' => '14:15',
+        ])->assertOk();
+
+        // Verify Faculty duty norm freeze: yesterday=480 & monitoring=true, today=240 & monitoring=false
+        $dutySvc = app(\App\Services\DutyHoursCalculatorService::class);
+        $yDuty = $dutySvc->buildDailyAnalytics('2026-12-28', $this->parc->id, $this->faculty->id);
+        $tDuty = $dutySvc->buildDailyAnalytics('2026-12-29', $this->parc->id, $this->faculty->id);
+        $this->assertSame(480, $yDuty['faculty_audits'][0]['base_norm_minutes']);
+        $this->assertTrue((bool) $yDuty['faculty_audits'][0]['monitoring_enabled']);
+        $this->assertSame(240, $tDuty['faculty_audits'][0]['base_norm_minutes']);
+        $this->assertFalse((bool) $tDuty['faculty_audits'][0]['monitoring_enabled']);
+
+        // Verify Floor Incharge scope freeze: yesterday's unlogged B4 task stays assigned to floorUser, today's does NOT
+        $acc = app(\App\Services\FloorAccountabilityReportService::class)->buildWeeklyReport(
+            viewer: $this->superAdmin,
+            targetFloorUserId: $this->floorUser->id,
+            dateFrom: '2026-12-28',
+            dateTo: '2026-12-29',
+            campusFilterId: $this->parc->id,
+        );
+        $dailyByDate = collect($acc['daily_rows'])->keyBy('date');
+        $this->assertSame(1, $dailyByDate['2026-12-28']['assigned_slots']);
+        $this->assertSame(0, $dailyByDate['2026-12-29']['assigned_slots']);
+
+        // Verify recurring RoomBreakSlot versioning: yesterday keeps Old Lunch (13:00-13:40), today gets New Lunch (13:30-14:15)
+        $rbSvc = app(\App\Services\RoomBreakSlotService::class);
+        $yBreaks = $rbSvc->effectiveBreaksByRoomIds([$this->room->id], '2026-12-28')[$this->room->id] ?? [];
+        $tBreaks = $rbSvc->effectiveBreaksByRoomIds([$this->room->id], '2026-12-29')[$this->room->id] ?? [];
+        $this->assertCount(1, $yBreaks);
+        $this->assertSame('Old Lunch', $yBreaks[0]['label']);
+        $this->assertSame('13:00', $yBreaks[0]['start_time']);
+        $this->assertCount(1, $tBreaks);
+        $this->assertSame('New Lunch', $tBreaks[0]['label']);
+        $this->assertSame('13:30', $tBreaks[0]['start_time']);
+
+        // Verify DspTrackingEngineService::defaultPeriodMinutesForCampus respects dated snapshots
+        $this->putJson('/api/v1/admin/settings', $this->basePolicyPayload([
+            'effective_from' => '2026-12-29',
+            'default_period_minutes' => 95,
+        ]))->assertOk();
+        $this->assertSame(80, \App\Services\DspTrackingEngineService::defaultPeriodMinutesForCampus($this->parc->id, '2026-12-28'));
+        $this->assertSame(95, \App\Services\DspTrackingEngineService::defaultPeriodMinutesForCampus($this->parc->id, '2026-12-29'));
+    }
 }

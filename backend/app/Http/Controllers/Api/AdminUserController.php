@@ -22,6 +22,7 @@ use App\Models\PunctualityObjection;
 use App\Models\Room;
 use App\Models\SchedulePublication;
 use App\Models\StaffNotice;
+use App\Models\StaffScopeSnapshot;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\TeacherPunctualityFlag;
@@ -408,6 +409,9 @@ final class AdminUserController extends Controller
             if ($roomIds !== [] && Schema::hasTable('user_room_assignments')) {
                 $user->assignedRooms()->sync($roomIds);
             }
+            if (in_array($user->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true)) {
+                StaffScopeSnapshot::recordForToday($user->fresh(['assignedBuildings', 'assignedRooms']), $actor->id);
+            }
 
             if (! empty($validated['faculty_id'])) {
                 $linkedFac = Faculty::query()
@@ -746,6 +750,13 @@ final class AdminUserController extends Controller
             $hasMultiFloors,
             $oldSnapshot
         ): void {
+            // Capture pre-change scope snapshot BEFORE mutating any attribute on $targetUser.
+            $scopeDirty = in_array($targetUser->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true)
+                || in_array($nextRole, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true);
+            if ($scopeDirty) {
+                StaffScopeSnapshot::ensureBaseline($targetUser, $actor->id);
+            }
+
             if (array_key_exists('name', $validated)) {
                 $targetUser->name = trim($validated['name']);
             }
@@ -835,6 +846,9 @@ final class AdminUserController extends Controller
             }
             if ($hasMultiRooms && Schema::hasTable('user_room_assignments')) {
                 $targetUser->assignedRooms()->sync($nextRoomIds);
+            }
+            if ($scopeDirty) {
+                StaffScopeSnapshot::recordForToday($targetUser->fresh(['assignedBuildings', 'assignedRooms']), $actor->id);
             }
 
             $linkedFaculty = Faculty::query()->where('user_id', $targetUser->id)->first();
@@ -1047,8 +1061,14 @@ final class AdminUserController extends Controller
         $oldActive = (bool) $targetUser->is_active;
 
         DB::transaction(function () use ($actor, $targetUser, $nextActive, $oldActive): void {
+            if (in_array($targetUser->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true)) {
+                StaffScopeSnapshot::ensureBaseline($targetUser, $actor->id);
+            }
             $targetUser->is_active = $nextActive;
             $targetUser->save();
+            if (in_array($targetUser->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true)) {
+                StaffScopeSnapshot::recordForToday($targetUser->fresh(['assignedBuildings', 'assignedRooms']), $actor->id);
+            }
 
             if (! $nextActive) {
                 $targetUser->tokens()->delete();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -473,10 +474,17 @@ final class OperationalPolicy extends Model
                     : self::captureCurrentTaskTypesMap());
         }
 
-        return OperationalPolicySnapshot::query()->updateOrCreate(
+        $existing = DateFilter::eq(OperationalPolicySnapshot::query(), 'effective_from', $effectiveFrom)->first();
+        if ($existing !== null) {
+            $existing->update($attrs);
+
+            return $existing->fresh();
+        }
+
+        return OperationalPolicySnapshot::query()->create(array_merge(
             ['effective_from' => $effectiveFrom],
             $attrs,
-        );
+        ));
     }
 
     /**

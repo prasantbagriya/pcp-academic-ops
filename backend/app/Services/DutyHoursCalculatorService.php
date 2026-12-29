@@ -8,6 +8,7 @@ use App\Enums\ScheduleStatus;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\FacultyNormSnapshot;
 use App\Models\OperationalPolicy;
 use App\Models\TaskTypeOption;
 use App\Support\DateFilter;
@@ -66,6 +67,7 @@ final class DutyHoursCalculatorService
             ->keyBy('id');
 
         $leaveMap = $this->leaveService->activeLeavesMapForDate($scheduleDate);
+        FacultyNormSnapshot::preloadForFacultyIds($allFaculty->keys()->map(static fn ($id): int => (int) $id)->all());
 
         foreach ($tasksByFaculty as $facId => $tasks) {
             /** @var Faculty|null $faculty */
@@ -83,11 +85,12 @@ final class DutyHoursCalculatorService
 
             $facLeave = $this->leaveService->matchLeaveFromMap($leaveMap, (int) $facId, null, $scheduleDate);
             $leaveWeight = $facLeave?->dayWeight() ?? 0.0;
-            $effectiveNormMin = $faculty->is_hod_excluded
+            $normSnap = FacultyNormSnapshot::effectiveForFacultyOnDate($faculty, $scheduleDate);
+            $effectiveNormMin = $normSnap['is_hod_excluded']
                 ? 0
-                : max(0, (int) round($faculty->min_daily_duty_minutes * max(0.0, 1.0 - $leaveWeight)));
+                : max(0, (int) round($normSnap['min_daily_duty_minutes'] * max(0.0, 1.0 - $leaveWeight)));
 
-            $auditedForNorm = $faculty->include_in_low_duty_audit && ! $faculty->is_hod_excluded && $effectiveNormMin > 0;
+            $auditedForNorm = $normSnap['include_in_low_duty_audit'] && ! $normSnap['is_hod_excluded'] && $effectiveNormMin > 0;
             $deficitMinutes = $auditedForNorm
                 ? max(0, $effectiveNormMin - $effective['admin_effective_working_minutes'])
                 : 0;
@@ -134,7 +137,7 @@ final class DutyHoursCalculatorService
                 'effective_duty_minutes' => $effective['admin_effective_working_minutes'],
                 'effective_duty_hours' => round($effective['admin_effective_working_minutes'] / 60, 2),
                 'norm_minutes' => $effectiveNormMin,
-                'base_norm_minutes' => $faculty->min_daily_duty_minutes,
+                'base_norm_minutes' => $normSnap['min_daily_duty_minutes'],
                 'on_leave' => $facLeave !== null,
                 'leave_type' => $facLeave?->leave_type,
                 'leave_scope' => $facLeave?->leave_scope,
@@ -143,8 +146,8 @@ final class DutyHoursCalculatorService
                 'deficit_hours' => round($deficitMinutes / 60, 2),
                 'low_duty_category' => $category,
                 'audited_for_norm' => $auditedForNorm,
-                'is_hod_excluded' => $faculty->is_hod_excluded,
-                'monitoring_enabled' => $faculty->monitoring_enabled,
+                'is_hod_excluded' => $normSnap['is_hod_excluded'],
+                'monitoring_enabled' => $normSnap['monitoring_enabled'],
                 'has_clash' => $hasClash,
             ];
 

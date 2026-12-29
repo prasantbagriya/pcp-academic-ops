@@ -53,6 +53,31 @@ final class Faculty extends Model
         'visibility_mode' => 'WING_SCOPED',
     ];
 
+    protected static function booted(): void
+    {
+        static::updating(static function (self $faculty): void {
+            if ($faculty->isDirty([
+                'min_daily_duty_minutes',
+                'monitoring_enabled',
+                'include_in_low_duty_audit',
+                'is_hod_excluded',
+            ])) {
+                FacultyNormSnapshot::ensureBaselineFromOriginal($faculty, auth()->id());
+            }
+        });
+
+        static::updated(static function (self $faculty): void {
+            if ($faculty->wasChanged([
+                'min_daily_duty_minutes',
+                'monitoring_enabled',
+                'include_in_low_duty_audit',
+                'is_hod_excluded',
+            ])) {
+                FacultyNormSnapshot::recordForDate($faculty, null, auth()->id());
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [

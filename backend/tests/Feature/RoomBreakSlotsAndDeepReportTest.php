@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\ClashDetectionService;
 use App\Services\CrossWingBreakAnalysisService;
 use App\Services\RoomBreakSlotService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
@@ -51,6 +52,7 @@ final class RoomBreakSlotsAndDeepReportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Carbon::setTestNow(Carbon::create(2026, 12, 16, 10, 0, 0, 'Asia/Kolkata'));
 
         $this->parc = Campus::query()->create([
             'code' => 'PARC',
@@ -165,6 +167,12 @@ final class RoomBreakSlotsAndDeepReportTest extends TestCase
             'min_daily_duty_minutes' => 480,
             'is_active' => true,
         ]);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     public function test_room_break_crud_wing_isolation_and_date_override_precedence(): void

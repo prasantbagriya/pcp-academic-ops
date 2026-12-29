@@ -46,9 +46,10 @@ final class DspTrackingEngineService
      * Resolve configured default period/lecture duration (minutes) for a wing,
      * falling back to Global OperationalPolicy (`default_period_minutes`) then 80.
      */
-    public static function defaultPeriodMinutesForCampus(?int $campusId = null): int
+    public static function defaultPeriodMinutesForCampus(?int $campusId = null, ?string $dateYmd = null): int
     {
-        $bucket = $campusId !== null && $campusId > 0 ? (string) $campusId : 'global';
+        $dateKey = $dateYmd !== null ? substr(trim($dateYmd), 0, 10) : 'current';
+        $bucket = ($campusId !== null && $campusId > 0 ? (string) $campusId : 'global').'|'.$dateKey;
         $cache = app()->bound('pcp.memo.default_period_minutes')
             ? (array) app()->make('pcp.memo.default_period_minutes')
             : [];
@@ -59,7 +60,9 @@ final class DspTrackingEngineService
         $globalDefault = 80;
         $policy = null;
         if (Schema::hasTable('operational_policies')) {
-            $policy = OperationalPolicy::current();
+            $policy = $dateYmd !== null
+                ? OperationalPolicy::forDate($dateKey)
+                : OperationalPolicy::current();
             if (Schema::hasColumn('operational_policies', 'default_period_minutes')) {
                 $rawGlobal = (int) ($policy->default_period_minutes ?? 80);
                 $globalDefault = max(20, min(240, $rawGlobal > 0 ? $rawGlobal : 80));
@@ -70,7 +73,7 @@ final class DspTrackingEngineService
         if ($campusId !== null && $campusId > 0 && Schema::hasTable('campuses') && Schema::hasColumn('campuses', 'default_period_minutes')) {
             $campus = Campus::query()->find($campusId);
             if ($campus !== null) {
-                $resolved = $campus->effectiveDefaultPeriodMinutes($policy);
+                $resolved = $campus->effectiveDefaultPeriodMinutes($policy, $dateYmd !== null ? $dateKey : null);
             }
         }
 

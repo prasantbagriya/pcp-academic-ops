@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
+use App\Models\FacultyDprTask;
+use App\Models\OcsSlot;
 use App\Models\Room;
 use App\Models\RoomBreakSlot;
 use App\Services\RoomBreakSlotService;
@@ -14,6 +16,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 final class RoomBreakSlotController extends Controller
@@ -82,6 +85,7 @@ final class RoomBreakSlotController extends Controller
             'room_ids' => ['nullable', 'array', 'min:1'],
             'room_ids.*' => ['integer', 'exists:rooms,id'],
             'schedule_date' => ['nullable', 'date_format:Y-m-d'],
+            'effective_from' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.now('Asia/Kolkata')->toDateString()],
             'break_kind' => ['required', 'string', Rule::in(['LUNCH_BREAK', 'CLASS_BREAK', 'SHORT_BREAK'])],
             'label' => ['nullable', 'string', 'max:80'],
             'start_time' => ['required', 'date_format:H:i'],
@@ -129,28 +133,53 @@ final class RoomBreakSlotController extends Controller
             ? trim((string) $validated['label'])
             : $this->breakService->defaultLabel($breakKind);
         $scheduleDate = ! empty($validated['schedule_date']) ? (string) $validated['schedule_date'] : null;
+        $hasEffCols = Schema::hasColumn('room_break_slots', 'effective_from');
+        $effectiveFrom = ($scheduleDate === null && $hasEffCols)
+            ? (! empty($validated['effective_from']) ? (string) $validated['effective_from'] : now('Asia/Kolkata')->toDateString())
+            : null;
         $isActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : true;
 
         $created = [];
-        DB::transaction(function () use ($rooms, $scheduleDate, $breakKind, $label, $startTime, $endTime, $duration, $isActive, $request, &$created): void {
+        DB::transaction(function () use ($rooms, $scheduleDate, $effectiveFrom, $hasEffCols, $breakKind, $label, $startTime, $endTime, $duration, $isActive, $request, &$created): void {
             foreach ($rooms as $room) {
-                $slot = RoomBreakSlot::query()->updateOrCreate(
-                    [
+                $slotAttrs = [
+                    'campus_id' => $room->campus_id,
+                    'building_id' => $room->building_id,
+                    'label' => $label,
+                    'duration_minutes' => $duration,
+                    'is_active' => $isActive,
+                    'created_by_user_id' => $request->user()->id,
+                ];
+                if ($hasEffCols && $scheduleDate === null) {
+                    $slotAttrs['effective_from'] = $effectiveFrom;
+                    $slotAttrs['effective_to'] = null;
+                }
+                $matchQuery = RoomBreakSlot::query()
+                    ->where('room_id', $room->id)
+                    ->where('break_kind', $breakKind)
+                    ->where('start_time', $startTime)
+                    ->where('end_time', $endTime);
+                if ($scheduleDate === null) {
+                    $matchQuery->whereNull('schedule_date')->where('is_active', true);
+                    if ($hasEffCols) {
+                        $matchQuery->whereNull('effective_to');
+                    }
+                } else {
+                    DateFilter::eq($matchQuery, 'schedule_date', $scheduleDate);
+                }
+                $existingSlot = $matchQuery->first();
+                if ($existingSlot !== null) {
+                    $existingSlot->update($slotAttrs);
+                    $slot = $existingSlot;
+                } else {
+                    $slot = RoomBreakSlot::query()->create(array_merge([
                         'room_id' => $room->id,
                         'schedule_date' => $scheduleDate,
                         'break_kind' => $breakKind,
                         'start_time' => $startTime,
                         'end_time' => $endTime,
-                    ],
-                    [
-                        'campus_id' => $room->campus_id,
-                        'building_id' => $room->building_id,
-                        'label' => $label,
-                        'duration_minutes' => $duration,
-                        'is_active' => $isActive,
-                        'created_by_user_id' => $request->user()->id,
-                    ],
-                );
+                    ], $slotAttrs));
+                }
                 $created[] = $slot->load(['campus:id,code', 'building:id,code', 'room:id,room_no,floor_label']);
 
                 AuditTrail::query()->create([
@@ -209,33 +238,71 @@ final class RoomBreakSlotController extends Controller
 
         $old = $roomBreakSlot->toArray();
         $nextKind = strtoupper((string) ($validated['break_kind'] ?? $roomBreakSlot->break_kind));
-        $roomBreakSlot->update([
-            'schedule_date' => array_key_exists('schedule_date', $validated) ? ($validated['schedule_date'] ?: null) : $roomBreakSlot->schedule_date,
-            'break_kind' => $nextKind,
-            'label' => array_key_exists('label', $validated)
-                ? (trim((string) ($validated['label'] ?? '')) !== '' ? trim((string) $validated['label']) : $this->breakService->defaultLabel($nextKind))
-                : $roomBreakSlot->label,
-            'start_time' => $nextStart,
-            'end_time' => $nextEnd,
-            'duration_minutes' => $this->breakService->toMinutes($nextEnd) - $this->breakService->toMinutes($nextStart),
-            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $roomBreakSlot->is_active,
-        ]);
+        $nextScheduleDate = array_key_exists('schedule_date', $validated) ? ($validated['schedule_date'] ?: null) : $roomBreakSlot->schedule_date?->toDateString();
+        $nextLabel = array_key_exists('label', $validated)
+            ? (trim((string) ($validated['label'] ?? '')) !== '' ? trim((string) $validated['label']) : $this->breakService->defaultLabel($nextKind))
+            : $roomBreakSlot->label;
+        $nextDuration = $this->breakService->toMinutes($nextEnd) - $this->breakService->toMinutes($nextStart);
+        $nextActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : (bool) $roomBreakSlot->is_active;
+
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $yesterdayIst = Carbon::createFromFormat('Y-m-d', $todayIst, 'Asia/Kolkata')->subDay()->toDateString();
+        $hasEffCols = Schema::hasColumn('room_break_slots', 'effective_from');
+        $isRecurringWithPast = $hasEffCols
+            && $roomBreakSlot->schedule_date === null
+            && ($roomBreakSlot->effective_from === null || $roomBreakSlot->effective_from->toDateString() < $todayIst)
+            && $this->roomHasPastHistory((int) $roomBreakSlot->room_id, $yesterdayIst);
+
+        $activeResult = $roomBreakSlot;
+        if ($isRecurringWithPast) {
+            DB::transaction(function () use ($roomBreakSlot, $yesterdayIst, $todayIst, $nextScheduleDate, $nextKind, $nextLabel, $nextStart, $nextEnd, $nextDuration, $nextActive, $request, &$activeResult): void {
+                $roomBreakSlot->update([
+                    'is_active' => false,
+                    'effective_to' => $yesterdayIst,
+                ]);
+                $activeResult = RoomBreakSlot::query()->create([
+                    'campus_id' => $roomBreakSlot->campus_id,
+                    'building_id' => $roomBreakSlot->building_id,
+                    'room_id' => $roomBreakSlot->room_id,
+                    'schedule_date' => $nextScheduleDate,
+                    'effective_from' => $nextScheduleDate === null ? $todayIst : null,
+                    'effective_to' => null,
+                    'break_kind' => $nextKind,
+                    'label' => $nextLabel,
+                    'start_time' => $nextStart,
+                    'end_time' => $nextEnd,
+                    'duration_minutes' => $nextDuration,
+                    'is_active' => $nextActive,
+                    'created_by_user_id' => $request->user()->id,
+                ]);
+            });
+        } else {
+            $roomBreakSlot->update([
+                'schedule_date' => $nextScheduleDate,
+                'break_kind' => $nextKind,
+                'label' => $nextLabel,
+                'start_time' => $nextStart,
+                'end_time' => $nextEnd,
+                'duration_minutes' => $nextDuration,
+                'is_active' => $nextActive,
+            ]);
+        }
 
         AuditTrail::query()->create([
             'actor_user_id' => $request->user()->id,
             'entity_type' => 'RoomBreakSlot',
-            'entity_id' => $roomBreakSlot->id,
-            'action' => 'UPDATE_ROOM_BREAK',
+            'entity_id' => $activeResult->id,
+            'action' => $isRecurringWithPast ? 'VERSION_ROOM_BREAK' : 'UPDATE_ROOM_BREAK',
             'old_values' => $old,
-            'new_values' => $roomBreakSlot->fresh()->toArray(),
+            'new_values' => $activeResult->fresh()->toArray(),
             'created_at' => now(),
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => 'Room break updated.',
+            'message' => $isRecurringWithPast ? 'Room break updated forward-only (past dates preserved).' : 'Room break updated.',
             'data' => [
-                'room_break' => $this->breakService->serialize($roomBreakSlot->fresh(['campus:id,code', 'building:id,code', 'room:id,room_no,floor_label'])),
+                'room_break' => $this->breakService->serialize($activeResult->fresh(['campus:id,code', 'building:id,code', 'room:id,room_no,floor_label'])),
             ],
         ]);
     }
@@ -252,6 +319,37 @@ final class RoomBreakSlotController extends Controller
 
         $old = $roomBreakSlot->toArray();
         $id = $roomBreakSlot->id;
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $yesterdayIst = Carbon::createFromFormat('Y-m-d', $todayIst, 'Asia/Kolkata')->subDay()->toDateString();
+        $hasEffCols = Schema::hasColumn('room_break_slots', 'effective_from');
+
+        if (
+            $hasEffCols
+            && $roomBreakSlot->schedule_date === null
+            && ($roomBreakSlot->effective_from === null || $roomBreakSlot->effective_from->toDateString() < $todayIst)
+            && $this->roomHasPastHistory((int) $roomBreakSlot->room_id, $yesterdayIst)
+        ) {
+            $roomBreakSlot->update([
+                'is_active' => false,
+                'effective_to' => $yesterdayIst,
+            ]);
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'RoomBreakSlot',
+                'entity_id' => $id,
+                'action' => 'ARCHIVE_ROOM_BREAK',
+                'old_values' => $old,
+                'new_values' => $roomBreakSlot->fresh()->toArray(),
+                'reason' => 'Soft-closed from today so past dates remain unchanged.',
+                'created_at' => now(),
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Room break closed from today (past dates preserved).',
+            ]);
+        }
+
         $roomBreakSlot->delete();
 
         AuditTrail::query()->create([
@@ -267,5 +365,15 @@ final class RoomBreakSlotController extends Controller
             'success' => true,
             'message' => 'Room break slot removed.',
         ]);
+    }
+
+    private function roomHasPastHistory(int $roomId, string $yesterdayIst): bool
+    {
+        if ($roomId <= 0) {
+            return false;
+        }
+
+        return DateFilter::lte(FacultyDprTask::query()->where('room_id', $roomId), 'schedule_date', $yesterdayIst)->exists()
+            || DateFilter::lte(OcsSlot::query()->where('room_id', $roomId), 'schedule_date', $yesterdayIst)->exists();
     }
 }

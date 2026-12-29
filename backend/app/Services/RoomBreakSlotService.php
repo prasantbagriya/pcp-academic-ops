@@ -29,16 +29,50 @@ final class RoomBreakSlotService
             return [];
         }
 
-        $rows = RoomBreakSlot::query()
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $hasEffCols = Schema::hasColumn('room_break_slots', 'effective_from')
+            && Schema::hasColumn('room_break_slots', 'effective_to');
+
+        $query = RoomBreakSlot::query()
             ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,floor_label'])
-            ->whereIn('room_id', $cleanIds)
-            ->where('is_active', true)
-            ->where(function ($q) use ($scheduleDate): void {
-                $q->whereNull('schedule_date')
-                    ->orWhere(fn ($sub) => DateFilter::eq($sub, 'schedule_date', $scheduleDate));
-            })
-            ->orderBy('start_time')
-            ->get();
+            ->whereIn('room_id', $cleanIds);
+
+        if ($hasEffCols) {
+            $query->where(function ($q) use ($scheduleDate, $todayIst): void {
+                // Past dates also retain soft-closed recurring breaks whose [effective_from, effective_to] covers $scheduleDate.
+                $q->where(function ($sub) use ($scheduleDate): void {
+                    $sub->whereNotNull('schedule_date')
+                        ->where('is_active', true)
+                        ->tap(fn ($dq) => DateFilter::eq($dq, 'schedule_date', $scheduleDate));
+                })->orWhere(function ($sub) use ($scheduleDate, $todayIst): void {
+                    $sub->whereNull('schedule_date')
+                        ->where(function ($ef) use ($scheduleDate): void {
+                            $ef->whereNull('effective_from')
+                                ->orWhere(fn ($d) => DateFilter::lte($d, 'effective_from', $scheduleDate));
+                        })
+                        ->where(function ($et) use ($scheduleDate): void {
+                            $et->whereNull('effective_to')
+                                ->orWhere(fn ($d) => DateFilter::gte($d, 'effective_to', $scheduleDate));
+                        });
+                    if ($scheduleDate >= $todayIst) {
+                        $sub->where('is_active', true);
+                    } else {
+                        // Exclude soft-closed rows that never had an effective_to boundary.
+                        $sub->where(function ($act): void {
+                            $act->where('is_active', true)->orWhereNotNull('effective_to');
+                        });
+                    }
+                });
+            });
+        } else {
+            $query->where('is_active', true)
+                ->where(function ($q) use ($scheduleDate): void {
+                    $q->whereNull('schedule_date')
+                        ->orWhere(fn ($sub) => DateFilter::eq($sub, 'schedule_date', $scheduleDate));
+                });
+        }
+
+        $rows = $query->orderBy('start_time')->get();
 
         return $this->resolveEffectiveFromCollection($rows);
     }

@@ -582,10 +582,26 @@ final class ReportBuilderService
 
             $taskDates = $reportableFacTasks->pluck('schedule_date')->map(fn ($d) => $d?->toDateString())->filter()->unique()->all();
             $workingUnits = 0.0;
+            $normTotalMin = 0;
+            $anyMonitoring = false;
+            $allHodExcluded = $taskDates !== [];
+            \App\Models\FacultyNormSnapshot::preloadForFacultyIds([(int) $f->id]);
             foreach ($taskDates as $dStr) {
-                $workingUnits += max(0.0, 1.0 - ($leaveWeightByDate[$dStr] ?? 0.0));
+                $dayNorm = \App\Models\FacultyNormSnapshot::effectiveForFacultyOnDate($f, $dStr);
+                if ($dayNorm['monitoring_enabled']) {
+                    $anyMonitoring = true;
+                }
+                if (! $dayNorm['is_hod_excluded']) {
+                    $allHodExcluded = false;
+                    $dayWork = max(0.0, 1.0 - ($leaveWeightByDate[$dStr] ?? 0.0));
+                    $workingUnits += $dayWork;
+                    $normTotalMin += (int) round($dayNorm['min_daily_duty_minutes'] * $dayWork);
+                }
             }
-            $normTotalMin = $f->is_hod_excluded ? 0 : (int) round($f->min_daily_duty_minutes * $workingUnits);
+            if ($taskDates === []) {
+                $allHodExcluded = (bool) $f->is_hod_excluded;
+                $anyMonitoring = (bool) $f->monitoring_enabled;
+            }
 
             $heldCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
             $eodCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
@@ -597,7 +613,7 @@ final class ReportBuilderService
             )->count();
 
             $complianceStatus = 'COMPLIANT';
-            if ($f->is_hod_excluded || ! $f->monitoring_enabled) {
+            if ($allHodExcluded || ! $anyMonitoring) {
                 $complianceStatus = 'EXEMPT';
             } elseif ($clashCount > 0) {
                 $complianceStatus = 'CLASH';

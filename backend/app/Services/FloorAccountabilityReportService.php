@@ -12,9 +12,11 @@ use App\Models\Building;
 use App\Models\FacultyDprTask;
 use App\Models\FacultyLeave;
 use App\Models\FloorCoverageOverride;
+use App\Models\FacultyNormSnapshot;
 use App\Models\FloorInchargeWarning;
 use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
+use App\Models\StaffScopeSnapshot;
 use App\Models\User;
 use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
@@ -120,10 +122,9 @@ final class FloorAccountabilityReportService
             : $periodEnd->toDateString();
 
         $tasksQuery = FacultyDprTask::query()
-            ->with(['campus', 'building', 'room', 'monitoringLog.logger', 'monitoringLog.corrector'])
+            ->with(['campus', 'building', 'room', 'faculty', 'monitoringLog.logger', 'monitoringLog.corrector'])
             ->where('status', ScheduleStatus::PUBLISHED->value)
             ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
-            ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
             ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderBy('schedule_date')
             ->orderBy('start_time');
@@ -138,6 +139,19 @@ final class FloorAccountabilityReportService
         }
 
         $periodTasks = $tasksQuery->get();
+        $taskFacIds = $periodTasks->pluck('faculty_id')->filter()->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+        FacultyNormSnapshot::preloadForFacultyIds($taskFacIds);
+        $staffSnapIds = $floorUsers->pluck('id')->merge($buildingIncharges->pluck('id'))->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+        StaffScopeSnapshot::preloadForUserIds($staffSnapIds);
+
+        $periodTasks = $periodTasks->filter(function (FacultyDprTask $t): bool {
+            if ($t->faculty === null) {
+                return false;
+            }
+
+            return FacultyNormSnapshot::effectiveForFacultyOnDate($t->faculty, $t->schedule_date->toDateString())['monitoring_enabled'];
+        })->values();
+
         if ($isBuildingViewer) {
             $periodTasks = $periodTasks->filter(function (FacultyDprTask $t) use ($viewer, $biCoveringIds): bool {
                 if (in_array((int) $t->building_id, $biCoveringIds, true)) {
@@ -379,14 +393,12 @@ final class FloorAccountabilityReportService
 
         $buildingInchargesComparison = $relevantBuildingIncharges->map(function (User $bi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $floorUsers, $allScopedWarnings, $userLeaveContext): array {
             $biBuildingIds = $bi->effectiveAccessibleBuildingIds();
-            $scoped = $biBuildingIds === []
-                ? collect()
-                : $periodTasks->filter(function (FacultyDprTask $t) use ($bi): bool {
-                    $tFloor = $t->room?->floor_label
-                        ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
+            $scoped = $periodTasks->filter(function (FacultyDprTask $t) use ($bi): bool {
+                $tFloor = $t->room?->floor_label
+                    ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
 
-                    return $bi->matchesAssignedScope($t->building_id, $tFloor, $t->room_id, $t->campus_id);
-                })->values();
+                return StaffScopeSnapshot::matchesScopeOnDate($bi, $t->schedule_date->toDateString(), $t->building_id, $tFloor, $t->room_id, $t->campus_id);
+            })->values();
             $biWarningsIssued = $allScopedWarnings->where('issued_by_user_id', $bi->id)->count();
             $biUncoveredFaults = $allScopedWarnings
                 ->where('floor_user_id', $bi->id)
@@ -433,14 +445,12 @@ final class FloorAccountabilityReportService
         $detailLeaveCtx = null;
         if ($selectedBuildingIncharge !== null) {
             $biBuildings = $selectedBuildingIncharge->effectiveAccessibleBuildingIds();
-            $detailTasks = $biBuildings === []
-                ? collect()
-                : $detailTasks->filter(function (FacultyDprTask $t) use ($selectedBuildingIncharge): bool {
-                    $tFloor = $t->room?->floor_label
-                        ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
+            $detailTasks = $detailTasks->filter(function (FacultyDprTask $t) use ($selectedBuildingIncharge): bool {
+                $tFloor = $t->room?->floor_label
+                    ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
 
-                    return $selectedBuildingIncharge->matchesAssignedScope($t->building_id, $tFloor, $t->room_id, $t->campus_id);
-                })->values();
+                return StaffScopeSnapshot::matchesScopeOnDate($selectedBuildingIncharge, $t->schedule_date->toDateString(), $t->building_id, $tFloor, $t->room_id, $t->campus_id);
+            })->values();
             $detailWarningsCount = $biBuildings === []
                 ? 0
                 : $allScopedWarnings->whereIn('building_id', $biBuildings)->count();
@@ -569,7 +579,7 @@ final class FloorAccountabilityReportService
         $taskFloor = $t->room?->floor_label
             ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
 
-        return $floorUser->matchesAssignedScope($t->building_id, $taskFloor, $t->room_id, $t->campus_id);
+        return StaffScopeSnapshot::matchesScopeOnDate($floorUser, $t->schedule_date->toDateString(), $t->building_id, $taskFloor, $t->room_id, $t->campus_id);
     }
 
     /**
