@@ -99,7 +99,7 @@ final class FacultyDprController extends Controller
         $tasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
         $coveredTasks = $allFetchedTasks->where('faculty_id', '!=', $faculty->id)->values();
 
-        $analytics = $this->dutyService->buildDailyAnalytics($date, $wingCampusId, $faculty->id);
+        $analytics = $this->dutyService->buildDailyAnalytics($date, $wingCampusId, $faculty->id, $isTeacherViewer);
         $facultyAudit = collect($analytics['faculty_audits'])
             ->firstWhere('faculty_id', $faculty->id);
 

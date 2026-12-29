@@ -136,6 +136,10 @@ export default function LoginPage() {
     script.defer = true;
     script.dataset.pcpCaptcha = "turnstile";
     script.onload = renderWidget;
+    script.onerror = () => {
+      setTurnstileToken("");
+      setError("Unable to load security verification widget. Please check your connection and reload.");
+    };
     document.head.appendChild(script);
   }, [captchaCfg, mode, phoneStep]);
 
@@ -229,6 +233,14 @@ export default function LoginPage() {
         navigateClientHref(defaultRouteForUser(res.data.user), router);
       }
     } catch (err) {
+      if (captchaCfg?.provider === "turnstile" && window.turnstile && turnstileWidgetIdRef.current) {
+        try {
+          window.turnstile.reset?.(turnstileWidgetIdRef.current);
+        } catch {
+          // ignore reset errors
+        }
+        setTurnstileToken("");
+      }
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
@@ -321,6 +333,14 @@ export default function LoginPage() {
       setPhoneInfo(`If an active account is linked to ${lookup.data.masked_phone}, a mobile SMS OTP has been sent.`);
       setPhoneStep("verify");
     } catch (err) {
+      if (captchaCfg?.provider === "turnstile" && window.turnstile && turnstileWidgetIdRef.current) {
+        try {
+          window.turnstile.reset?.(turnstileWidgetIdRef.current);
+        } catch {
+          // ignore reset errors
+        }
+        setTurnstileToken("");
+      }
       setResetError(err instanceof Error ? err.message : "Failed to start mobile verification.");
     } finally {
       setResetBusy(false);

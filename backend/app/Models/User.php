@@ -384,6 +384,11 @@ final class User extends Authenticatable
             return null;
         }
 
+        $explicitGlobal = strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
+        if ($this->role === UserRole::SCHEDULER && $explicitGlobal) {
+            return null;
+        }
+
         if (
             ! $this->isGlobalVisibility()
             || $this->role === UserRole::SCHEDULER

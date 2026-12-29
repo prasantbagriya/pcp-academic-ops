@@ -257,6 +257,13 @@ final class QuestionPaperTaskController extends Controller
             'question_count' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ]);
 
+        if ($task->status === 'VERIFIED') {
+            return response()->json([
+                'success' => false,
+                'message' => 'This question paper is already verified and locked.',
+            ], 422);
+        }
+
         $nowIst = Carbon::now(QuestionPaperTaskService::TZ);
         $dueIst = $task->due_at->copy()->setTimezone(QuestionPaperTaskService::TZ);
         // Preserve original submission punctuality when an already-submitted paper's note/link is updated later.
@@ -267,18 +274,15 @@ final class QuestionPaperTaskController extends Controller
         $lateMins = $isLate ? max(1, (int) ceil($dueIst->diffInSeconds($effectiveSubmitIst) / 60)) : 0;
         $newStatus = $isLate ? 'SUBMITTED_LATE' : 'SUBMITTED_ON_TIME';
 
-        $effectiveLateMins = $task->status === 'VERIFIED'
-            ? (int) $task->late_by_minutes
-            : ($isLate ? ($task->submitted_at !== null ? (int) $task->late_by_minutes : $lateMins) : 0);
+        $effectiveLateMins = $isLate ? ($task->submitted_at !== null ? (int) $task->late_by_minutes : $lateMins) : 0;
 
-        $isAlreadyVerified = $task->status === 'VERIFIED';
         $task->update([
-            'status' => $isAlreadyVerified ? 'VERIFIED' : $newStatus,
+            'status' => $newStatus,
             'submitted_at' => $task->submitted_at ?? QuestionPaperTaskService::toStorageTz($nowIst),
             'late_by_minutes' => $effectiveLateMins,
-            'submission_note' => (! $isAlreadyVerified && isset($data['submission_note'])) ? trim($data['submission_note']) : $task->submission_note,
-            'submission_link' => (! $isAlreadyVerified && isset($data['submission_link']) && trim($data['submission_link']) !== '') ? trim($data['submission_link']) : $task->submission_link,
-            'question_count' => (! $isAlreadyVerified && isset($data['question_count'])) ? (int) $data['question_count'] : $task->question_count,
+            'submission_note' => isset($data['submission_note']) ? trim($data['submission_note']) : $task->submission_note,
+            'submission_link' => (isset($data['submission_link']) && trim($data['submission_link']) !== '') ? trim($data['submission_link']) : $task->submission_link,
+            'question_count' => isset($data['question_count']) ? (int) $data['question_count'] : $task->question_count,
         ]);
 
         if ($effectiveLateMins > 0) {

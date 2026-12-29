@@ -353,7 +353,11 @@ final class ScheduleTextSetService
             $sourceDate,
         )->orderBy('start_time')->get();
 
-        if ($mode === 'REPLACE_SCOPE') {
+        // Only clear target-date room breaks in REPLACE_SCOPE when cloning a full campus or full building
+        // (or when source actually defines breaks for the target rooms) so single-division clones never wipe
+        // another division's room breaks on shared rooms.
+        $isDivisionOnlyClone = $divisionId !== null && $divisionId > 0 && ($buildingCode === null || trim($buildingCode) === '');
+        if ($mode === 'REPLACE_SCOPE' && ! $isDivisionOnlyClone) {
             DateFilter::eq(
                 RoomBreakSlot::query()
                     ->where('is_active', true)

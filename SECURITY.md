@@ -1,21 +1,14 @@
-# Security Policy
-
-## Supported Versions
-
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+# Security Policy — PCP Academic Ops
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
+Please report security issues privately to the repository owners / Super Admin team rather than opening a public GitHub issue:
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+- Do **not** include live credentials, API tokens, student/faculty PII, or database dumps in bug reports.
+- Include affected route/component, reproduction steps, impact assessment, and any suggested fix.
+- We aim to acknowledge reports within 48 hours and prioritize fixes for critical authentication, authorization, or data-exposure issues immediately.
+
+## Security Expectations
+
+- All production environments run with `APP_DEBUG=false`, `SESSION_ENCRYPT=true`, `CACHE_STORE=database` (or Redis), `ADMIN_REQUIRE_MFA=true`, HTTPS enforced, and additive-only database migrations per `AGENTS.md`.
+- See [docs/BACKUP_RESTORE_AND_ROLLBACK.md](docs/BACKUP_RESTORE_AND_ROLLBACK.md) for deployment hardening and recovery procedures.

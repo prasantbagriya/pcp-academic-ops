@@ -48,9 +48,27 @@ final class SettingsAndGovernanceController extends Controller
         $effectiveToday->setRelation('updatedBy', $policy->updatedBy);
         $wingCampusId = $request->user()->wingRestrictedCampusId();
 
+        $payload = $this->serializePolicyResponse($effectiveToday, $wingCampusId);
+        if (! $request->user()->isSuperAdmin()) {
+            unset(
+                $payload['updated_by'],
+                $payload['scheduled_changes'],
+                $payload['staff_cl_deduction_enabled'],
+                $payload['staff_penalty_points_per_half_cl'],
+                $payload['staff_penalty_cl_step'],
+                $payload['staff_penalty_carry_forward_enabled'],
+                $payload['staff_penalty_cycle_day'],
+                $payload['ca_dispatch_day'],
+                $payload['ca_dispatch_time'],
+                $payload['auto_send_ca_enabled'],
+                $payload['auto_notice_on_late_approval'],
+                $payload['dsp_penalize_unexcused_lag'],
+            );
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $this->serializePolicyResponse($effectiveToday, $wingCampusId),
+            'data' => $payload,
         ]);
     }
 
@@ -326,24 +344,29 @@ final class SettingsAndGovernanceController extends Controller
                 ?? OperationalPolicy::captureCurrentWingPoliciesMap();
             foreach ($wingInputs as $wp) {
                 $cid = (string) ((int) $wp['campus_id']);
+                $prevWing = is_array($nextWingMap[$cid] ?? null) ? $nextWingMap[$cid] : [];
                 $nextWingMap[$cid] = [
-                    'lunch_window_start' => $wp['lunch_window_start'] ?: null,
-                    'lunch_window_end' => $wp['lunch_window_end'] ?: null,
-                    'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $wp) && $wp['lunch_break_enabled'] !== null
-                        ? filter_var($wp['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN)
-                        : null,
-                    'mid_break_max_minutes' => array_key_exists('mid_break_max_minutes', $wp) && $wp['mid_break_max_minutes'] !== null
-                        ? (int) $wp['mid_break_max_minutes']
-                        : null,
-                    'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $wp) && $wp['cross_wing_transit_max_minutes'] !== null
-                        ? (int) $wp['cross_wing_transit_max_minutes']
-                        : null,
-                    'lunch_break_late_alert_minutes' => array_key_exists('lunch_break_late_alert_minutes', $wp) && $wp['lunch_break_late_alert_minutes'] !== null
-                        ? (int) $wp['lunch_break_late_alert_minutes']
-                        : null,
+                    'lunch_window_start' => array_key_exists('lunch_window_start', $wp)
+                        ? ($wp['lunch_window_start'] ?: null)
+                        : ($prevWing['lunch_window_start'] ?? null),
+                    'lunch_window_end' => array_key_exists('lunch_window_end', $wp)
+                        ? ($wp['lunch_window_end'] ?: null)
+                        : ($prevWing['lunch_window_end'] ?? null),
+                    'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $wp)
+                        ? ($wp['lunch_break_enabled'] === null ? null : filter_var($wp['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN))
+                        : ($prevWing['lunch_break_enabled'] ?? null),
+                    'mid_break_max_minutes' => array_key_exists('mid_break_max_minutes', $wp)
+                        ? ($wp['mid_break_max_minutes'] !== null ? (int) $wp['mid_break_max_minutes'] : null)
+                        : ($prevWing['mid_break_max_minutes'] ?? null),
+                    'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $wp)
+                        ? ($wp['cross_wing_transit_max_minutes'] !== null ? (int) $wp['cross_wing_transit_max_minutes'] : null)
+                        : ($prevWing['cross_wing_transit_max_minutes'] ?? null),
+                    'lunch_break_late_alert_minutes' => array_key_exists('lunch_break_late_alert_minutes', $wp)
+                        ? ($wp['lunch_break_late_alert_minutes'] !== null ? (int) $wp['lunch_break_late_alert_minutes'] : null)
+                        : ($prevWing['lunch_break_late_alert_minutes'] ?? null),
                     'default_period_minutes' => array_key_exists('default_period_minutes', $wp) && $wp['default_period_minutes'] !== null
                         ? (int) $wp['default_period_minutes']
-                        : ($nextWingMap[$cid]['default_period_minutes'] ?? null),
+                        : ($prevWing['default_period_minutes'] ?? null),
                 ];
             }
 
@@ -732,8 +755,8 @@ final class SettingsAndGovernanceController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function (Campus $c) use ($globalPolicy, $hasSlotsTable, $hasSlotEffCols, $replacementsByCampus, $todayIst): array {
-                $eff = $c->effectiveBreakPolicy($globalPolicy, $todayIst);
+            ->map(function (Campus $c) use ($globalPolicy, $hasSlotsTable, $hasSlotEffCols, $replacementsByCampus, $policyDate): array {
+                $eff = $c->effectiveBreakPolicy($globalPolicy, $policyDate);
                 $slots = $hasSlotsTable
                     ? $c->wingTimeSlots->map(function (WingTimeSlot $s) use ($hasSlotEffCols): array {
                         $start = substr((string) $s->start_time, 0, 5);
@@ -814,13 +837,14 @@ final class SettingsAndGovernanceController extends Controller
     {
         $user = $request->user();
         $wingCampusId = $user->wingRestrictedCampusId();
+        $todayIst = now('Asia/Kolkata')->toDateString();
         $validated = $request->validate([
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'label' => ['nullable', 'string', 'max:64'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
-            'effective_from' => ['nullable', 'date_format:Y-m-d'],
+            'effective_from' => ['nullable', 'date_format:Y-m-d', "after_or_equal:{$todayIst}"],
         ]);
 
         $campusId = (int) $validated['campus_id'];
@@ -925,11 +949,12 @@ final class SettingsAndGovernanceController extends Controller
             ], 403);
         }
 
+        $todayIst = now('Asia/Kolkata')->toDateString();
         $validated = $request->validate([
             'new_start_time' => ['required', 'date_format:H:i'],
             'new_end_time' => ['required', 'date_format:H:i', 'after:new_start_time'],
             'new_label' => ['nullable', 'string', 'max:64'],
-            'effective_from' => ['required', 'date_format:Y-m-d'],
+            'effective_from' => ['required', 'date_format:Y-m-d', "after_or_equal:{$todayIst}"],
             'reason' => ['nullable', 'string', 'max:255'],
             'apply_to_existing_schedules' => ['sometimes', 'boolean'],
         ]);
@@ -1237,10 +1262,16 @@ final class SettingsAndGovernanceController extends Controller
         $campus = Campus::query()->findOrFail($campusId);
         $hasPeriodCol = Schema::hasColumn('campuses', 'default_period_minutes');
         $oldValues = $campus->only($hasPeriodCol ? ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled', 'default_period_minutes'] : ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled']);
+        OperationalPolicy::ensureBaselineSnapshot($user->id);
+
+        $wingMap = OperationalPolicy::wingPoliciesMapForDate($effectiveFrom)
+            ?? OperationalPolicy::captureCurrentWingPoliciesMap();
+        $cidKey = (string) $campus->id;
+        $prevWingSnap = is_array($wingMap[$cidKey] ?? null) ? $wingMap[$cidKey] : [];
         $updates = [
             'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $validated)
                 ? ($validated['lunch_break_enabled'] === null ? null : filter_var($validated['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN))
-                : $campus->lunch_break_enabled,
+                : (array_key_exists('lunch_break_enabled', $prevWingSnap) ? $prevWingSnap['lunch_break_enabled'] : $campus->lunch_break_enabled),
         ];
         if (array_key_exists('lunch_window_start', $validated) || array_key_exists('lunch_window_end', $validated)) {
             $updates['lunch_window_start'] = $ws ?: null;
@@ -1251,12 +1282,7 @@ final class SettingsAndGovernanceController extends Controller
                 ? (int) $validated['default_period_minutes']
                 : null;
         }
-        OperationalPolicy::ensureBaselineSnapshot($user->id);
-
-        $wingMap = OperationalPolicy::wingPoliciesMapForDate($effectiveFrom)
-            ?? OperationalPolicy::captureCurrentWingPoliciesMap();
-        $cidKey = (string) $campus->id;
-        $wingMap[$cidKey] = array_merge($wingMap[$cidKey] ?? [], $updates);
+        $wingMap[$cidKey] = array_merge($prevWingSnap, $updates);
 
         if (! $isFutureScheduled) {
             $campus->update($updates);

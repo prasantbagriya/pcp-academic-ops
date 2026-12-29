@@ -314,8 +314,14 @@ final class SchedulePublicationService
                     ?? 1);
 
                 $campuses = Campus::query()->where('is_active', true)->get();
+                $calendarService = app(AcademicCalendarService::class);
                 foreach ($campuses as $campus) {
                     if ($this->isInitialDispatchedFor($tomorrowIst, $campus->id)) {
+                        continue;
+                    }
+
+                    $holiday = $calendarService->activeDayOnDate($tomorrowIst, $campus->id);
+                    if ($holiday !== null && $holiday->blocksOperations()) {
                         continue;
                     }
 
@@ -571,12 +577,24 @@ final class SchedulePublicationService
 
         $dispatchedGroups = 0;
         $grouped = $pending->groupBy(fn (SchedulePublication $p): string => $p->schedule_date->toDateString().'::'.($p->campus_id ?? 'ALL'));
+        $calendarService = app(AcademicCalendarService::class);
 
         foreach ($grouped as $items) {
             /** @var SchedulePublication $latestItem */
             $latestItem = $items->last();
             $scheduleDate = $latestItem->schedule_date->toDateString();
             $campusId = $latestItem->campus_id;
+
+            // Skip dispatching queued teacher alerts if the target date was subsequently locked as a full-day holiday.
+            $holiday = $calendarService->activeDayOnDate($scheduleDate, $campusId);
+            if ($holiday !== null && $holiday->blocksOperations()) {
+                SchedulePublication::query()->whereIn('id', $items->pluck('id'))->update([
+                    'notifications_dispatched' => true,
+                    'notifications_dispatched_at' => now(),
+                ]);
+
+                continue;
+            }
 
             // If already dispatched by an overlapping publication, just mark redundant rows flushed
             $alreadyDone = $this->isInitialDispatchedFor($scheduleDate, $campusId);

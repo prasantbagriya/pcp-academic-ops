@@ -869,7 +869,16 @@ final class DeepAuditRemediationTest extends TestCase
             'date_from' => $today,
             'date_to' => $today,
         ]);
-        $this->assertCount(1, $adminReport['tables']['daily_attendance']);
+        $this->assertCount(0, $adminReport['tables']['daily_attendance']);
+
+        $adminDraftPreview = app(\App\Services\ReportBuilderService::class)->buildOverview($admin, [
+            'scope' => 'FACULTY',
+            'faculty_id' => $this->faculty->id,
+            'date_from' => $today,
+            'date_to' => $today,
+            'include_drafts' => true,
+        ]);
+        $this->assertCount(1, $adminDraftPreview['tables']['daily_attendance']);
 
         // 3. ProfileDirectoryService hides DRAFT task count from teacher AND flags IST-overdue paper
         $teacherProfile = app(\App\Services\ProfileDirectoryService::class)->serializeFacultyProfile($this->faculty, $teacher, true);

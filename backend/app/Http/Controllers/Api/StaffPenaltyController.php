@@ -11,6 +11,7 @@ use App\Models\StaffPenaltyEntry;
 use App\Models\StaffPenaltyMonthlyLedger;
 use App\Models\StaffPenaltyRule;
 use App\Models\User;
+use App\Services\DualNotificationService;
 use App\Services\StaffPenaltyLedgerService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -415,6 +416,296 @@ final class StaffPenaltyController extends Controller
         return response($pdf->output(), 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => "attachment; filename=\"PCP_Staff_CL_Statement_{$roleCode}_{$user->id}_{$month}.pdf\"",
+        ]);
+    }
+
+    public function caLedgersIndex(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        $rawMonth = trim((string) ($request->query('billing_month') ?: now('Asia/Kolkata')->format('Y-m')));
+        if (! $this->isValidBillingMonth($rawMonth)) {
+            return response()->json(['success' => false, 'message' => 'Invalid billing_month format. Use YYYY-MM (01–12).'], 422);
+        }
+
+        $cfg = $this->penaltyService->policyConfig($rawMonth);
+        $wingCampusId = $actor->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can view only their assigned wing.'], 403);
+        }
+        $effectiveCampusId = $wingCampusId ?? ($requestedCampusId !== null && $requestedCampusId > 0 ? $requestedCampusId : null);
+        $caStatusFilter = strtoupper(trim((string) $request->query('ca_status', 'ALL')));
+
+        if (! Schema::hasTable('staff_penalty_monthly_ledgers')) {
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'billing_month' => $rawMonth,
+                    'staff_cl_deduction_enabled' => $cfg['enabled'],
+                    'points_per_half_cl' => $cfg['points_per_half_cl'],
+                    'summary' => [
+                        'total_staff' => 0,
+                        'sent_to_ca_count' => 0,
+                        'approved_count' => 0,
+                        'returned_count' => 0,
+                        'draft_count' => 0,
+                        'total_cl_deducted' => 0.0,
+                    ],
+                    'rows' => [],
+                ],
+            ]);
+        }
+
+        $allLedgers = StaffPenaltyMonthlyLedger::query()
+            ->with([
+                'recipient:id,name,role,campus_id,department,assigned_floor',
+                'recipient.campus:id,code,name',
+                'recipient.assignedBuilding:id,code,campus_id',
+                'recipient.assignedBuildings:id,code,campus_id',
+                'caReviewedBy:id,name',
+            ])
+            ->where('billing_month', $rawMonth)
+            ->when($effectiveCampusId !== null, static function ($q) use ($effectiveCampusId): void {
+                $q->whereHas('recipient', static function ($uq) use ($effectiveCampusId): void {
+                    $uq->where('campus_id', $effectiveCampusId)
+                        ->orWhereHas('assignedBuilding', fn ($bq) => $bq->where('campus_id', $effectiveCampusId))
+                        ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('campus_id', $effectiveCampusId));
+                });
+            })
+            ->orderBy('recipient_role')
+            ->orderBy('id')
+            ->get();
+
+        $userIds = $allLedgers->pluck('recipient_user_id')->filter()->unique()->values()->all();
+        $entriesByUser = ($userIds !== [] && Schema::hasTable('staff_penalty_entries'))
+            ? StaffPenaltyEntry::query()
+                ->whereIn('recipient_user_id', $userIds)
+                ->where('billing_month', $rawMonth)
+                ->where('status', 'ACTIVE')
+                ->orderBy('entry_date')
+                ->get()
+                ->groupBy('recipient_user_id')
+            : collect();
+
+        $summary = [
+            'total_staff' => $allLedgers->count(),
+            'sent_to_ca_count' => 0,
+            'approved_count' => 0,
+            'returned_count' => 0,
+            'draft_count' => 0,
+            'total_cl_deducted' => 0.0,
+        ];
+        $rows = [];
+        foreach ($allLedgers as $l) {
+            $st = strtoupper((string) ($l->ca_status ?: 'DRAFT'));
+            match ($st) {
+                'SENT_TO_CA' => $summary['sent_to_ca_count']++,
+                'APPROVED' => $summary['approved_count']++,
+                'RETURNED' => $summary['returned_count']++,
+                default => $summary['draft_count']++,
+            };
+            $summary['total_cl_deducted'] = round($summary['total_cl_deducted'] + (float) $l->cl_deducted, 2);
+
+            if ($caStatusFilter !== '' && $caStatusFilter !== 'ALL' && $st !== $caStatusFilter) {
+                continue;
+            }
+
+            $uEntries = $entriesByUser->get($l->recipient_user_id, collect());
+            $reasons = $uEntries
+                ->map(static fn (StaffPenaltyEntry $e): string => "{$e->rule_name}: +{$e->total_points} pt")
+                ->implode('; ');
+            $bldCodes = $l->recipient?->assignedBuildings?->pluck('code')->filter()->all() ?? [];
+            if ($bldCodes === [] && $l->recipient?->assignedBuilding?->code) {
+                $bldCodes = [$l->recipient->assignedBuilding->code];
+            }
+
+            $rows[] = [
+                'id' => $l->id,
+                'recipient_user_id' => $l->recipient_user_id,
+                'recipient_name' => $l->recipient?->name ?? 'Staff',
+                'recipient_role' => $l->recipient_role,
+                'recipient_role_label' => $l->recipient?->role?->label() ?? $l->recipient_role,
+                'campus_code' => $l->recipient?->campus?->code ?? '—',
+                'building_codes' => implode(', ', $bldCodes),
+                'billing_month' => $l->billing_month,
+                'opening_carry_forward_points' => (int) $l->opening_carry_forward_points,
+                'month_fault_points' => (int) $l->month_fault_points,
+                'gross_points' => (int) $l->gross_points,
+                'points_per_half_cl' => (int) $l->points_per_half_cl,
+                'cl_deducted' => (float) $l->cl_deducted,
+                'closing_carry_forward_points' => (int) $l->closing_carry_forward_points,
+                'ca_status' => $st,
+                'sent_to_ca_at' => $l->sent_to_ca_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($l->sent_to_ca_at ? ' IST' : ''),
+                'ca_reviewed_at' => $l->ca_reviewed_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($l->ca_reviewed_at ? ' IST' : ''),
+                'ca_reviewed_by_name' => $l->caReviewedBy?->name,
+                'ca_remarks' => $l->ca_remarks,
+                'custom_ah_note' => $l->custom_ah_note,
+                'reasons_summary' => $reasons,
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'billing_month' => $rawMonth,
+                'staff_cl_deduction_enabled' => $cfg['enabled'],
+                'points_per_half_cl' => $cfg['points_per_half_cl'],
+                'summary' => $summary,
+                'rows' => $rows,
+            ],
+        ]);
+    }
+
+    public function sendStaffMonthlyToCa(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        if (! $actor->isSuperAdmin()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: only Super Admin can send staff monthly statements to CA.'], 403);
+        }
+
+        $data = $request->validate([
+            'billing_month' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'custom_ah_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $month = (string) $data['billing_month'];
+        $campusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
+        $note = trim((string) ($data['custom_ah_note'] ?? ''));
+
+        try {
+            $this->penaltyService->generateMonthlyLedgers($month, $actor, $campusId);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        $sentCount = 0;
+        DB::transaction(function () use ($month, $campusId, $note, $actor, &$sentCount): void {
+            $query = StaffPenaltyMonthlyLedger::query()
+                ->where('billing_month', $month)
+                ->whereIn('ca_status', ['DRAFT', 'RETURNED'])
+                ->when($campusId !== null && $campusId > 0, static function ($q) use ($campusId): void {
+                    $q->whereHas('recipient', static function ($uq) use ($campusId): void {
+                        $uq->where('campus_id', $campusId)
+                            ->orWhereHas('assignedBuilding', fn ($bq) => $bq->where('campus_id', $campusId))
+                            ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('campus_id', $campusId));
+                    });
+                })
+                ->lockForUpdate();
+
+            foreach ($query->get() as $ledger) {
+                $ledger->update([
+                    'ca_status' => 'SENT_TO_CA',
+                    'sent_to_ca_at' => now(),
+                    'sent_to_ca_by_user_id' => $actor->id,
+                    'custom_ah_note' => $note !== '' ? $note : $ledger->custom_ah_note,
+                ]);
+                AuditTrail::query()->create([
+                    'actor_user_id' => $actor->id,
+                    'entity_type' => 'StaffPenaltyMonthlyLedger',
+                    'entity_id' => $ledger->id,
+                    'action' => 'STAFF_LEDGER_SENT_TO_CA',
+                    'old_values' => ['ca_status' => 'DRAFT'],
+                    'new_values' => ['ca_status' => 'SENT_TO_CA', 'billing_month' => $month],
+                    'reason' => $note !== '' ? $note : "Dispatched staff monthly statement ({$month}) to CA.",
+                ]);
+                $sentCount++;
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => $sentCount > 0
+                ? "{$sentCount} staff monthly statement(s) sent to CA for {$month}."
+                : "No draft or returned staff statements found to send for {$month}.",
+            'sent_count' => $sentCount,
+        ]);
+    }
+
+    public function reviewStaffCaLedger(Request $request, StaffPenaltyMonthlyLedger $ledger): JsonResponse
+    {
+        $actor = $request->user();
+        if (! $actor->hasPermission('ca_payroll_approval')) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: CA payroll permission required.'], 403);
+        }
+
+        $data = $request->validate([
+            'decision' => ['required', Rule::in(['APPROVED', 'RETURNED'])],
+            'remarks' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $decision = (string) $data['decision'];
+        $remarks = trim((string) ($data['remarks'] ?? ''));
+        if ($decision === 'RETURNED' && mb_strlen($remarks) < 3) {
+            return response()->json(['success' => false, 'message' => 'Please enter a clear query reason when returning a statement.'], 422);
+        }
+
+        $conflict = null;
+        DB::transaction(function () use ($ledger, $actor, $decision, $remarks, &$conflict): void {
+            $locked = StaffPenaltyMonthlyLedger::query()->whereKey($ledger->id)->lockForUpdate()->first();
+            if ($locked === null) {
+                $conflict = [404, 'Staff monthly statement not found.'];
+
+                return;
+            }
+            $prevStatus = strtoupper((string) ($locked->ca_status ?: 'DRAFT'));
+            if ($prevStatus !== 'SENT_TO_CA') {
+                $conflict = [409, "Only SENT_TO_CA statements can be reviewed (current status: {$prevStatus})."];
+
+                return;
+            }
+            $locked->update([
+                'ca_status' => $decision,
+                'ca_reviewed_at' => now(),
+                'ca_reviewed_by_user_id' => $actor->id,
+                'ca_remarks' => $remarks !== '' ? $remarks : null,
+            ]);
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'StaffPenaltyMonthlyLedger',
+                'entity_id' => $locked->id,
+                'action' => $decision === 'APPROVED' ? 'STAFF_LEDGER_CA_APPROVED' : 'STAFF_LEDGER_CA_RETURNED',
+                'old_values' => ['ca_status' => $prevStatus],
+                'new_values' => ['ca_status' => $decision, 'ca_remarks' => $remarks !== '' ? $remarks : null],
+                'reason' => $remarks !== '' ? $remarks : "CA marked staff ledger {$decision}.",
+            ]);
+        });
+
+        if ($conflict !== null) {
+            return response()->json(['success' => false, 'message' => $conflict[1]], $conflict[0]);
+        }
+
+        if ($decision === 'RETURNED') {
+            $fresh = $ledger->fresh(['recipient:id,name']);
+            $admins = User::query()
+                ->with('pushSubscriptions')
+                ->where('is_active', true)
+                ->where(static fn ($q) => $q->where('is_super_admin', true)->orWhere('role', UserRole::ADMIN_HEAD->value))
+                ->get();
+            $notif = app(DualNotificationService::class);
+            foreach ($admins as $adm) {
+                $notif->notifyChange(
+                    faculty: null,
+                    targetUser: $adm,
+                    scheduleDate: now('Asia/Kolkata')->toDateString(),
+                    eventType: 'STAFF_CA_QUERY',
+                    eventLabel: 'CA Query (Staff CL)',
+                    title: "CA Returned Staff Statement: {$fresh?->recipient?->name} ({$ledger->billing_month})",
+                    reason: $remarks,
+                    changes: [
+                        ['field' => 'Billing Month', 'old' => 'SENT_TO_CA', 'new' => 'RETURNED'],
+                    ],
+                    actor: $actor,
+                    targetUrl: '/governance?tab=staff_penalties',
+                );
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $decision === 'APPROVED'
+                ? 'Staff monthly statement approved by CA.'
+                : 'Query sent back to Super Admin for re-verification.',
+            'data' => $ledger->fresh(),
         ]);
     }
 

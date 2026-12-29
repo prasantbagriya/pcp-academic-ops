@@ -88,16 +88,19 @@ final class SupportCaptchaService
     /**
      * Public non-secret metadata safe to expose via /auth/client-config.
      *
-     * @return array{enabled: bool, required: bool, auth_enabled: bool, provider: string, site_key: string, action: string}
+     * @return array{enabled: bool, required: bool, auth_enabled: bool, misconfigured: bool, provider: string, site_key: string, action: string}
      */
     public function publicConfig(): array
     {
         $enabled = $this->isEnabled();
+        $required = $this->isRequired();
+        $authRequested = $this->isAuthEnabled();
 
         return [
             'enabled' => $enabled,
-            'required' => $this->isRequired(),
-            'auth_enabled' => $enabled && $this->isAuthEnabled(),
+            'required' => $required,
+            'auth_enabled' => $enabled && $authRequested,
+            'misconfigured' => ($required || $authRequested) && ! $enabled,
             'provider' => $enabled ? $this->provider() : '',
             'site_key' => $enabled ? $this->siteKey() : '',
             'action' => $this->expectedAction(),

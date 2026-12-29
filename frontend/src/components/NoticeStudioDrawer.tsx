@@ -185,6 +185,13 @@ function NoticeStudioDrawerBody({
   const [staffRecipientIds, setStaffRecipientIds] = useState<number[]>([]);
   const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
   const [penaltyRules, setPenaltyRules] = useState<SelectablePenaltyRuleItem[]>([]);
+  const [staffPenaltyRules, setStaffPenaltyRules] = useState<
+    Array<{ id: number; code: string; name: string; target_role: string; default_points: number; is_active: boolean }>
+  >([]);
+  const [staffFaultRuleId, setStaffFaultRuleId] = useState<string>("");
+  const canManageStaffFaults = Boolean(
+    user.is_super_admin || user.role === "ADMIN_HEAD" || user.role === "ACADEMIC_HEAD"
+  );
   const [loadingTpl, setLoadingTpl] = useState(true);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
 
@@ -306,6 +313,7 @@ function NoticeStudioDrawerBody({
     setSeverity("INFO");
     setApplyFaultPoints(false);
     setPenaltyRuleId("");
+    setStaffFaultRuleId("");
     setFaultQuantity("1");
     setFaultPointsOverride("");
     setCustomFaultName("");
@@ -373,7 +381,7 @@ function NoticeStudioDrawerBody({
     const r = roleOverride ?? targetRole;
     setLoadingTpl(true);
     try {
-      const [res, rulesRes] = await Promise.all([
+      const [res, rulesRes, staffRulesRes] = await Promise.all([
         apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>(
           `/admin/notice-templates?target_role=${encodeURIComponent(r)}`
         ),
@@ -382,15 +390,31 @@ function NoticeStudioDrawerBody({
               "/governance/penalty-rules/selectable"
             ).catch(() => ({ success: false, data: [] as SelectablePenaltyRuleItem[] }))
           : Promise.resolve({ success: true, data: [] as SelectablePenaltyRuleItem[] }),
+        r !== "TEACHER" && canManageStaffFaults
+          ? apiRequest<{
+              success: boolean;
+              data: Array<{ id: number; code: string; name: string; target_role: string; default_points: number; is_active: boolean }>;
+            }>(`/governance/staff-penalty-rules?target_role=${encodeURIComponent(r)}`).catch(() => ({
+              success: false,
+              data: [] as Array<{ id: number; code: string; name: string; target_role: string; default_points: number; is_active: boolean }>,
+            }))
+          : Promise.resolve({
+              success: true,
+              data: [] as Array<{ id: number; code: string; name: string; target_role: string; default_points: number; is_active: boolean }>,
+            }),
       ]);
       setTemplates(res.data || []);
-      if (r === "TEACHER") setPenaltyRules(rulesRes.data || []);
+      if (r === "TEACHER") {
+        setPenaltyRules(rulesRes.data || []);
+      } else {
+        setStaffPenaltyRules((staffRulesRes.data || []).filter((sr) => sr.is_active));
+      }
     } catch {
       setTemplates([]);
     } finally {
       setLoadingTpl(false);
     }
-  }, [targetRole]);
+  }, [targetRole, canManageStaffFaults]);
 
   useEffect(() => {
     if (presetFacultyId) return;
@@ -738,6 +762,15 @@ function NoticeStudioDrawerBody({
         ah_contact_phone: ahContactPhone.trim() || undefined,
         send_email: sendEmail,
         send_push: sendPush,
+        ...(canManageStaffFaults && applyFaultPoints && (staffFaultRuleId || customFaultName.trim() !== "")
+          ? {
+              apply_fault_points: true,
+              staff_penalty_rule_id: staffFaultRuleId ? Number(staffFaultRuleId) : undefined,
+              fault_quantity: safeFaultQty,
+              fault_points_override: faultPointsOverride.trim() !== "" ? Math.max(1, Math.min(50, Number(faultPointsOverride) || 1)) : undefined,
+              custom_fault_name: !staffFaultRuleId && customFaultName.trim() !== "" ? customFaultName.trim() : undefined,
+            }
+          : {}),
         context: {
           batch_name: ctxBatchName.trim() || undefined,
           slot_window: ctxSlotWindow.trim() || undefined,
@@ -1554,6 +1587,95 @@ function NoticeStudioDrawerBody({
                 </div>
               )}
             </div>
+            )}
+
+            {/* Optional Staff Fault Point Rule Link (separate Staff Fault/CL policy; default OFF = 0 CL) */}
+            {isStaffMode && canManageStaffFaults && (
+              <div className="p-2.5 rounded-[4px] border border-amber-200 bg-amber-50/50 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[#010440] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={applyFaultPoints}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setApplyFaultPoints(checked);
+                        if (checked && !staffFaultRuleId && staffPenaltyRules.length > 0) {
+                          setStaffFaultRuleId(String(staffPenaltyRules[0].id));
+                          setFaultPointsOverride(String(staffPenaltyRules[0].default_points));
+                        }
+                      }}
+                    />
+                    <span>Link Staff Fault Rule (Separate Staff CL Policy)</span>
+                  </label>
+                  <span className="px-2 py-0.5 rounded-[4px] bg-white border border-amber-300 font-mono text-[10px] font-semibold text-amber-900">
+                    Auto-waived if notice rejected
+                  </span>
+                </div>
+                {applyFaultPoints && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <label className="sm:col-span-6 space-y-1">
+                        <span className="block text-[10px] font-semibold text-[#010440]">Staff Fault Rule</span>
+                        <select
+                          value={staffFaultRuleId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setStaffFaultRuleId(val);
+                            const found = staffPenaltyRules.find((sr) => String(sr.id) === val);
+                            if (found) {
+                              setFaultPointsOverride(String(found.default_points));
+                              setCustomFaultName("");
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-medium"
+                        >
+                          <option value="">-- Custom Staff Fault --</option>
+                          {staffPenaltyRules.map((sr) => (
+                            <option key={sr.id} value={sr.id}>
+                              [{sr.code}] {sr.name} (+{sr.default_points}pt)
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="sm:col-span-3 space-y-1">
+                        <span className="block text-[10px] font-semibold text-[#010440]">Qty</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={faultQuantity}
+                          onChange={(e) => setFaultQuantity(e.target.value)}
+                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                        />
+                      </label>
+                      <label className="sm:col-span-3 space-y-1">
+                        <span className="block text-[10px] font-semibold text-[#010440]">Pts / Unit</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          value={faultPointsOverride}
+                          onChange={(e) => setFaultPointsOverride(e.target.value)}
+                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                        />
+                      </label>
+                    </div>
+                    {!staffFaultRuleId && (
+                      <input
+                        type="text"
+                        value={customFaultName}
+                        onChange={(e) => setCustomFaultName(e.target.value)}
+                        placeholder="Custom staff fault name (e.g. Missed floor exit logging)"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                      />
+                    )}
+                    <p className="text-[10px] text-amber-900">
+                      Logged under separate Staff Fault Points (CL deduction follows Staff policy toggle — default OFF = tracking only, 0 CL).
+                    </p>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Optional Context Values (used by Late/Missed/Correction templates) */}

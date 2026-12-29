@@ -1455,7 +1455,7 @@ final class FloorMonitoringController extends Controller
         $buildingId = $validated['building_id']
             ?? $task?->building_id
             ?? $targetFloorUser->assigned_building_id
-            ?? ($targetFloorUser->assignedBuildingIds()[0] ?? null);
+            ?? ($targetFloorUser->effectiveAccessibleBuildingIds()[0] ?? null);
         $warnDate = ! empty($validated['warning_date'])
             ? (string) $validated['warning_date']
             : ($task?->schedule_date?->toDateString() ?? now('Asia/Kolkata')->toDateString());

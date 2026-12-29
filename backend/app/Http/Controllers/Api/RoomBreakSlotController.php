@@ -132,7 +132,14 @@ final class RoomBreakSlotController extends Controller
         $label = isset($validated['label']) && trim((string) $validated['label']) !== ''
             ? trim((string) $validated['label'])
             : $this->breakService->defaultLabel($breakKind);
+        $todayIst = now('Asia/Kolkata')->toDateString();
         $scheduleDate = ! empty($validated['schedule_date']) ? (string) $validated['schedule_date'] : null;
+        if ($scheduleDate !== null && $scheduleDate < $todayIst) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot create or overwrite room breaks on past dates.',
+            ], 422);
+        }
         $hasEffCols = Schema::hasColumn('room_break_slots', 'effective_from');
         $effectiveFrom = ($scheduleDate === null && $hasEffCols)
             ? (! empty($validated['effective_from']) ? (string) $validated['effective_from'] : now('Asia/Kolkata')->toDateString())
@@ -227,6 +234,20 @@ final class RoomBreakSlotController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        if ($roomBreakSlot->schedule_date !== null && $roomBreakSlot->schedule_date->toDateString() < $todayIst) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Past-date room breaks are locked to protect historical schedules.',
+            ], 422);
+        }
+        if (! empty($validated['schedule_date']) && (string) $validated['schedule_date'] < $todayIst) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot move a room break to a past date.',
+            ], 422);
+        }
+
         $nextStart = (string) ($validated['start_time'] ?? substr((string) $roomBreakSlot->start_time, 0, 5));
         $nextEnd = (string) ($validated['end_time'] ?? substr((string) $roomBreakSlot->end_time, 0, 5));
         if ($nextEnd <= $nextStart) {
@@ -320,6 +341,12 @@ final class RoomBreakSlotController extends Controller
         $old = $roomBreakSlot->toArray();
         $id = $roomBreakSlot->id;
         $todayIst = now('Asia/Kolkata')->toDateString();
+        if ($roomBreakSlot->schedule_date !== null && $roomBreakSlot->schedule_date->toDateString() < $todayIst) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Past-date room breaks are locked to protect historical schedules.',
+            ], 422);
+        }
         $yesterdayIst = Carbon::createFromFormat('Y-m-d', $todayIst, 'Asia/Kolkata')->subDay()->toDateString();
         $hasEffCols = Schema::hasColumn('room_break_slots', 'effective_from');
 

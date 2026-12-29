@@ -1671,12 +1671,14 @@ final class OcsMatrixController extends Controller
             $effPolicy = $campusModel !== null
                 ? $campusModel->effectiveBreakPolicy($globalPolicy, $resolvedDate)
                 : [
+                    'lunch_break_enabled' => (bool) $globalPolicy->lunch_break_enabled,
                     'lunch_window_start' => $globalPolicy->lunch_window_start,
                     'lunch_window_end' => $globalPolicy->lunch_window_end,
                     'mid_break_max_minutes' => (int) $globalPolicy->mid_break_max_minutes,
                     'cross_wing_transit_max_minutes' => (int) ($globalPolicy->cross_wing_transit_max_minutes ?? 20),
                     'is_wing_override' => false,
                 ];
+            $lunchEnabled = (bool) ($effPolicy['lunch_break_enabled'] ?? true);
             $lunchStart = $effPolicy['lunch_window_start'];
             $lunchEnd = $effPolicy['lunch_window_end'];
 
@@ -1685,7 +1687,7 @@ final class OcsMatrixController extends Controller
 
             foreach ($divSlots as $s) {
                 $start = substr((string) $s->start_time, 0, 5);
-                if ($start < $lunchStart) {
+                if (! $lunchEnabled || $start < $lunchStart) {
                     $morningSlots->push($s);
                 } else {
                     $eveningSlots->push($s);
@@ -1915,15 +1917,21 @@ final class OcsMatrixController extends Controller
 
                 $rBreaks = $bldRoomBreaksMap[$room->id] ?? [];
                 $rLunchBreak = collect($rBreaks)->firstWhere('break_kind', 'LUNCH_BREAK');
-                $lunchStart = is_array($rLunchBreak) && ! empty($rLunchBreak['start_time'])
+                $wingLunchEnabled = (bool) ($effPolicy['lunch_break_enabled'] ?? $globalPolicy->lunch_break_enabled ?? true);
+                $hasRoomLunch = is_array($rLunchBreak) && ! empty($rLunchBreak['start_time']);
+                $lunchStart = $hasRoomLunch
                     ? (string) $rLunchBreak['start_time']
                     : $wingLunchStart;
 
                 /** @var Collection<int, OcsSlot> $rSlots */
                 $rSlots = $slotsByRoom->get($room->id, collect())
                     ->filter(fn (OcsSlot $s): bool => ! in_array($s->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true));
-                $mSlots = $rSlots->filter(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) < $lunchStart);
-                $eSlots = $rSlots->filter(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) >= $lunchStart);
+                $mSlots = ($hasRoomLunch || $wingLunchEnabled)
+                    ? $rSlots->filter(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) < $lunchStart)
+                    : $rSlots;
+                $eSlots = ($hasRoomLunch || $wingLunchEnabled)
+                    ? $rSlots->filter(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) >= $lunchStart)
+                    : collect();
                 $mSlot = $mSlots->first();
                 $eSlot = $eSlots->first();
 
@@ -2123,7 +2131,11 @@ final class OcsMatrixController extends Controller
             if (! is_string($v)) {
                 return $v;
             }
-            if ($v !== '' && in_array($v[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            $trimmed = ltrim($v, " \t\r\n");
+            if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@', "\t", "\r", "\n"], true)) {
+                return "'".$v;
+            }
+            if ($v !== '' && in_array($v[0], ["\t", "\r", "\n"], true)) {
                 return "'".$v;
             }
 
@@ -2399,7 +2411,8 @@ final class OcsMatrixController extends Controller
                     $fq->where(static function ($activeNoBound): void {
                         $activeNoBound->where('is_active', true)->whereNull('effective_from')->whereNull('effective_to');
                     })->orWhere(static function ($dated) use ($effectiveDate): void {
-                        $dated->where(static fn ($x) => $x->whereNull('effective_from')->orWhereDate('effective_from', '<=', $effectiveDate))
+                        $dated->where('is_active', true)
+                            ->where(static fn ($x) => $x->whereNull('effective_from')->orWhereDate('effective_from', '<=', $effectiveDate))
                             ->where(static fn ($x) => $x->whereNull('effective_to')->orWhereDate('effective_to', '>=', $effectiveDate));
                     });
                 });

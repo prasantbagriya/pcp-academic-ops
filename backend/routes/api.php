@@ -238,8 +238,9 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_dispatch,resolutions_approval');
         Route::get('/staff/penalty-notice/{user}/pdf', [StaffPenaltyController::class, 'downloadNoticePdf'])
             ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_dispatch,resolutions_approval,ca_payroll_approval');
-        Route::prefix('governance')->middleware('perm:user_access_management,notices_dispatch,resolutions_approval,reports_all_faculty')->group(function (): void {
-            Route::get('/staff-penalty-rules', [StaffPenaltyController::class, 'rulesIndex']);
+        Route::get('/governance/staff-penalty-rules', [StaffPenaltyController::class, 'rulesIndex'])
+            ->middleware('perm:user_access_management,resolutions_approval,notices_dispatch');
+        Route::prefix('governance')->middleware('perm:user_access_management,resolutions_approval')->group(function (): void {
             Route::post('/staff-penalty-rules', [StaffPenaltyController::class, 'storeRule']);
             Route::put('/staff-penalty-rules/{rule}', [StaffPenaltyController::class, 'updateRule']);
             Route::get('/staff-penalties', [StaffPenaltyController::class, 'index']);
@@ -408,6 +409,14 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('perm:ca_payroll_approval,reports_all_faculty');
             Route::get('/export-csv', [CaAccountsController::class, 'exportCsv'])
                 ->middleware('perm:ca_payroll_approval,reports_all_faculty');
+
+            // Staff Monthly CL & Fault Statements (Floor Incharge / Building Incharge / OCS Scheduler)
+            Route::get('/staff-ledgers', [StaffPenaltyController::class, 'caLedgersIndex'])
+                ->middleware('perm:ca_payroll_approval,reports_all_faculty');
+            Route::post('/staff-ledgers/send-to-ca', [StaffPenaltyController::class, 'sendStaffMonthlyToCa'])
+                ->middleware('perm:user_access_management');
+            Route::post('/staff-ledgers/{ledger}/review', [StaffPenaltyController::class, 'reviewStaffCaLedger'])
+                ->middleware('perm:ca_payroll_approval');
         });
 
         // Standalone Question Paper Preparation Task System (independent of OCS/timetable schedule)

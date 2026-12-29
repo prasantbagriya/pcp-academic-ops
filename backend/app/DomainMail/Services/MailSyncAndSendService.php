@@ -120,7 +120,7 @@ final class MailSyncAndSendService
                             $skipped++;
                         }
                     } catch (\Throwable $e) {
-                        $errors[] = "UID {$uid}: ".mb_substr($e->getMessage(), 0, 140);
+                        $errors[] = "UID {$uid}: ".mb_substr(SafeMailErrorResponder::redact($e->getMessage()), 0, 140);
                     }
                 }
             }
@@ -428,7 +428,7 @@ final class MailSyncAndSendService
         } catch (\Throwable $e) {
             Log::warning("Domain SMTP send failed for {$mailbox->email_address}", [
                 'exception' => $e::class,
-                'detail' => mb_substr($e->getMessage(), 0, 400),
+                'detail' => mb_substr(SafeMailErrorResponder::redact($e->getMessage()), 0, 400),
             ]);
 
             return [

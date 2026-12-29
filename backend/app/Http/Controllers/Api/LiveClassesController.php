@@ -65,25 +65,24 @@ final class LiveClassesController extends Controller
         $isFloorViewer = $user->isFloorIncharge() && ! $user->isAdminHead() && ! $user->isSuperAdmin();
         $isBuildingViewer = $user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->isSuperAdmin();
         $canSeeDrafts = $user->isAdminHead() || $user->isSuperAdmin() || $user->hasPermission('ocs_scheduler');
-        $allowedBuildingIds = ($isBuildingViewer || $isFloorViewer) ? $user->assignedBuildingIds() : [];
-        if ($isFloorViewer && $allowedBuildingIds === [] && $user->assigned_building_id !== null) {
-            $allowedBuildingIds = [(int) $user->assigned_building_id];
+        if ($isFloorViewer || $isBuildingViewer) {
+            $user->loadMissing(['assignedBuildings', 'assignedRooms']);
         }
-        if ($isBuildingViewer) {
-            $coveringIds = $this->leaveService->coveringBuildingIdsForIncharge($user, $date);
-            $allowedBuildingIds = array_values(array_unique(array_merge($allowedBuildingIds, $coveringIds)));
-        }
+        $coveringIds = $isBuildingViewer
+            ? $this->leaveService->coveringBuildingIdsForIncharge($user, $date)
+            : [];
+        $allowedBuildingIds = ($isBuildingViewer || $isFloorViewer)
+            ? array_values(array_unique(array_merge($user->effectiveAccessibleBuildingIds(), $coveringIds)))
+            : [];
         if ($isBuildingViewer && $allowedBuildingIds === []) {
-            // Fail closed when a Building Incharge has no assigned/covered buildings.
+            // Fail closed when a Building Incharge has no assigned/covered buildings or rooms.
             $allowedBuildingIds = [-1];
         }
         if ($isFloorViewer && $allowedBuildingIds === [] && $user->campus_id === null) {
-            // Fail closed when a Floor Incharge has neither assigned buildings nor a campus scope.
+            // Fail closed when a Floor Incharge has neither assigned buildings, rooms, nor a campus scope.
             $allowedBuildingIds = [-1];
         }
-        $floorLabelLock = ($isFloorViewer && trim((string) $user->assigned_floor) !== '')
-            ? trim((string) $user->assigned_floor)
-            : null;
+        $isScopedInchargeViewer = $isFloorViewer || $isBuildingViewer;
 
         $campuses = Campus::query()
             ->where('is_active', true)
@@ -112,13 +111,16 @@ final class LiveClassesController extends Controller
             ->orderBy('campus_id')
             ->orderBy('building_id')
             ->orderBy('room_no');
-        $allRooms = $roomsQuery->get()->filter(static function (Room $r) use ($floorLabelLock): bool {
-            if ($floorLabelLock === null) {
+        $allRooms = $roomsQuery->get()->filter(static function (Room $r) use ($isScopedInchargeViewer, $user, $coveringIds): bool {
+            if (! $isScopedInchargeViewer) {
+                return true;
+            }
+            if (in_array((int) $r->building_id, $coveringIds, true)) {
                 return true;
             }
             $fl = RoomFloorResolver::resolve($r->building?->code, $r->room_no)['floor_label'];
 
-            return strcasecmp($fl, $floorLabelLock) === 0;
+            return $user->matchesAssignedScope($r->building_id, $fl, $r->id, $r->campus_id);
         })->values();
 
         $tasksQuery = FacultyDprTask::query()
@@ -166,8 +168,10 @@ final class LiveClassesController extends Controller
             $bldCode = $t->building?->code;
             $roomNo = $t->room?->room_no;
             $floorInfo = RoomFloorResolver::resolve($bldCode, $roomNo);
-            if ($floorLabelLock !== null && strcasecmp($floorInfo['floor_label'], $floorLabelLock) !== 0) {
-                continue;
+            if ($isScopedInchargeViewer && ! in_array((int) $t->building_id, $coveringIds, true)) {
+                if (! $user->matchesAssignedScope($t->building_id, $floorInfo['floor_label'], $t->room_id, $t->campus_id)) {
+                    continue;
+                }
             }
 
             $cid = (int) $t->campus_id;
@@ -370,7 +374,9 @@ final class LiveClassesController extends Controller
                 'is_custom_time' => $isCustomTime,
                 'selected_campus_id' => $effectiveCampusId,
                 'wing_restricted_campus_id' => $wingCampusId,
-                'floor_label_lock' => $floorLabelLock,
+                'floor_label_lock' => ($isScopedInchargeViewer && $user->assignedFloorLabels() !== [])
+                    ? implode(', ', $user->assignedFloorLabels())
+                    : null,
                 'latest_scheduled_date' => $latestScheduledDate,
                 'wings' => $wingsSummary,
                 'batches_summary' => $batchesSummary,

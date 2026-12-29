@@ -193,7 +193,7 @@ final class FcmNotificationService
                     }
                 }
             } catch (\Throwable $e) {
-                $lastError = $e->getMessage();
+                $lastError = $e::class;
                 Log::warning("FCM v1 push error for user {$user->id}: {$lastError}");
             }
         }
@@ -291,7 +291,7 @@ final class FcmNotificationService
             ]);
 
             if (! $response->successful()) {
-                Log::warning('FCM OAuth token exchange failed: '.$response->body());
+                Log::warning("FCM OAuth token exchange failed: HTTP {$response->status()}");
 
                 return null;
             }

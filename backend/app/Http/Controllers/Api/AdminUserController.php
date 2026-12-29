@@ -730,8 +730,13 @@ final class AdminUserController extends Controller
             'role' => $targetUser->role->value,
             'is_active' => $targetUser->is_active,
             'is_super_admin' => $targetUser->is_super_admin,
+            'campus_id' => $targetUser->campus_id,
+            'visibility_mode' => strtoupper((string) ($targetUser->visibility_mode ?: 'WING_SCOPED')),
+            'visible_campus_ids' => $targetUser->visibleCampusIds(),
             'permissions' => $targetUser->resolvedPermissions(),
         ];
+        $leavingInchargeRole = in_array($targetUser->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true)
+            && ! in_array($nextRole, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true);
 
         DB::transaction(function () use (
             $actor,
@@ -748,7 +753,8 @@ final class AdminUserController extends Controller
             $hasMultiRooms,
             $nextFloors,
             $hasMultiFloors,
-            $oldSnapshot
+            $oldSnapshot,
+            $leavingInchargeRole
         ): void {
             // Capture pre-change scope snapshot BEFORE mutating any attribute on $targetUser.
             $scopeDirty = in_array($targetUser->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true)
@@ -770,10 +776,15 @@ final class AdminUserController extends Controller
                 $targetUser->password = $validated['password'];
             }
             $targetUser->campus_id = $nextCampusId;
-            if ($hasMultiBuildings || array_key_exists('assigned_building_id', $validated)) {
+            if ($leavingInchargeRole && ! $hasMultiBuildings && ! array_key_exists('assigned_building_id', $validated)) {
+                $targetUser->assigned_building_id = null;
+            } elseif ($hasMultiBuildings || array_key_exists('assigned_building_id', $validated)) {
                 $targetUser->assigned_building_id = $nextBuildingId;
             }
-            if ($hasMultiFloors) {
+            if ($leavingInchargeRole && ! $hasMultiFloors && ! array_key_exists('assigned_floor', $validated)) {
+                $targetUser->assigned_floor = null;
+                $targetUser->assigned_floors = null;
+            } elseif ($hasMultiFloors) {
                 $targetUser->assigned_floors = $nextFloors !== [] ? $nextFloors : null;
                 $targetUser->assigned_floor = count($nextFloors) === 1 ? $nextFloors[0] : null;
             } elseif (array_key_exists('assigned_floor', $validated)) {
@@ -841,10 +852,14 @@ final class AdminUserController extends Controller
 
             $targetUser->save();
 
-            if ($hasMultiBuildings || array_key_exists('assigned_building_id', $validated)) {
+            if ($leavingInchargeRole && ! $hasMultiBuildings && ! array_key_exists('assigned_building_id', $validated)) {
+                $targetUser->assignedBuildings()->sync([]);
+            } elseif ($hasMultiBuildings || array_key_exists('assigned_building_id', $validated)) {
                 $targetUser->assignedBuildings()->sync($nextBuildingIds);
             }
-            if ($hasMultiRooms && Schema::hasTable('user_room_assignments')) {
+            if ($leavingInchargeRole && ! $hasMultiRooms && Schema::hasTable('user_room_assignments')) {
+                $targetUser->assignedRooms()->sync([]);
+            } elseif ($hasMultiRooms && Schema::hasTable('user_room_assignments')) {
                 $targetUser->assignedRooms()->sync($nextRoomIds);
             }
             if ($scopeDirty) {
@@ -900,7 +915,22 @@ final class AdminUserController extends Controller
                 }
             }
 
-            if (! $nextActive || ! empty($validated['password'])) {
+            $newResolvedPerms = $targetUser->resolvedPermissions();
+            sort($newResolvedPerms);
+            $oldResolvedPerms = $oldSnapshot['permissions'];
+            sort($oldResolvedPerms);
+            $newVisIds = $targetUser->visibleCampusIds();
+            sort($newVisIds);
+            $oldVisIds = $oldSnapshot['visible_campus_ids'];
+            sort($oldVisIds);
+            $securityScopeChanged = $oldSnapshot['role'] !== $targetUser->role->value
+                || (bool) $oldSnapshot['is_super_admin'] !== (bool) $targetUser->is_super_admin
+                || $oldSnapshot['campus_id'] !== $targetUser->campus_id
+                || $oldSnapshot['visibility_mode'] !== strtoupper((string) ($targetUser->visibility_mode ?: 'WING_SCOPED'))
+                || $oldVisIds !== $newVisIds
+                || $oldResolvedPerms !== $newResolvedPerms;
+
+            if (! $nextActive || ! empty($validated['password']) || $securityScopeChanged) {
                 $targetUser->tokens()->delete();
                 if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
                     DB::table('sessions')->where('user_id', $targetUser->id)->delete();

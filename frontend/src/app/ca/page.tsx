@@ -21,6 +21,7 @@ import {
   downloadCaSummaryPdf,
   downloadClNoticePdf,
   downloadFormalNoticePdf,
+  downloadStaffClNoticePdf,
 } from "@/lib/api";
 import type { CaMonthlyLedgerRow, CaMonthlyOverview, Campus } from "@/lib/types";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
@@ -45,11 +46,60 @@ export default function CaAccountsPortalPage() {
     : false;
 
   const [billingMonth, setBillingMonth] = useState<string>(() => getPrevMonthYm());
+  const [activeTab, setActiveTab] = useState<"teacher" | "staff">("teacher");
   const [campusId, setCampusId] = useState<string>("");
   const [caStatus, setCaStatus] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [overview, setOverview] = useState<CaMonthlyOverview | null>(null);
+  const [staffOverview, setStaffOverview] = useState<{
+    billing_month: string;
+    staff_cl_deduction_enabled: boolean;
+    points_per_half_cl: number;
+    summary: {
+      total_staff: number;
+      sent_to_ca_count: number;
+      approved_count: number;
+      returned_count: number;
+      draft_count: number;
+      total_cl_deducted: number;
+    };
+    rows: Array<{
+      id: number;
+      recipient_user_id: number;
+      recipient_name: string;
+      recipient_role: string;
+      recipient_role_label: string;
+      campus_code: string;
+      building_codes: string;
+      billing_month: string;
+      opening_carry_forward_points: number;
+      month_fault_points: number;
+      gross_points: number;
+      points_per_half_cl: number;
+      cl_deducted: number;
+      closing_carry_forward_points: number;
+      ca_status: string;
+      sent_to_ca_at: string;
+      ca_reviewed_at: string;
+      ca_reviewed_by_name: string | null;
+      ca_remarks: string | null;
+      custom_ah_note: string | null;
+      reasons_summary: string;
+    }>;
+  } | null>(null);
+  const [staffReviewTarget, setStaffReviewTarget] = useState<{
+    row: {
+      id: number;
+      recipient_name: string;
+      recipient_role_label: string;
+      billing_month: string;
+      cl_deducted: number;
+      closing_carry_forward_points: number;
+    };
+    decision: "APPROVED" | "RETURNED";
+  } | null>(null);
+  const [staffReviewRemarks, setStaffReviewRemarks] = useState("");
   const [actionBusy, setActionBusy] = useState<boolean>(false);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -95,6 +145,25 @@ export default function CaAccountsPortalPage() {
     }
   }, [user, billingMonth, campusId, caStatus]);
 
+  const loadStaffLedgers = useCallback(async () => {
+    if (!user) return;
+    try {
+      const qs = new URLSearchParams({ billing_month: billingMonth });
+      if (campusId) qs.set("campus_id", campusId);
+      if (caStatus && caStatus !== "ALL") qs.set("ca_status", caStatus);
+      const res = await apiRequest<{
+        success: boolean;
+        data: NonNullable<typeof staffOverview>;
+      }>(`/ca/staff-ledgers?${qs.toString()}`);
+      setStaffOverview(res.data);
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to load Staff CL statements.",
+      });
+    }
+  }, [user, billingMonth, campusId, caStatus]);
+
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -102,12 +171,65 @@ export default function CaAccountsPortalPage() {
       if (!active) return;
       void loadCampuses();
       void loadLedgers();
+      void loadStaffLedgers();
     }, 0);
     return () => {
       active = false;
       clearTimeout(t);
     };
-  }, [user, loadCampuses, loadLedgers]);
+  }, [user, loadCampuses, loadLedgers, loadStaffLedgers]);
+
+  async function handleSendStaffToCa() {
+    setActionBusy(true);
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>("/ca/staff-ledgers/send-to-ca", {
+        method: "POST",
+        body: JSON.stringify({
+          billing_month: billingMonth,
+          campus_id: campusId ? Number(campusId) : null,
+        }),
+      });
+      setBanner({ type: "ok", text: res.message || `Sent ${billingMonth} staff statements to CA.` });
+      await loadStaffLedgers();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to dispatch staff statements to CA.",
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleSubmitStaffReview() {
+    if (!staffReviewTarget) return;
+    setActionBusy(true);
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(
+        `/ca/staff-ledgers/${staffReviewTarget.row.id}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision: staffReviewTarget.decision,
+            remarks: staffReviewRemarks.trim(),
+          }),
+        }
+      );
+      setBanner({ type: "ok", text: res.message || "Staff statement updated." });
+      setStaffReviewTarget(null);
+      setStaffReviewRemarks("");
+      await loadStaffLedgers();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to review staff statement.",
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  }
 
   const filteredRows = useMemo(() => {
     const rows = overview?.rows || [];
@@ -222,7 +344,7 @@ export default function CaAccountsPortalPage() {
       subtitle="Verify teacher-wise fault reasons, CL deductions, carry-forward points, download PDF notices & approve monthly payroll"
       headerActions={
         <div className="flex flex-wrap items-center gap-1.5">
-          {canApprove && (s?.sent_to_ca_count ?? 0) > 0 && (
+          {activeTab === "teacher" && canApprove && (s?.sent_to_ca_count ?? 0) > 0 && (
             <button
               type="button"
               disabled={actionBusy}
@@ -231,6 +353,17 @@ export default function CaAccountsPortalPage() {
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               Approve All Pending ({s?.sent_to_ca_count})
+            </button>
+          )}
+          {activeTab === "staff" && canSendToCa && (
+            <button
+              type="button"
+              disabled={actionBusy}
+              onClick={() => void handleSendStaffToCa()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#2f41a3] text-white text-xs font-bold btn-tactile disabled:opacity-60"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Send Staff to CA ({billingMonth})
             </button>
           )}
         </div>
@@ -255,6 +388,191 @@ export default function CaAccountsPortalPage() {
           </div>
         )}
 
+        {/* Portal Switcher: Teacher vs Staff (Floor / Bldg / OCS) */}
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("teacher")}
+            className={`px-3 py-1.5 rounded-[4px] text-xs font-bold border transition-colors ${
+              activeTab === "teacher"
+                ? "bg-[#010440] text-white border-[#010440]"
+                : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/40"
+            }`}
+          >
+            Teacher CL Statements ({overview?.summary?.total_faculty ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("staff")}
+            className={`px-3 py-1.5 rounded-[4px] text-xs font-bold border transition-colors ${
+              activeTab === "staff"
+                ? "bg-[#010440] text-white border-[#010440]"
+                : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/40"
+            }`}
+          >
+            Staff CL Statements — Floor / Bldg / OCS ({staffOverview?.summary?.total_staff ?? 0})
+          </button>
+        </div>
+
+        {activeTab === "staff" && (
+          <div className="space-y-3 text-xs">
+            {staffOverview && !staffOverview.staff_cl_deduction_enabled && (
+              <div className="px-3.5 py-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-amber-950 font-medium">
+                <strong>Staff CL Deduction is currently OFF (Tracking Only):</strong> Fault points are recorded and totaled for Floor Incharge, Building Incharge &amp; OCS Scheduler accounts with <strong>0 CL deducted</strong>.
+              </div>
+            )}
+
+            <div className="card-clean rounded-md bg-white p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Billing Month</span>
+                <input
+                  type="month"
+                  value={billingMonth}
+                  onChange={(e) => setBillingMonth(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Wing / Campus</span>
+                <select
+                  value={campusId}
+                  onChange={(e) => setCampusId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                >
+                  <option value="">All Wings</option>
+                  {campuses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code} — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">CA Status</span>
+                <select
+                  value={caStatus}
+                  onChange={(e) => setCaStatus(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="SENT_TO_CA">Sent to CA (Pending)</option>
+                  <option value="APPROVED">Approved by CA</option>
+                  <option value="RETURNED">Returned / Query</option>
+                  <option value="DRAFT">Draft</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="card-clean rounded-md bg-white overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[10px] uppercase whitespace-nowrap">
+                    <th className="px-3 py-2 font-bold">Staff Member</th>
+                    <th className="px-3 py-2 font-bold">Role / Wing</th>
+                    <th className="px-3 py-2 font-bold text-right">Carry In</th>
+                    <th className="px-3 py-2 font-bold text-right">Month Pts</th>
+                    <th className="px-3 py-2 font-bold text-right">Total Pts</th>
+                    <th className="px-3 py-2 font-bold text-right">CL</th>
+                    <th className="px-3 py-2 font-bold text-right">Carry Out</th>
+                    <th className="px-3 py-2 font-bold">Status</th>
+                    <th className="px-3 py-2 font-bold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(!staffOverview || staffOverview.rows.length === 0) ? (
+                    <tr>
+                      <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                        No staff monthly statements found for {billingMonth}.
+                      </td>
+                    </tr>
+                  ) : (
+                    staffOverview.rows.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#F6F8FA]/60">
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-[#010440]">{row.recipient_name}</div>
+                          {row.reasons_summary && (
+                            <div className="text-[10px] text-slate-500 max-w-xs truncate" title={row.reasons_summary}>
+                              {row.reasons_summary}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <div>{row.recipient_role_label}</div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            {row.campus_code}{row.building_codes ? ` · ${row.building_codes}` : ""}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">{row.opening_carry_forward_points}</td>
+                        <td className="px-3 py-2 text-right font-mono font-semibold">{row.month_fault_points}</td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-[#010440]">{row.gross_points}</td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-rose-700">{row.cl_deducted} CL</td>
+                        <td className="px-3 py-2 text-right font-mono">{row.closing_carry_forward_points}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded-[4px] font-mono text-[10px] font-bold border ${
+                            row.ca_status === "APPROVED"
+                              ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#3F4A0E]"
+                              : row.ca_status === "RETURNED"
+                                ? "bg-rose-50 border-rose-200 text-rose-800"
+                                : row.ca_status === "SENT_TO_CA"
+                                  ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440]"
+                                  : "bg-slate-100 border-slate-200 text-slate-600"
+                          }`}>
+                            {row.ca_status}
+                          </span>
+                          {row.ca_remarks && (
+                            <div className="text-[10px] text-slate-500 max-w-[160px] truncate" title={row.ca_remarks}>
+                              {row.ca_remarks}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void runDownload(() => downloadStaffClNoticePdf(row.recipient_user_id, row.billing_month, row.recipient_role))}
+                              className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[10px] font-semibold hover:border-[#3B4FBF]/40 inline-flex items-center gap-1"
+                            >
+                              <FileText className="w-3 h-3" /> PDF
+                            </button>
+                            {canApprove && row.ca_status === "SENT_TO_CA" && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() => {
+                                    setStaffReviewRemarks("");
+                                    setStaffReviewTarget({ row, decision: "APPROVED" });
+                                  }}
+                                  className="px-2 py-1 rounded-[4px] border-0 bg-[#99A637] text-[#010440] text-[10px] font-bold"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() => {
+                                    setStaffReviewRemarks("");
+                                    setStaffReviewTarget({ row, decision: "RETURNED" });
+                                  }}
+                                  className="px-2 py-1 rounded-[4px] border-0 bg-rose-700 text-white text-[10px] font-bold"
+                                >
+                                  Query
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "teacher" && (
+        <>
         {/* Filter & Export Controls */}
         <div className="card-clean rounded-md bg-white p-3.5 space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -802,6 +1120,71 @@ export default function CaAccountsPortalPage() {
             </table>
           </div>
         </div>
+        </>
+        )}
+
+        {/* Staff Approve / Query Modal */}
+        {staffReviewTarget && (
+          <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-white rounded-md border border-slate-200 overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
+                {staffReviewTarget.decision === "APPROVED"
+                  ? "Approve Staff Monthly Statement"
+                  : "Return Staff Statement with Query"}
+              </div>
+              <div className="p-4 space-y-3 text-xs">
+                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                  <strong>{staffReviewTarget.row.recipient_name}</strong> — {staffReviewTarget.row.recipient_role_label}
+                  <div className="text-[11px] text-slate-600 mt-0.5">
+                    Month: {staffReviewTarget.row.billing_month} · CL:{" "}
+                    <strong className="text-rose-700">{staffReviewTarget.row.cl_deducted} CL</strong> · Carry:{" "}
+                    <strong>{staffReviewTarget.row.closing_carry_forward_points} pts</strong>
+                  </div>
+                </div>
+                <label className="space-y-1 block">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                    {staffReviewTarget.decision === "APPROVED" ? "Approval Remark (Optional)" : "Query Reason (Required)"}
+                  </span>
+                  <textarea
+                    rows={3}
+                    value={staffReviewRemarks}
+                    onChange={(e) => setStaffReviewRemarks(e.target.value)}
+                    placeholder={
+                      staffReviewTarget.decision === "APPROVED"
+                        ? "Verified against staff tracking sheet."
+                        : "Explain which staff fault entry or CL value needs review..."
+                    }
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                  />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffReviewTarget(null);
+                      setStaffReviewRemarks("");
+                    }}
+                    className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void handleSubmitStaffReview()}
+                    className={`px-3.5 py-1.5 rounded-[4px] border-0 text-white text-xs font-semibold disabled:opacity-60 ${
+                      staffReviewTarget.decision === "APPROVED"
+                        ? "bg-[#99A637] hover:bg-[#7d882c]"
+                        : "bg-rose-700 hover:bg-rose-800"
+                    }`}
+                  >
+                    {staffReviewTarget.decision === "APPROVED" ? "Confirm Approve" : "Send Query"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Approve / Query Modal */}
         {reviewTarget && (

@@ -1580,6 +1580,16 @@ final class PenaltyLedgerService
                 ->first()
             : null;
 
+        if ($savedLedger !== null && in_array(strtoupper((string) ($savedLedger->ca_status ?? 'DRAFT')), ['SENT_TO_CA', 'APPROVED'], true)) {
+            $threshold = max(1, (int) ($savedLedger->points_per_half_cl ?? $threshold));
+            if (Schema::hasColumn('faculty_penalty_monthly_ledgers', 'cl_deduction_enabled')) {
+                $clDeductionEnabled = (bool) ($savedLedger->cl_deduction_enabled ?? $clDeductionEnabled);
+                $clStep = max(0.25, (float) ($savedLedger->cl_step ?? $clStep));
+                $carryEnabled = $clDeductionEnabled && (bool) ($savedLedger->carry_forward_enabled ?? $carryEnabled);
+            }
+            $openingCarry = (int) ($savedLedger->opening_carry_forward_points ?? $openingCarry);
+        }
+
         $activeMonthPts = (int) $entries->where('status', 'ACTIVE')->sum('total_points');
         $gross = $openingCarry + $activeMonthPts;
         $projectedHalfUnits = $clDeductionEnabled ? intdiv($gross, $threshold) : 0;
@@ -1634,6 +1644,10 @@ final class PenaltyLedgerService
             ->where('is_active', true)
             ->first();
         if ($rule === null) {
+            return null;
+        }
+        $ruleSnap = OperationalPolicy::penaltyRulesSnapshotForDate($scheduleDate)['DPR_PENDING'] ?? null;
+        if (is_array($ruleSnap) && array_key_exists('is_active', $ruleSnap) && ! (bool) $ruleSnap['is_active']) {
             return null;
         }
 

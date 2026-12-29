@@ -619,7 +619,7 @@ final class MailboxProvisioningService
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning("Mailbox quota alert failed for {$mailbox->email_address}: {$e->getMessage()}");
+            Log::warning("Mailbox quota alert failed for {$mailbox->email_address}: ".$e::class);
         }
     }
 }

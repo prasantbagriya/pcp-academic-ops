@@ -273,8 +273,8 @@ final class DynamicTaskTypesTest extends TestCase
         $this->assertGreaterThan(0, $breakdown['SMTP']);
         $this->assertGreaterThan(0, $breakdown['MENTOR_HOUR']);
 
-        // 5. Reports Overview & Teacher Schedule + PDF render without enum failures
-        $report = $this->getJson('/api/v1/reports/overview?preset=daily&date=2026-12-10')->assertStatus(200);
+        // 5. Reports Overview (explicit include_drafts=1 preview for unpublished OCS slots) & Teacher Schedule + PDF render without enum failures
+        $report = $this->getJson('/api/v1/reports/overview?preset=daily&date=2026-12-10&include_drafts=1')->assertStatus(200);
         $visTypes = collect($report->json('data.visual_series.task_type_breakdown'))->pluck('label', 'task_type')->all();
         $this->assertSame('Mentorship Hour', $visTypes['MENTOR_HOUR']);
 

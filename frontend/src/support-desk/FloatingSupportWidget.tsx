@@ -179,11 +179,22 @@ export function FloatingSupportWidget() {
         renderWidget();
         return;
       }
+      const existing = document.querySelector<HTMLScriptElement>(
+        'script[data-pcp-captcha="turnstile"]'
+      );
+      if (existing) {
+        existing.addEventListener("load", renderWidget, { once: true });
+        return;
+      }
       const script = document.createElement("script");
       script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
       script.async = true;
       script.defer = true;
+      script.dataset.pcpCaptcha = "turnstile";
       script.onload = renderWidget;
+      script.onerror = () => {
+        setCaptchaToken("");
+      };
       document.head.appendChild(script);
     } else if (
       captchaCfg.provider === "recaptcha_enterprise" ||

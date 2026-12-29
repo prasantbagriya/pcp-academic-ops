@@ -348,6 +348,21 @@ final class StaffPenaltyLedgerService
                 ->where('billing_month', $prevMonth)
                 ->value('closing_carry_forward_points') ?? 0)
             : 0;
+        $savedLedger = Schema::hasTable('staff_penalty_monthly_ledgers')
+            ? StaffPenaltyMonthlyLedger::query()
+                ->where('recipient_user_id', $recipient->id)
+                ->where('billing_month', $month)
+                ->first()
+            : null;
+        if ($savedLedger !== null && in_array(strtoupper((string) ($savedLedger->ca_status ?? 'DRAFT')), ['SENT_TO_CA', 'APPROVED'], true)) {
+            $threshold = max(1, (int) ($savedLedger->points_per_half_cl ?? $threshold));
+            if (Schema::hasColumn('staff_penalty_monthly_ledgers', 'cl_deduction_enabled')) {
+                $enabled = (bool) ($savedLedger->cl_deduction_enabled ?? $enabled);
+                $clStep = max(0.25, (float) ($savedLedger->cl_step ?? $clStep));
+                $carryEnabled = $enabled && (bool) ($savedLedger->carry_forward_enabled ?? $carryEnabled);
+            }
+            $opening = (int) ($savedLedger->opening_carry_forward_points ?? $opening);
+        }
 
         $entries = StaffPenaltyEntry::query()
             ->where('recipient_user_id', $recipient->id)

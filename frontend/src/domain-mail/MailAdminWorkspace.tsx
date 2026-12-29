@@ -26,6 +26,7 @@ import {
   Users,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { FlatSelect } from "@/components/FlatSelect";
 import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
@@ -223,6 +224,13 @@ export function MailAdminWorkspace() {
   const [fwdDomain, setFwdDomain] = useState("coachingsinsikar.com");
   const [fwdTarget, setFwdTarget] = useState("");
   const [fwdSaving, setFwdSaving] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: "danger" | "warning" | "primary";
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   // Template Form
   const [tplName, setTplName] = useState("");
@@ -598,14 +606,7 @@ export function MailAdminWorkspace() {
     }
   }
 
-  async function handleToggleSuspension(mb: ManagedMailbox, scope: "LOGIN" | "INCOMING" | "OUTGOING", suspended: boolean) {
-    if (
-      suspended &&
-      typeof window !== "undefined" &&
-      !window.confirm(`Suspend ${scope} access for ${mb.email_address}? History will be preserved.`)
-    ) {
-      return;
-    }
+  async function executeToggleSuspension(mb: ManagedMailbox, scope: "LOGIN" | "INCOMING" | "OUTGOING", suspended: boolean) {
     setBusyId(mb.id);
     try {
       const res = await apiRequest<{ success: boolean; message: string }>(
@@ -622,6 +623,23 @@ export function MailAdminWorkspace() {
     } finally {
       setBusyId(null);
     }
+  }
+
+  function handleToggleSuspension(mb: ManagedMailbox, scope: "LOGIN" | "INCOMING" | "OUTGOING", suspended: boolean) {
+    if (suspended) {
+      setConfirmState({
+        title: `Suspend ${scope} access`,
+        description: `Suspend ${scope} access for ${mb.email_address}? Existing mailbox history will be preserved.`,
+        confirmLabel: "Suspend Access",
+        tone: "warning",
+        onConfirm: async () => {
+          setConfirmState(null);
+          await executeToggleSuspension(mb, scope, suspended);
+        },
+      });
+      return;
+    }
+    void executeToggleSuspension(mb, scope, suspended);
   }
 
   async function handleOpenWebmailSso(mb: ManagedMailbox) {
@@ -751,23 +769,26 @@ export function MailAdminWorkspace() {
     }
   }
 
-  async function handleRemoveForwarder(item: ForwarderItem) {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`Remove forwarder ${item.email} -> ${item.forward_to}?`)
-    ) {
-      return;
-    }
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>("/mail-admin/forwarders", {
-        method: "DELETE",
-        body: JSON.stringify({ email: item.email, forward_to: item.forward_to }),
-      });
-      showToast("ok", res.message);
-      await loadForwarders();
-    } catch (err) {
-      showToast("err", err instanceof Error ? err.message : "Failed to remove forwarder.");
-    }
+  function handleRemoveForwarder(item: ForwarderItem) {
+    setConfirmState({
+      title: "Remove Email Forwarder",
+      description: `Remove forwarder ${item.email} -> ${item.forward_to}?`,
+      confirmLabel: "Remove Forwarder",
+      tone: "danger",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          const res = await apiRequest<{ success: boolean; message: string }>("/mail-admin/forwarders", {
+            method: "DELETE",
+            body: JSON.stringify({ email: item.email, forward_to: item.forward_to }),
+          });
+          showToast("ok", res.message);
+          await loadForwarders();
+        } catch (err) {
+          showToast("err", err instanceof Error ? err.message : "Failed to remove forwarder.");
+        }
+      },
+    });
   }
 
   async function handleSaveTemplate(e: React.FormEvent) {
@@ -1995,6 +2016,20 @@ export function MailAdminWorkspace() {
           </button>
         </div>
       </SideDrawer>
+
+      <ConfirmActionModal
+        open={confirmState !== null}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        tone={confirmState?.tone || "warning"}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          if (confirmState) {
+            return confirmState.onConfirm();
+          }
+        }}
+      />
     </AppShell>
   );
 }

@@ -870,9 +870,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
         {isRoomBreak && (
           <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
-            <strong>Classroom Break Slot:</strong> Uses the exact Start–End time you select (not
-            fixed to 10 min) — system/room-level only; flags overlapping classes in Clash Shield
-            &amp; Room Reports.
+            <strong>Classroom Break Slot:</strong> Uses the exact Start–End time you select —
+            system/room-level only; flags overlapping classes in Clash Shield &amp; Room Reports.
           </div>
         )}
 

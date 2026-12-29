@@ -133,7 +133,7 @@ final class TeacherReportPdfService
             'leave_days' => round((float) $periodLeaves->sum(fn (FacultyLeave $l): float => $l->dayWeight()), 1),
         ];
 
-        $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, $restrictCampusId, $faculty->id);
+        $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, $restrictCampusId, $faculty->id, $teacherSelfView);
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         if (is_array($dailySummary)) {
             // Live Class + tagged Cross-Wing Transfer = Total Duty Time (consistent with Teacher Portal & Admin DPR).

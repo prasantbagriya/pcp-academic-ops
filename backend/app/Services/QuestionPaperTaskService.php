@@ -406,8 +406,15 @@ final class QuestionPaperTaskService
             }
         }
         $flagged = 0;
+        $calendarService = app(AcademicCalendarService::class);
 
         foreach ($overdue as $task) {
+            $taskCampusId = (int) ($task->campus_id ?? $task->faculty?->home_campus_id ?? 0);
+            $todayHoliday = $calendarService->activeDayOnDate($todayStr, $taskCampusId > 0 ? $taskCampusId : null);
+            if ($todayHoliday !== null && $todayHoliday->blocksOperations()) {
+                continue;
+            }
+
             $dueIst = $task->due_at->copy()->setTimezone(self::TZ);
             $lateMins = max(1, (int) ceil($dueIst->diffInSeconds($now) / 60));
             $delayLabel = self::formatDelay($lateMins);

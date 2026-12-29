@@ -768,7 +768,7 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         $lunchRows = array_values(array_filter($pdfData['weekly_rect_grid']['rows'], static fn (array $r): bool => ($r['row_type'] ?? '') === 'LUNCH_BREAK'));
         $this->assertCount(1, $lunchRows);
 
-        // 2. Room-level LUNCH_BREAK (12:45-13:20) overrides wing policy EVEN when wing is PIRC (OFF)
+        // 2. Room-level LUNCH_BREAK stays strictly system/room-level (2026-12-29 rule) and MUST NOT override wing policy OFF
         $this->putJson('/api/v1/ocs/wing-lunch', [
             'campus_id' => $this->parc->id,
             'effective_from' => '2026-12-29',
@@ -788,9 +788,9 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         $pgSvc = app(\App\Services\PunctualityGovernanceService::class);
         $tasks = collect([$mTask->fresh(['campus', 'faculty']), $aTask->fresh(['campus', 'faculty'])]);
         $analysis = $breakSvc->analyzeDayTasks($tasks, null, '2026-12-29');
-        $this->assertTrue((bool) $analysis['lunch_break_enabled']);
-        $this->assertSame('12:45–13:20', $analysis['lunch_window']);
-        $this->assertTrue($pgSvc->isPostLunchTask($aTask->fresh(['campus', 'creditCampus']), OperationalPolicy::forDate('2026-12-29'), $tasks, $this->parc, '2026-12-29'));
+        $this->assertFalse((bool) $analysis['lunch_break_enabled']);
+        $this->assertSame('WING_POLICY', $analysis['lunch_source']);
+        $this->assertFalse($pgSvc->isPostLunchTask($aTask->fresh(['campus', 'creditCampus']), OperationalPolicy::forDate('2026-12-29'), $tasks, $this->parc, '2026-12-29'));
 
         // 3. Explicit teacher LUNCH_BREAK slot (13:30-14:00) takes highest priority over Room break
         $tLunch = FacultyDprTask::query()->create([

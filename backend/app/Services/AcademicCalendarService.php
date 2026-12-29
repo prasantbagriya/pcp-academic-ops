@@ -460,7 +460,7 @@ final class AcademicCalendarService
             $sunList = array_keys($sundayDates);
             $dq = FacultyDprTask::query()
                 ->with(['faculty:id,faculty_code,name,home_campus_id', 'campus:id,code'])
-                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->where('status', ScheduleStatus::PUBLISHED->value)
                 ->whereNotNull('faculty_id')
                 ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
                 ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId));

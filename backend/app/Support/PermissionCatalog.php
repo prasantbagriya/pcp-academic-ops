@@ -20,7 +20,7 @@ final class PermissionCatalog
                 'key' => 'ocs_scheduler',
                 'label' => 'OCS Timetable Scheduler',
                 'category' => 'Planning & Scheduling',
-                'description' => 'Manage 7 OCS grids, add/edit room slots, check clashes, and publish daily schedules.',
+                'description' => 'Manage OCS grids, add/edit room slots, check clashes, and publish daily schedules.',
             ],
             [
                 'key' => 'faculty_dpr',

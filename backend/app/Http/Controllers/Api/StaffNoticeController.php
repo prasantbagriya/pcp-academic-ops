@@ -10,11 +10,14 @@ use App\Models\AuditTrail;
 use App\Models\Building;
 use App\Models\NoticeTemplate;
 use App\Models\StaffNotice;
+use App\Models\StaffPenaltyEntry;
+use App\Models\StaffPenaltyRule;
 use App\Models\User;
 use App\Services\DualNotificationService;
 use App\Services\NoticeTemplateService;
 use App\Services\ResolutionWindowService;
 use App\Services\StaffNoticeDispatchService;
+use App\Services\StaffPenaltyLedgerService;
 use App\Services\TeacherReportPdfService;
 use App\Support\NoticeHtmlSanitizer;
 use Illuminate\Http\JsonResponse;
@@ -324,8 +327,45 @@ final class StaffNoticeController extends Controller
             }
         }
 
+        $applyStaffFault = filter_var($data['apply_fault_points'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $staffPenaltyRule = null;
+        if ($applyStaffFault) {
+            if (! StaffPenaltyLedgerService::canManage($request->user())) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: only Super Admin or Academic Head can link fault points to a staff notice.',
+                ], 403);
+            }
+            if (! empty($data['staff_penalty_rule_id'])) {
+                $staffPenaltyRule = StaffPenaltyRule::query()->find((int) $data['staff_penalty_rule_id']);
+                if ($staffPenaltyRule === null || ! $staffPenaltyRule->is_active) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Selected staff fault rule is inactive or not found.',
+                    ], 422);
+                }
+            } elseif (trim((string) ($data['custom_fault_name'] ?? '')) === '') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Select a staff fault rule or enter a custom fault name.',
+                ], 422);
+            }
+        }
+
+        $staffPenaltyService = $applyStaffFault ? app(StaffPenaltyLedgerService::class) : null;
         $issued = [];
+        $linkedPointsCount = 0;
         foreach ($orderedRecipients as $recipient) {
+            if ($applyStaffFault && $staffPenaltyRule !== null) {
+                $ruleTarget = strtoupper((string) ($staffPenaltyRule->target_role ?: 'ALL'));
+                $recipientRoleVal = strtoupper((string) ($recipient->role?->value ?? ''));
+                if ($ruleTarget !== 'ALL' && $ruleTarget !== $recipientRoleVal) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Staff fault rule '{$staffPenaltyRule->name}' applies only to {$ruleTarget}, not {$recipientRoleVal}.",
+                    ], 422);
+                }
+            }
             $notice = $this->dispatchService->issueNotice(
                 recipient: $recipient,
                 issuer: $request->user(),
@@ -353,6 +393,22 @@ final class StaffNoticeController extends Controller
                 ahContactName: $data['ah_contact_name'] ?? null,
                 ahContactPhone: $data['ah_contact_phone'] ?? null,
             );
+            if ($applyStaffFault && $staffPenaltyService !== null && Schema::hasTable('staff_penalty_entries')) {
+                $staffPenaltyService->recordManualFault(
+                    recipient: $recipient,
+                    actor: $request->user(),
+                    entryDate: $noticeDate,
+                    quantity: (int) ($data['fault_quantity'] ?? 1),
+                    reason: "Linked to Staff Notice {$notice->reference_no}: {$notice->title}",
+                    rule: $staffPenaltyRule,
+                    pointsOverride: isset($data['fault_points_override']) ? (int) $data['fault_points_override'] : null,
+                    customRuleName: $data['custom_fault_name'] ?? null,
+                    staffNoticeId: $notice->id,
+                    source: 'STAFF_NOTICE',
+                    status: 'ACTIVE',
+                );
+                $linkedPointsCount++;
+            }
             AuditTrail::query()->create([
                 'actor_user_id' => $request->user()->id,
                 'entity_type' => 'StaffNotice',
@@ -364,6 +420,7 @@ final class StaffNoticeController extends Controller
                     'recipient_role' => $notice->recipient_role,
                     'reference_no' => $notice->reference_no,
                     'title' => $notice->title,
+                    'linked_staff_fault' => $applyStaffFault,
                 ],
                 'reason' => "Formal PCP notice {$notice->reference_no} issued to {$recipient->name} ({$notice->roleLabel()}).",
             ]);
@@ -372,12 +429,13 @@ final class StaffNoticeController extends Controller
 
         $count = count($issued);
         $serialized = array_map(static fn (StaffNotice $n): array => $n->serializeForApi($todayIst), $issued);
+        $ptsSuffix = $linkedPointsCount > 0 ? " + {$linkedPointsCount} linked staff fault entry(ies) recorded." : '';
 
         return response()->json([
             'success' => true,
-            'message' => $count === 1
+            'message' => ($count === 1
                 ? "Official notice filed & sent to {$orderedRecipients[0]->name} ({$issued[0]->roleLabel()}) with A4 PDF."
-                : "{$count} personalized official staff notices filed & dispatched with A4 PDFs.",
+                : "{$count} personalized official staff notices filed & dispatched with A4 PDFs.").$ptsSuffix,
             'data' => $serialized[0],
             'notices' => $serialized,
             'dispatched_count' => $count,
@@ -434,6 +492,34 @@ final class StaffNoticeController extends Controller
                 'new_values' => ['reply_status' => $nextStatus, 'ah_review_note' => $note !== '' ? $note : null],
                 'reason' => $note !== '' ? $note : "AH decided {$nextStatus} on staff notice.",
             ]);
+
+            if ($nextStatus === 'NOTICE_REJECTED' && Schema::hasTable('staff_penalty_entries')) {
+                $linkedEntries = StaffPenaltyEntry::query()
+                    ->where('staff_notice_id', $locked->id)
+                    ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+                    ->lockForUpdate()
+                    ->get();
+                $penaltySvc = app(StaffPenaltyLedgerService::class);
+                foreach ($linkedEntries as $pe) {
+                    $prevSt = $pe->status;
+                    $pe->update([
+                        'status' => 'WAIVED',
+                        'waived_by_user_id' => $admin->id,
+                        'waived_at' => now(),
+                        'waived_reason' => "Auto-waived: Staff notice {$locked->reference_no} withdrawn after objection.",
+                    ]);
+                    AuditTrail::query()->create([
+                        'actor_user_id' => $admin->id,
+                        'entity_type' => 'StaffPenaltyEntry',
+                        'entity_id' => $pe->id,
+                        'action' => 'STAFF_PENALTY_AUTO_WAIVED_ON_NOTICE_REJECT',
+                        'old_values' => ['status' => $prevSt],
+                        'new_values' => ['status' => 'WAIVED'],
+                        'reason' => "Auto-waived due to withdrawn notice {$locked->reference_no}.",
+                    ]);
+                    $penaltySvc->refreshDraftMonthlyLedger((int) $pe->recipient_user_id, (string) $pe->billing_month);
+                }
+            }
         });
 
         if ($alreadyDecided) {
@@ -503,6 +589,9 @@ final class StaffNoticeController extends Controller
         $user = $request->user();
         if ((int) $staffNotice->recipient_user_id !== (int) $user->id) {
             return response()->json(['success' => false, 'message' => 'Forbidden: only the recipient can acknowledge this notice.'], 403);
+        }
+        if (in_array(strtoupper((string) ($staffNotice->reply_status ?? '')), ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)) {
+            return response()->json(['success' => false, 'message' => 'Withdrawn/rejected notices cannot be acknowledged.'], 422);
         }
 
         $updates = [];
@@ -756,6 +845,11 @@ final class StaffNoticeController extends Controller
             'ah_contact_phone' => ['nullable', 'string', 'max:32'],
             'send_email' => ['nullable', 'boolean'],
             'send_push' => ['nullable', 'boolean'],
+            'apply_fault_points' => ['nullable', 'boolean'],
+            'staff_penalty_rule_id' => ['nullable', 'integer', 'exists:staff_penalty_rules,id'],
+            'fault_quantity' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'fault_points_override' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'custom_fault_name' => ['nullable', 'string', 'max:140'],
             'context' => ['nullable', 'array'],
         ]);
     }

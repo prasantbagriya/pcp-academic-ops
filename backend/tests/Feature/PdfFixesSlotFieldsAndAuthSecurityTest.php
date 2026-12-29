@@ -206,7 +206,8 @@ final class PdfFixesSlotFieldsAndAuthSecurityTest extends TestCase
 
         $this->assertSame(310, $adminData['daily_summary']['effective_duty_minutes']);
         $this->assertSame(5.17, $adminData['daily_summary']['effective_duty_hours']);
-        $this->assertSame(310, $teacherData['daily_summary']['effective_duty_minutes']);
+        // Unpublished DRAFT tasks must NOT leak into teacher self-view daily_summary.
+        $this->assertNull($teacherData['daily_summary']);
         $this->assertSame(310, $adminData['daily_pattern']['pure_class_minutes']);
         $this->assertFalse($adminData['show_emp_in_pdf']);
         $this->assertStringContainsString('Class 2', $adminData['daily_pattern']['period_breakdown']);

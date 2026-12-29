@@ -189,34 +189,7 @@ final class CrossWingBreakAnalysisService
             ];
         }
 
-        // Priority 2: Room-level LUNCH_BREAK slot configured for the teacher's active classroom on this date
-        $sampleDate = $resolvedDate ?? $dayTasks->first()?->schedule_date?->toDateString();
-        $activeRoomIds = $dayTasks
-            ->filter(fn (FacultyDprTask $t): bool => ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true) && $t->room_id !== null)
-            ->pluck('room_id')
-            ->filter()
-            ->map(static fn ($id): int => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
-        if ($sampleDate !== null && $activeRoomIds !== []) {
-            $roomBreaksMap = app(RoomBreakSlotService::class)->effectiveBreaksByRoomIds($activeRoomIds, $sampleDate);
-            foreach ($activeRoomIds as $rid) {
-                foreach ($roomBreaksMap[$rid] ?? [] as $rb) {
-                    if (($rb['break_kind'] ?? '') === 'LUNCH_BREAK') {
-                        return [
-                            'start' => $this->clashService->toMinutes((string) $rb['start_time']),
-                            'end' => $this->clashService->toMinutes((string) $rb['end_time']),
-                            'has_explicit_lunch' => true,
-                            'source' => 'ROOM_BREAK_SLOT',
-                            'room_no' => $rb['room_no'] ?? null,
-                            'morning_breaks' => $morningBreaks,
-                        ];
-                    }
-                }
-            }
-        }
-
+        // Room/washroom breaks (RoomBreakSlot) are strictly system/room-level and NEVER override teacher lunch, wing OFF toggles, or cross-wing transfers.
         return [
             'start' => $policyStart,
             'end' => $policyEnd,
@@ -231,7 +204,7 @@ final class CrossWingBreakAnalysisService
      *
      * Rules (confirmed institutional travel & lunch model):
      * 1. Manual Teacher `LUNCH_BREAK` slot (Priority 1) overrides wing/global lunch window.
-     *    (Priority 2: room-level `LUNCH_BREAK` slot; Priority 3: wing/global policy lunch.)
+     *    (Priority 2: wing/global policy lunch when enabled.)
      * 2. Cross-wing transfer across lunch: the lunch break time itself IS the teacher's transfer time
      *    (`lunch_travel_minutes`, tagged "Lunch Break + Wing Transfer") — included in Total Duty Time.
      * 3. Cross-wing transfer outside lunch: the entire gap between Class 1 and Class 2 IS the
@@ -375,6 +348,7 @@ final class CrossWingBreakAnalysisService
         // Merge intervals while retaining start/end campus wings for cross-wing transition detection
         usort($segments, fn (array $a, array $b): int => [$a['start'], $a['end']] <=> [$b['start'], $b['end']]);
         $merged = [];
+        $crossWingHops = 0;
         foreach ($segments as $seg) {
             if ($merged === []) {
                 $merged[] = [
@@ -387,11 +361,17 @@ final class CrossWingBreakAnalysisService
                 continue;
             }
             $lastIdx = count($merged) - 1;
-            if ($seg['start'] <= $merged[$lastIdx]['end']) {
-                if ($seg['end'] >= $merged[$lastIdx]['end']) {
+            if ($seg['start'] < $merged[$lastIdx]['end']) {
+                if ($seg['end'] > $merged[$lastIdx]['end']) {
                     $merged[$lastIdx]['end'] = $seg['end'];
                     $merged[$lastIdx]['end_wing'] = $seg['wing'];
                 }
+            } elseif ($seg['start'] === $merged[$lastIdx]['end']) {
+                if ($seg['wing'] !== $merged[$lastIdx]['end_wing']) {
+                    $crossWingHops++;
+                }
+                $merged[$lastIdx]['end'] = $seg['end'];
+                $merged[$lastIdx]['end_wing'] = $seg['wing'];
             } else {
                 $merged[] = [
                     'start' => $seg['start'],
@@ -408,7 +388,6 @@ final class CrossWingBreakAnalysisService
         $roomBreakMinutes = 0;
         $lunchBreakGapMinutes = 0;
         $freeGapMinutes = 0;
-        $crossWingHops = 0;
         $gapEvents = [];
 
         for ($i = 1; $i < count($merged); $i++) {
@@ -426,7 +405,7 @@ final class CrossWingBreakAnalysisService
                 continue;
             }
 
-            // Lunch overlap applies only when an active lunch window exists (manual teacher slot, room break slot, or enabled wing policy).
+            // Lunch overlap applies only when an active lunch window exists (manual teacher slot or enabled wing policy).
             $lunchOverlap = $lunchEnabled ? max(0, min($gEnd, $lunchEnd) - max($gStart, $lunchStart)) : 0;
             $outsideLunch = max(0, $gapTotal - $lunchOverlap);
 

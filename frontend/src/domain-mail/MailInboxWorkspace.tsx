@@ -29,6 +29,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { FlatSelect } from "@/components/FlatSelect";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
@@ -123,6 +124,7 @@ export function MailInboxWorkspace() {
   const [composeFiles, setComposeFiles] = useState<File[]>([]);
   const [composeSending, setComposeSending] = useState(false);
   const composeFileRef = useRef<HTMLInputElement>(null);
+  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
 
   const selectedMb = useMemo(
     () => mailboxes.find((m) => m.id === selectedMbId) || null,
@@ -323,11 +325,14 @@ export function MailInboxWorkspace() {
     }
   }
 
-  async function handleDisconnectPersonal() {
+  function handleDisconnectPersonal() {
     if (!selectedMb) return;
-    if (typeof window !== "undefined" && !window.confirm(`Disconnect stored IMAP login for ${selectedMb.email_address}?`)) {
-      return;
-    }
+    setConfirmDisconnectOpen(true);
+  }
+
+  async function executeDisconnectPersonal() {
+    if (!selectedMb) return;
+    setConfirmDisconnectOpen(false);
     try {
       await apiRequest(`/mail/mailboxes/${selectedMb.id}/disconnect-inapp`, { method: "POST" });
       setLiveHeaders([]);
@@ -1721,6 +1726,16 @@ export function MailInboxWorkspace() {
           </button>
         </form>
       </SideDrawer>
+
+      <ConfirmActionModal
+        open={confirmDisconnectOpen && selectedMb !== null}
+        title="Disconnect Stored IMAP Login"
+        description={`Disconnect stored IMAP credentials for ${selectedMb?.email_address || "this mailbox"}? Your emails remain safe on the mail server.`}
+        confirmLabel="Disconnect"
+        tone="warning"
+        onCancel={() => setConfirmDisconnectOpen(false)}
+        onConfirm={() => executeDisconnectPersonal()}
+      />
     </AppShell>
   );
 }

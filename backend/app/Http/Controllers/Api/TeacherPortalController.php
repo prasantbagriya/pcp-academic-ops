@@ -20,6 +20,7 @@ use App\Models\TaskTypeOption;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\User;
+use App\Services\AcademicCalendarService;
 use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DspService;
 use App\Services\DualNotificationService;
@@ -170,7 +171,7 @@ final class TeacherPortalController extends Controller
         }
 
         $dayAnalysis = $this->breakService->analyzeDayTasks($ownTasks, null, $date);
-        $analytics = $this->dutyService->buildDailyAnalytics($date, null, $faculty->id);
+        $analytics = $this->dutyService->buildDailyAnalytics($date, null, $faculty->id, $isTeacherViewer);
         $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
@@ -182,7 +183,7 @@ final class TeacherPortalController extends Controller
             $transitMins = (int) ($dayAnalysis['cross_wing_transit_minutes'] ?? $rawSummary['cross_wing_transit_minutes'] ?? 0);
             $totalDutyMins = $pureMins + $transitMins;
             if ($isTeacherViewer) {
-                $summary['task_count'] = $ownTasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))->count();
+                $summary['task_count'] = $ownTasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $date))->count();
                 $summary['raw_scheduled_minutes'] = (int) $ownTasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
             }
             $summary['pure_class_minutes'] = $pureMins;
@@ -217,7 +218,7 @@ final class TeacherPortalController extends Controller
             'blocks' => array_map(fn (array $b): array => [
                 'kind' => match ($b['kind']) {
                     'WING_TRAVEL', 'LUNCH_AS_TRAVEL', 'LUNCH_AND_WING_TRAVEL' => 'CROSS_WING_TRAVEL',
-                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP', 'ROOM_BREAK_10M' => 'FREE_WINDOW',
+                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP' => 'FREE_WINDOW',
                     default => $b['kind'],
                 },
                 'start' => $b['start'],
@@ -227,7 +228,7 @@ final class TeacherPortalController extends Controller
                     'LUNCH_AS_TRAVEL' => 'Lunch Break + Wing Transfer',
                     'LUNCH_AND_WING_TRAVEL' => 'Lunch + Wing Transfer',
                     'WING_TRAVEL' => 'Wing Transfer',
-                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP', 'ROOM_BREAK_10M' => 'Free Window',
+                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP' => 'Free Window',
                     default => $b['label'],
                 },
                 'campus_code' => $b['campus_code'],
@@ -638,6 +639,15 @@ final class TeacherPortalController extends Controller
         }
 
         $taskDate = $task->schedule_date->toDateString();
+        $resHoliday = app(AcademicCalendarService::class)->activeDayOnDate($taskDate, $task->campus_id ? (int) $task->campus_id : null);
+        if ($resHoliday !== null && $resHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$taskDate} is marked as {$resHoliday->day_type} ({$resHoliday->title}). Resolutions are paused during full-day holidays.",
+            ], 422);
+        }
+
         if ($isMainRequester && ! $isSubRequester && $subFacId !== null && (int) $subFacId !== (int) $user->faculty->id) {
             $ownerLeave = $this->leaveService->activeFacultyLeave((int) $task->faculty_id, $taskDate, (string) $task->start_time, (string) $task->end_time);
             if ($ownerLeave !== null) {

@@ -277,12 +277,11 @@ final class RoomBreakSlotsAndDeepReportTest extends TestCase
         $this->assertNotEmpty($clash['room_break_warnings']);
         $this->assertSame(30, $clash['room_break_warnings'][0]['overlap_minutes']);
 
-        // 2. Teacher lunch resolution adopts Room 305's LUNCH_BREAK when teacher has no explicit lunch task
+        // 2. Room-level LUNCH_BREAK stays strictly system/room-level (2026-12-29 rule) and MUST NOT override teacher lunch
         $tasks = \App\Support\DateFilter::eq(FacultyDprTask::query(), 'schedule_date', $date)->get();
         $lunchInfo = app(CrossWingBreakAnalysisService::class)->resolveLunchWindow($tasks, \App\Models\OperationalPolicy::current());
-        $this->assertSame('ROOM_BREAK_SLOT', $lunchInfo['source']);
-        $this->assertSame(750, $lunchInfo['start']); // 12:30
-        $this->assertSame(790, $lunchInfo['end']);   // 13:10
+        $this->assertSame('WING_POLICY', $lunchInfo['source']);
+        $this->assertFalse($lunchInfo['has_explicit_lunch']);
 
         // 3. OCS matrix attaches break_slots & room_break_slots (both Grid AND PDF Division View + Master PDF)
         $this->postJson('/api/v1/ocs/slots', [

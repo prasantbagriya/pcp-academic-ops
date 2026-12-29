@@ -61,6 +61,11 @@ final class ReportBuilderService
             requestedCampusId: $requestedCampusId,
         );
 
+        $canPreviewDrafts = $viewer->isSuperAdmin()
+            || $viewer->isAdminHead()
+            || $viewer->hasPermission('ocs_scheduler');
+        $includeDrafts = $canPreviewDrafts
+            && filter_var($params['include_drafts'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $capAtToday = ! $viewer->hasPermission('ocs_scheduler', 'reports_all_faculty');
 
         [$dateFrom, $dateTo] = $this->resolveDateRange(
@@ -72,7 +77,7 @@ final class ReportBuilderService
         $tasksQuery = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'substituteFaculty:id,faculty_code,name', 'campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->when($capAtToday, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
+            ->when(! $includeDrafts, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderByDesc('schedule_date')
             ->orderBy('start_time');
         DateFilter::range($tasksQuery, 'schedule_date', $dateFrom, $dateTo);

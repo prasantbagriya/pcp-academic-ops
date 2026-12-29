@@ -139,6 +139,20 @@ final class FloorAccountabilityReportService
         }
 
         $periodTasks = $tasksQuery->get();
+        $calendarService = app(AcademicCalendarService::class);
+        $holidayBlockCache = [];
+        $periodTasks = $periodTasks->filter(function (FacultyDprTask $t) use ($calendarService, &$holidayBlockCache): bool {
+            $dStr = $t->schedule_date->toDateString();
+            $cid = $t->campus_id ? (int) $t->campus_id : 0;
+            $key = "{$dStr}|{$cid}";
+            if (! array_key_exists($key, $holidayBlockCache)) {
+                $day = $calendarService->activeDayOnDate($dStr, $cid > 0 ? $cid : null);
+                $holidayBlockCache[$key] = $day !== null && $day->blocksOperations();
+            }
+
+            return ! $holidayBlockCache[$key];
+        })->values();
+
         $taskFacIds = $periodTasks->pluck('faculty_id')->filter()->map(static fn ($id): int => (int) $id)->unique()->values()->all();
         FacultyNormSnapshot::preloadForFacultyIds($taskFacIds);
         $staffSnapIds = $floorUsers->pluck('id')->merge($buildingIncharges->pluck('id'))->map(static fn ($id): int => (int) $id)->unique()->values()->all();
@@ -368,7 +382,7 @@ final class FloorAccountabilityReportService
             $bWarningsCount = $allScopedWarnings->where('building_id', $bld->id)->count();
             $res = $this->summarizeTasks($bTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $bWarningsCount);
             $fiCount = $floorUsers->filter(function (User $fi) use ($bld): bool {
-                $fiBuildings = $fi->assignedBuildingIds();
+                $fiBuildings = $fi->effectiveAccessibleBuildingIds();
                 if ($fiBuildings !== []) {
                     return in_array($bld->id, $fiBuildings, true);
                 }

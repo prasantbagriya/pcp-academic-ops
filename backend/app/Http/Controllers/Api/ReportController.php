@@ -161,6 +161,7 @@ final class ReportController extends Controller
             'campus_id',
             'date_from',
             'date_to',
+            'include_drafts',
         ]));
 
         return response()->json([
@@ -195,6 +196,7 @@ final class ReportController extends Controller
             'campus_id',
             'date_from',
             'date_to',
+            'include_drafts',
         ]));
 
         $tables = $overview['tables'];
@@ -293,6 +295,7 @@ final class ReportController extends Controller
             'campus_id',
             'date_from',
             'date_to',
+            'include_drafts',
         ]));
 
         $floorOversight = empty($overview['selected_faculty'])

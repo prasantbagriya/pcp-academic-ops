@@ -250,13 +250,14 @@ final class MailAdminController extends Controller
 
     public function storeMailbox(Request $request): JsonResponse
     {
+        $minLen = max(8, (int) config('auth.min_password_length', 12));
         $validated = $request->validate([
             'local_part' => ['required', 'string', 'min:1', 'max:64', 'regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9]?$/'],
             'domain' => ['required', 'string', 'min:4', 'max:120', 'regex:/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/'],
             'display_name' => ['nullable', 'string', 'max:140'],
             'mailbox_type' => ['required', Rule::in(['PERSONAL', 'SHARED'])],
             'quota_mb' => ['nullable', 'integer', 'min:0', 'max:102400'],
-            'password' => ['nullable', 'string', 'min:8', 'max:100'],
+            'password' => ['nullable', 'string', "min:{$minLen}", 'max:100'],
             'user_id' => ['nullable', 'integer', 'exists:users,id'],
             'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],

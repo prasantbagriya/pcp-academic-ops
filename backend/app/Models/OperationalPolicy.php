@@ -6,8 +6,11 @@ namespace App\Models;
 
 use App\Support\DateFilter;
 use Carbon\Carbon;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Schema;
 
 final class OperationalPolicy extends Model
@@ -101,6 +104,38 @@ final class OperationalPolicy extends Model
             'show_emp_in_pdf' => 'boolean',
             'require_room_to_publish' => 'boolean',
         ];
+    }
+
+    /**
+     * Encrypt newly written VAPID private keys at rest while gracefully reading
+     * any legacy plaintext PEM rows already stored in production databases.
+     */
+    protected function webPushVapidPrivateKey(): Attribute
+    {
+        return Attribute::make(
+            get: static function (?string $value): ?string {
+                if ($value === null || $value === '') {
+                    return $value;
+                }
+                try {
+                    return Crypt::decryptString($value);
+                } catch (DecryptException) {
+                    return $value;
+                }
+            },
+            set: static function (?string $value): ?string {
+                if ($value === null || $value === '') {
+                    return $value;
+                }
+                try {
+                    Crypt::decryptString($value);
+
+                    return $value;
+                } catch (DecryptException) {
+                    return Crypt::encryptString($value);
+                }
+            },
+        );
     }
 
     /**
@@ -475,6 +510,11 @@ final class OperationalPolicy extends Model
         }
 
         $prior = self::resolveSnapshotRecordForDate($effectiveFrom);
+        $prevPolicyBase = is_array($prior?->policy_json) ? $prior->policy_json : [];
+        $prevWingBase = is_array($prior?->wing_policies_json) ? $prior->wing_policies_json : [];
+        $prevPenaltyBase = is_array($prior?->penalty_rules_json) ? $prior->penalty_rules_json : [];
+        $prevTaskTypesBase = is_array($prior?->task_types_json) ? $prior->task_types_json : [];
+
         $attrs = [
             'policy_json' => $policyJson,
             'wing_policies_json' => $wingMap,
@@ -483,32 +523,106 @@ final class OperationalPolicy extends Model
         ];
         if (Schema::hasColumn('operational_policy_snapshots', 'penalty_rules_json')) {
             $attrs['penalty_rules_json'] = $penaltyRulesJson
-                ?? (is_array($prior?->penalty_rules_json) && $prior->penalty_rules_json !== []
-                    ? $prior->penalty_rules_json
+                ?? ($prevPenaltyBase !== []
+                    ? $prevPenaltyBase
                     : self::captureCurrentPenaltyRulesMap());
         }
         if (Schema::hasColumn('operational_policy_snapshots', 'task_types_json')) {
             $attrs['task_types_json'] = $taskTypesJson
-                ?? (is_array($prior?->task_types_json) && $prior->task_types_json !== []
-                    ? $prior->task_types_json
+                ?? ($prevTaskTypesBase !== []
+                    ? $prevTaskTypesBase
                     : self::captureCurrentTaskTypesMap());
         }
 
         $existing = DateFilter::eq(OperationalPolicySnapshot::query(), 'effective_from', $effectiveFrom)->first();
         if ($existing !== null) {
+            $prevPolicyBase = is_array($existing->policy_json) ? $existing->policy_json : $prevPolicyBase;
+            $prevWingBase = is_array($existing->wing_policies_json) ? $existing->wing_policies_json : $prevWingBase;
+            $prevPenaltyBase = is_array($existing->penalty_rules_json) ? $existing->penalty_rules_json : $prevPenaltyBase;
+            $prevTaskTypesBase = is_array($existing->task_types_json) ? $existing->task_types_json : $prevTaskTypesBase;
             $existing->update($attrs);
-            app()->forgetInstance(self::SNAPSHOT_MEMO_KEY);
-
-            return $existing->fresh();
+            $saved = $existing->fresh();
+        } else {
+            $saved = OperationalPolicySnapshot::query()->create(array_merge(
+                ['effective_from' => $effectiveFrom],
+                $attrs,
+            ));
         }
 
-        $created = OperationalPolicySnapshot::query()->create(array_merge(
-            ['effective_from' => $effectiveFrom],
-            $attrs,
-        ));
+        // Propagate fields changed in this snapshot forward into queued future snapshots that did not
+        // explicitly override those exact keys, so today's edits are never silently reverted later.
+        $futureRows = OperationalPolicySnapshot::query()
+            ->whereDate('effective_from', '>', $effectiveFrom)
+            ->orderBy('effective_from')
+            ->get();
+        $hasPenaltyCol = Schema::hasColumn('operational_policy_snapshots', 'penalty_rules_json');
+        $hasTaskCol = Schema::hasColumn('operational_policy_snapshots', 'task_types_json');
+        foreach ($futureRows as $future) {
+            $dirty = false;
+            $fPol = is_array($future->policy_json) ? $future->policy_json : [];
+            foreach ($policyJson as $k => $newVal) {
+                $oldVal = $prevPolicyBase[$k] ?? null;
+                if ($oldVal !== $newVal && (! array_key_exists($k, $fPol) || $fPol[$k] === $oldVal)) {
+                    $fPol[$k] = $newVal;
+                    $dirty = true;
+                }
+            }
+            $fWing = is_array($future->wing_policies_json) ? $future->wing_policies_json : [];
+            foreach ($wingMap as $cid => $newWingCfg) {
+                $oldWingCfg = is_array($prevWingBase[$cid] ?? null) ? $prevWingBase[$cid] : [];
+                $curWingCfg = is_array($fWing[$cid] ?? null) ? $fWing[$cid] : [];
+                if (is_array($newWingCfg)) {
+                    foreach ($newWingCfg as $wk => $nwv) {
+                        $owv = $oldWingCfg[$wk] ?? null;
+                        if ($owv !== $nwv && (! array_key_exists($wk, $curWingCfg) || $curWingCfg[$wk] === $owv)) {
+                            $curWingCfg[$wk] = $nwv;
+                            $dirty = true;
+                        }
+                    }
+                    $fWing[$cid] = $curWingCfg;
+                }
+            }
+            $updateCols = [];
+            if ($dirty) {
+                $updateCols['policy_json'] = $fPol;
+                $updateCols['wing_policies_json'] = $fWing;
+            }
+            if ($hasPenaltyCol && $penaltyRulesJson !== null) {
+                $fPen = is_array($future->penalty_rules_json) ? $future->penalty_rules_json : [];
+                $penDirty = false;
+                foreach ($penaltyRulesJson as $rc => $newRule) {
+                    $oldRule = $prevPenaltyBase[$rc] ?? null;
+                    if ($oldRule !== $newRule && (! array_key_exists($rc, $fPen) || $fPen[$rc] === $oldRule)) {
+                        $fPen[$rc] = $newRule;
+                        $penDirty = true;
+                    }
+                }
+                if ($penDirty) {
+                    $updateCols['penalty_rules_json'] = $fPen;
+                }
+            }
+            if ($hasTaskCol && $taskTypesJson !== null) {
+                $fTask = is_array($future->task_types_json) ? $future->task_types_json : [];
+                $taskDirty = false;
+                foreach ($taskTypesJson as $tc => $newType) {
+                    $oldType = $prevTaskTypesBase[$tc] ?? null;
+                    if ($oldType !== $newType && (! array_key_exists($tc, $fTask) || $fTask[$tc] === $oldType)) {
+                        $fTask[$tc] = $newType;
+                        $taskDirty = true;
+                    }
+                }
+                if ($taskDirty) {
+                    $updateCols['task_types_json'] = $fTask;
+                }
+            }
+            if ($updateCols !== []) {
+                $future->update($updateCols);
+            }
+        }
+
         app()->forgetInstance(self::SNAPSHOT_MEMO_KEY);
 
-        return $created;
+        return $saved;
     }
 
     /**

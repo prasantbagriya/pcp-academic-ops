@@ -1570,6 +1570,7 @@ final class InfrastructureController extends Controller
         ]);
 
         $taskType = DB::transaction(function () use ($request, $validated): TaskTypeOption {
+            \App\Models\OperationalPolicy::ensureBaselineSnapshot($request->user()->id);
             $tt = TaskTypeOption::query()->create([
                 'code' => $validated['code'],
                 'name' => trim($validated['name']),
@@ -1594,6 +1595,11 @@ final class InfrastructureController extends Controller
                 'new_values' => $tt->toArray(),
                 'created_at' => now(),
             ]);
+
+            \App\Models\OperationalPolicy::recordTaskTypesSnapshot(
+                $request->user()->id,
+                "Task type '{$tt->name}' ({$tt->code}) created forward-only.",
+            );
 
             return $tt;
         });
@@ -1744,7 +1750,12 @@ final class InfrastructureController extends Controller
         $oldValues = $taskTypeOption->toArray();
 
         if ($usageCount > 0) {
+            \App\Models\OperationalPolicy::ensureBaselineSnapshot($request->user()->id);
             $taskTypeOption->update(['is_active' => false]);
+            \App\Models\OperationalPolicy::recordTaskTypesSnapshot(
+                $request->user()->id,
+                "Task type '{$taskTypeOption->name}' ({$taskTypeOption->code}) archived forward-only.",
+            );
             AuditTrail::query()->create([
                 'actor_user_id' => $request->user()->id,
                 'entity_type' => 'TaskType',

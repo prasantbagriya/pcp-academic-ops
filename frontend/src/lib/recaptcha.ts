@@ -13,6 +13,7 @@ declare global {
         }
       ) => string;
       remove?: (id: string) => void;
+      reset?: (id?: string) => void;
     };
     grecaptcha?: {
       ready: (cb: () => void) => void;
