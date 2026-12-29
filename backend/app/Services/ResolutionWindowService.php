@@ -95,7 +95,7 @@ final class ResolutionWindowService
             ?: Carbon::parse($scheduleDate, self::TIMEZONE))->startOfDay();
         $dateStr = $day->toDateString();
 
-        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($dateStr) : null;
         $rawCutoff = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff'))
             ? (string) ($policy->eod_on_time_cutoff ?? '23:59')
             : '23:59';

@@ -219,8 +219,8 @@ final class TeacherReportPdfService
             $cursor->addDay();
         }
 
-        $policy = OperationalPolicy::current();
-        $dayAnalysis = $this->breakService->analyzeDayTasks($dailyTasks, $policy);
+        $policy = OperationalPolicy::forDate($resolvedTo);
+        $dayAnalysis = $this->breakService->analyzeDayTasks($dailyTasks, $policy, $resolvedTo);
         $reportableDailyTasks = $dailyTasks->filter(
             fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
         )->values();

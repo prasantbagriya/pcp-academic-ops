@@ -61,13 +61,13 @@ final class PunctualityGovernanceService
                     'resolved_at' => now(),
                 ]);
 
-            $this->reconcileWeeklyLateFlag($faculty, $taskDate, OperationalPolicy::current(), $actor);
+            $this->reconcileWeeklyLateFlag($faculty, $taskDate, OperationalPolicy::forDate($taskDate), $actor);
 
             return;
         }
 
-        $policy = OperationalPolicy::current();
-        $wingEffective = $this->resolveEffectiveWingPolicy($task, $policy);
+        $policy = OperationalPolicy::forDate($taskDate);
+        $wingEffective = $this->resolveEffectiveWingPolicy($task, $policy, $taskDate);
         $lunchAlertMins = (int) $wingEffective['lunch_break_late_alert_minutes'];
         $wingCampus = $wingEffective['campus'];
         $win = $this->windowService->windowForDate($taskDate);
@@ -93,7 +93,7 @@ final class PunctualityGovernanceService
         }
 
         // 2. Post-Lunch Break Late Alert (>= lunch_break_late_alert_minutes, wing override or global default)
-        if ($lateMins >= $lunchAlertMins && $this->isPostLunchTask($task, $policy, null, $wingCampus)) {
+        if ($lateMins >= $lunchAlertMins && $this->isPostLunchTask($task, $policy, null, $wingCampus, $taskDate)) {
             $slotLabel = substr((string) $task->start_time, 0, 5);
             $actualIn = $log->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : '—';
             $wingTag = $wingCampus !== null ? " [{$wingCampus->code}]" : '';
@@ -193,7 +193,7 @@ final class PunctualityGovernanceService
         ?int $facultyId = null,
         ?int $campusId = null,
     ): array {
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forDate($dateTo);
 
         $computedCandidates = [];
         $weeklyBuckets = [];
@@ -213,10 +213,11 @@ final class PunctualityGovernanceService
             }
 
             $dStr = $t->schedule_date->toDateString();
+            $dayPolicy = OperationalPolicy::forDate($dStr);
             $win = $this->windowService->windowForDate($dStr);
             $wk = $win['week_start'];
 
-            if ($lateMins >= $policy->single_class_late_flag_minutes) {
+            if ($lateMins >= $dayPolicy->single_class_late_flag_minutes) {
                 $slotLabel = substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5);
                 $computedCandidates[] = [
                     'candidate_key' => "SINGLE_LATE::{$fac->id}::{$dStr}::{$t->id}",
@@ -230,16 +231,16 @@ final class PunctualityGovernanceService
                     'week_label' => $win['week_label'],
                     'late_days_count' => 1,
                     'late_minutes_total' => $lateMins,
-                    'trigger_reason' => "Single class late +{$lateMins}m on {$slotLabel} (≥{$policy->single_class_late_flag_minutes}m)",
+                    'trigger_reason' => "Single class late +{$lateMins}m on {$slotLabel} (≥{$dayPolicy->single_class_late_flag_minutes}m)",
                 ];
             }
 
             $dayGroupKey = "{$fac->id}::{$dStr}";
             $preloadedDayTasks = $dayTasksIndex->get($dayGroupKey);
-            $wingEffective = $this->resolveEffectiveWingPolicy($t, $policy);
+            $wingEffective = $this->resolveEffectiveWingPolicy($t, $dayPolicy, $dStr);
             $lunchAlertMins = (int) $wingEffective['lunch_break_late_alert_minutes'];
             $wingCampus = $wingEffective['campus'];
-            if ($lateMins >= $lunchAlertMins && $this->isPostLunchTask($t, $policy, $preloadedDayTasks, $wingCampus)) {
+            if ($lateMins >= $lunchAlertMins && $this->isPostLunchTask($t, $dayPolicy, $preloadedDayTasks, $wingCampus, $dStr)) {
                 $slotStart = substr((string) $t->start_time, 0, 5);
                 $actualIn = substr((string) $log->actual_in_time, 0, 5);
                 $wingTag = $wingCampus !== null ? " [{$wingCampus->code}]" : '';
@@ -281,7 +282,8 @@ final class PunctualityGovernanceService
         foreach ($weeklyBuckets as $wb) {
             $daysCount = count($wb['late_dates']);
             $minsTotal = (int) $wb['late_minutes'];
-            if ($this->shouldTriggerWeeklyFlag($daysCount, $minsTotal, $policy)) {
+            $wkPolicy = OperationalPolicy::forDate($wb['last_date']);
+            if ($this->shouldTriggerWeeklyFlag($daysCount, $minsTotal, $wkPolicy)) {
                 /** @var Faculty $fac */
                 $fac = $wb['faculty'];
                 $computedCandidates[] = [
@@ -296,7 +298,7 @@ final class PunctualityGovernanceService
                     'week_label' => $wb['week_label'],
                     'late_days_count' => $daysCount,
                     'late_minutes_total' => $minsTotal,
-                    'trigger_reason' => "Weekly late breach: {$daysCount} day(s), {$minsTotal}m total (policy: {$policy->weekly_late_days_threshold}d / {$policy->weekly_late_total_minutes_threshold}m)",
+                    'trigger_reason' => "Weekly late breach: {$daysCount} day(s), {$minsTotal}m total (policy: {$wkPolicy->weekly_late_days_threshold}d / {$wkPolicy->weekly_late_total_minutes_threshold}m)",
                 ];
             }
         }
@@ -364,12 +366,13 @@ final class PunctualityGovernanceService
         OperationalPolicy $policy,
         ?Collection $preloadedDayTasks = null,
         ?Campus $wingCampus = null,
+        ?string $dateYmd = null,
     ): bool {
         if ($task->faculty_id === null || CrossWingBreakAnalysisService::isBreakSlot($task->task_type)) {
             return false;
         }
 
-        $dateStr = $task->schedule_date->toDateString();
+        $dateStr = $dateYmd ?? $task->schedule_date->toDateString();
         $dayTasks = $preloadedDayTasks !== null
             ? $preloadedDayTasks->sortBy('start_time')->values()
             : DateFilter::eq(
@@ -384,7 +387,7 @@ final class PunctualityGovernanceService
 
         $task->loadMissing(['campus', 'creditCampus']);
         $resolvedWing = $wingCampus ?? $task->campus ?? $task->creditCampus;
-        $resolvedLunch = $this->breakAnalysisService->resolveLunchWindow($dayTasks, $policy, $resolvedWing);
+        $resolvedLunch = $this->breakAnalysisService->resolveLunchWindow($dayTasks, $policy, $resolvedWing, $dateStr);
         $lunchStart = $resolvedLunch['start'];
         $lunchEnd = $resolvedLunch['end'];
         $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
@@ -513,13 +516,13 @@ final class PunctualityGovernanceService
      *   is_wing_override: bool
      * }
      */
-    private function resolveEffectiveWingPolicy(FacultyDprTask $task, OperationalPolicy $globalPolicy): array
+    private function resolveEffectiveWingPolicy(FacultyDprTask $task, OperationalPolicy $globalPolicy, ?string $dateYmd = null): array
     {
         $task->loadMissing(['campus', 'creditCampus', 'faculty.homeCampus']);
         $campus = $task->campus ?? $task->creditCampus ?? $task->faculty?->homeCampus;
 
         if ($campus !== null) {
-            return array_merge($campus->effectiveBreakPolicy($globalPolicy), ['campus' => $campus]);
+            return array_merge($campus->effectiveBreakPolicy($globalPolicy, $dateYmd), ['campus' => $campus]);
         }
 
         return [

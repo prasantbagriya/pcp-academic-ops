@@ -2103,6 +2103,17 @@ export interface OperationalPolicySettings {
   updated_at?: string | null;
   updated_by?: { id: number; name: string } | null;
   wing_policies?: WingPolicyOverride[];
+  scheduled_changes?: Array<{
+    id: number;
+    effective_from: string | null;
+    floor_submission_window_minutes?: number | null;
+    cl_deduction_enabled?: boolean | null;
+    staff_cl_deduction_enabled?: boolean | null;
+    eod_on_time_cutoff?: string | null;
+    scheduler_submission_cutoff?: string | null;
+    note?: string | null;
+    created_by_name?: string | null;
+  }>;
 }
 
 export interface WingBreakGapSample {

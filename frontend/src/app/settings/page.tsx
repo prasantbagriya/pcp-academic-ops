@@ -91,6 +91,8 @@ export default function SettingsPage() {
   const [weeklyLateMins, setWeeklyLateMins] = useState("8");
   const [weeklyRequireBoth, setWeeklyRequireBoth] = useState(false);
   const [floorWindowMinutes, setFloorWindowMinutes] = useState("30");
+  const [effectiveFrom, setEffectiveFrom] = useState(() => getTodayIstYmd());
+  const [policyChangeNote, setPolicyChangeNote] = useState("");
   const [clDeductionEnabled, setClDeductionEnabled] = useState(true);
   const [staffClDeductionEnabled, setStaffClDeductionEnabled] = useState(false);
   const [staffPenaltyPointsPerHalfCl, setStaffPenaltyPointsPerHalfCl] = useState("9");
@@ -358,6 +360,8 @@ export default function SettingsPage() {
       }>("/admin/settings", {
         method: "PUT",
         body: JSON.stringify({
+          effective_from: effectiveFrom || getTodayIstYmd(),
+          policy_change_note: policyChangeNote.trim() || undefined,
           daily_publish_time: dailyPublishTime,
           scheduler_submission_cutoff: schedulerSubmissionCutoff,
           eod_on_time_cutoff: eodOnTimeCutoff,
@@ -432,6 +436,7 @@ export default function SettingsPage() {
       });
       setPolicy(res.data);
       setWingPolicies(res.data.wing_policies || []);
+      setPolicyChangeNote("");
       await reloadWingConfig();
       setBannerMsg({
         type: "ok",
@@ -2458,15 +2463,110 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-50"
-                >
-                  <Save className="w-4 h-4" />
-                  {saving ? "Saving Settings..." : "Save Policy Settings"}
-                </button>
+              {/* Forward-only effective date bar so rule changes never alter past data */}
+              <div className="bg-slate-50 border border-slate-200 rounded-[4px] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      Apply Changes Forward Only (Past Data Locked)
+                    </div>
+                    <p className="text-[11px] text-[#4B71BF] mt-0.5">
+                      Pichhli dates aur pichhle months ke records purane rules par hi locked rahenge. Naye rules sirf chuni hui <span className="font-mono font-semibold text-[#010440]">Effective From</span> date se aage apply honge.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEffectiveFrom(getTodayIstYmd())}
+                      className={`px-2 py-1 text-[11px] font-semibold rounded-[4px] border btn-tactile ${
+                        effectiveFrom === getTodayIstYmd()
+                          ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                          : "bg-white text-[#010440] border-slate-300 hover:bg-slate-100"
+                      }`}
+                    >
+                      From Today
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEffectiveFrom(getTomorrowIstYmd())}
+                      className={`px-2 py-1 text-[11px] font-semibold rounded-[4px] border btn-tactile ${
+                        effectiveFrom === getTomorrowIstYmd()
+                          ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                          : "bg-white text-[#010440] border-slate-300 hover:bg-slate-100"
+                      }`}
+                    >
+                      From Tomorrow
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-end">
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Effective From Date (IST)
+                    </span>
+                    <input
+                      type="date"
+                      min={getTodayIstYmd()}
+                      value={effectiveFrom}
+                      onChange={(e) => setEffectiveFrom(e.target.value || getTodayIstYmd())}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 focus:border-[#3B4FBF] rounded-[4px] bg-white text-xs text-[#010440] font-mono tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1 md:col-span-2">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Change Note (Optional Audit Reason)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={255}
+                      placeholder="e.g. Floor entry window increased for new schedule cycle"
+                      value={policyChangeNote}
+                      onChange={(e) => setPolicyChangeNote(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 focus:border-[#3B4FBF] rounded-[4px] bg-white text-xs text-[#010440]"
+                    />
+                  </label>
+                </div>
+
+                {policy?.scheduled_changes && policy.scheduled_changes.length > 0 && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-[4px] px-2.5 py-2 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                      Upcoming Scheduled Policy Changes ({policy.scheduled_changes.length})
+                    </div>
+                    <ul className="space-y-0.5 text-[11px] text-amber-900">
+                      {policy.scheduled_changes.map((sc) => (
+                        <li key={sc.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="font-mono font-bold tabular-nums">{sc.effective_from}</span>
+                          {sc.floor_submission_window_minutes !== null &&
+                            sc.floor_submission_window_minutes !== undefined && (
+                              <span>Floor Window: {sc.floor_submission_window_minutes}m</span>
+                            )}
+                          {sc.eod_on_time_cutoff && <span>EOD: {sc.eod_on_time_cutoff}</span>}
+                          {sc.scheduler_submission_cutoff && (
+                            <span>Scheduler Cutoff: {sc.scheduler_submission_cutoff}</span>
+                          )}
+                          {sc.note && <span className="text-amber-700">— {sc.note}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    {saving
+                      ? "Saving Settings..."
+                      : effectiveFrom > getTodayIstYmd()
+                        ? `Schedule for ${effectiveFrom}`
+                        : "Save Policy Settings"}
+                  </button>
+                </div>
               </div>
             </form>
           )}

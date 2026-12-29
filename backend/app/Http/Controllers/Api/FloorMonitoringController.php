@@ -374,7 +374,7 @@ final class FloorMonitoringController extends Controller
             ? $poolRoomsAll->filter(fn (Room $r): bool => strcasecmp(trim((string) $r->floor_label), $effectiveFloorLabel) === 0)
             : $poolRoomsAll)->values();
 
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forDate($date);
         $windowMinutes = max(5, (int) ($policy->floor_submission_window_minutes ?? 30));
 
         $warningsQuery = FloorInchargeWarning::query()
@@ -791,7 +791,7 @@ final class FloorMonitoringController extends Controller
             'Asia/Kolkata'
         );
 
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forDate($taskDate);
         $isFloorManagerOnly = $user->isFloorIncharge() && ! $user->isAdminHead() && ! $user->isAcademicHead() && ! $user->isBuildingIncharge();
         $canFixOrOverride = $user->isAdminHead() || $user->isAcademicHead() || $user->isBuildingIncharge();
 

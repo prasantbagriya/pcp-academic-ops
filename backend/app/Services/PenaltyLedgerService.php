@@ -822,7 +822,7 @@ final class PenaltyLedgerService
         bool $preserveApproved = true,
     ): array {
         $this->activateExpiredNoticeLinkedEntries(null, $campusId);
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forBillingMonth($billingMonth);
         $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
             ? (bool) ($policy->cl_deduction_enabled ?? true)
             : true;
@@ -1126,7 +1126,7 @@ final class PenaltyLedgerService
             ];
         }
 
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forBillingMonth($billingMonth);
         $hasCaCols = Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status');
 
         $ledgersQuery = FacultyPenaltyMonthlyLedger::query()
@@ -1450,7 +1450,7 @@ final class PenaltyLedgerService
     public function buildNoticePdfData(Faculty $faculty, string $billingMonth, ?FacultyPenaltyMonthlyLedger $ledger = null): array
     {
         $faculty->loadMissing(['homeCampus']);
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forBillingMonth($billingMonth);
         $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
             ? (bool) ($policy->cl_deduction_enabled ?? true)
             : true;
@@ -1532,7 +1532,7 @@ final class PenaltyLedgerService
         $this->activateExpiredNoticeLinkedEntries($facultyId);
         $month = $billingMonth ?: now('Asia/Kolkata')->format('Y-m');
         $prevMonth = Carbon::createFromFormat('Y-m-d', "{$month}-01", 'Asia/Kolkata')->subMonth()->format('Y-m');
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forBillingMonth($month);
         $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
             ? (bool) ($policy->cl_deduction_enabled ?? true)
             : true;
@@ -1712,7 +1712,7 @@ final class PenaltyLedgerService
             return;
         }
 
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forBillingMonth($billingMonth);
         $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
             ? (bool) ($policy->cl_deduction_enabled ?? true)
             : true;

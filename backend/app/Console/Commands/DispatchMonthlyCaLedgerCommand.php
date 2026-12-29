@@ -27,8 +27,8 @@ final class DispatchMonthlyCaLedgerCommand extends Command
             return self::SUCCESS;
         }
 
-        $policy = OperationalPolicy::current();
         $nowIst = now('Asia/Kolkata');
+        $policy = OperationalPolicy::forDate($nowIst->toDateString());
 
         if (! $this->option('force')) {
             if (! (bool) ($policy->auto_send_ca_enabled ?? true)) {

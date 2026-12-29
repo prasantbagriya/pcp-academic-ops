@@ -134,14 +134,19 @@ final class Campus extends Model
     /**
      * Resolve effective default period/lecture duration in minutes for this wing.
      */
-    public function effectiveDefaultPeriodMinutes(?OperationalPolicy $globalPolicy = null): int
+    public function effectiveDefaultPeriodMinutes(?OperationalPolicy $globalPolicy = null, ?string $dateYmd = null): int
     {
-        $globalPolicy ??= OperationalPolicy::current();
+        $globalPolicy ??= ($dateYmd !== null ? OperationalPolicy::forDate($dateYmd) : OperationalPolicy::current());
         $globalDefault = (int) ($globalPolicy->default_period_minutes ?? 80);
         $globalBounded = max(20, min(240, $globalDefault > 0 ? $globalDefault : 80));
 
-        if ($this->default_period_minutes !== null && (int) $this->default_period_minutes > 0) {
-            return max(20, min(240, (int) $this->default_period_minutes));
+        $snapOverride = $dateYmd !== null ? OperationalPolicy::wingOverrideForDate((int) $this->id, $dateYmd) : null;
+        $rawWingPeriod = $snapOverride !== null
+            ? ($snapOverride['default_period_minutes'] ?? null)
+            : $this->default_period_minutes;
+
+        if ($rawWingPeriod !== null && (int) $rawWingPeriod > 0) {
+            return max(20, min(240, (int) $rawWingPeriod));
         }
 
         return $globalBounded;
@@ -161,38 +166,47 @@ final class Campus extends Model
      *   is_wing_override: bool
      * }
      */
-    public function effectiveBreakPolicy(?OperationalPolicy $globalPolicy = null): array
+    public function effectiveBreakPolicy(?OperationalPolicy $globalPolicy = null, ?string $dateYmd = null): array
     {
-        $globalPolicy ??= OperationalPolicy::current();
+        $globalPolicy ??= ($dateYmd !== null ? OperationalPolicy::forDate($dateYmd) : OperationalPolicy::current());
+        $snapOverride = $dateYmd !== null ? OperationalPolicy::wingOverrideForDate((int) $this->id, $dateYmd) : null;
 
-        $hasOverride = ($this->lunch_window_start !== null && $this->lunch_window_start !== '')
-            || ($this->lunch_window_end !== null && $this->lunch_window_end !== '')
-            || $this->lunch_break_enabled !== null
-            || $this->mid_break_max_minutes !== null
-            || $this->cross_wing_transit_max_minutes !== null
-            || $this->lunch_break_late_alert_minutes !== null
-            || $this->default_period_minutes !== null;
+        $lunchStart = $snapOverride !== null ? ($snapOverride['lunch_window_start'] ?? null) : $this->lunch_window_start;
+        $lunchEnd = $snapOverride !== null ? ($snapOverride['lunch_window_end'] ?? null) : $this->lunch_window_end;
+        $lunchEnabled = $snapOverride !== null ? ($snapOverride['lunch_break_enabled'] ?? null) : $this->lunch_break_enabled;
+        $midMax = $snapOverride !== null ? ($snapOverride['mid_break_max_minutes'] ?? null) : $this->mid_break_max_minutes;
+        $transitMax = $snapOverride !== null ? ($snapOverride['cross_wing_transit_max_minutes'] ?? null) : $this->cross_wing_transit_max_minutes;
+        $lateAlert = $snapOverride !== null ? ($snapOverride['lunch_break_late_alert_minutes'] ?? null) : $this->lunch_break_late_alert_minutes;
+        $periodMins = $snapOverride !== null ? ($snapOverride['default_period_minutes'] ?? null) : $this->default_period_minutes;
+
+        $hasOverride = ($lunchStart !== null && $lunchStart !== '')
+            || ($lunchEnd !== null && $lunchEnd !== '')
+            || $lunchEnabled !== null
+            || $midMax !== null
+            || $transitMax !== null
+            || $lateAlert !== null
+            || $periodMins !== null;
 
         return [
-            'lunch_window_start' => ($this->lunch_window_start !== null && $this->lunch_window_start !== '')
-                ? $this->lunch_window_start
+            'lunch_window_start' => ($lunchStart !== null && $lunchStart !== '')
+                ? (string) $lunchStart
                 : $globalPolicy->lunch_window_start,
-            'lunch_window_end' => ($this->lunch_window_end !== null && $this->lunch_window_end !== '')
-                ? $this->lunch_window_end
+            'lunch_window_end' => ($lunchEnd !== null && $lunchEnd !== '')
+                ? (string) $lunchEnd
                 : $globalPolicy->lunch_window_end,
-            'lunch_break_enabled' => $this->lunch_break_enabled !== null
-                ? (bool) $this->lunch_break_enabled
+            'lunch_break_enabled' => $lunchEnabled !== null
+                ? (bool) $lunchEnabled
                 : (bool) ($globalPolicy->lunch_break_enabled ?? true),
-            'mid_break_max_minutes' => $this->mid_break_max_minutes !== null
-                ? (int) $this->mid_break_max_minutes
+            'mid_break_max_minutes' => $midMax !== null
+                ? (int) $midMax
                 : (int) $globalPolicy->mid_break_max_minutes,
-            'cross_wing_transit_max_minutes' => $this->cross_wing_transit_max_minutes !== null
-                ? (int) $this->cross_wing_transit_max_minutes
+            'cross_wing_transit_max_minutes' => $transitMax !== null
+                ? (int) $transitMax
                 : (int) ($globalPolicy->cross_wing_transit_max_minutes ?? 20),
-            'lunch_break_late_alert_minutes' => $this->lunch_break_late_alert_minutes !== null
-                ? (int) $this->lunch_break_late_alert_minutes
+            'lunch_break_late_alert_minutes' => $lateAlert !== null
+                ? (int) $lateAlert
                 : (int) $globalPolicy->lunch_break_late_alert_minutes,
-            'default_period_minutes' => $this->effectiveDefaultPeriodMinutes($globalPolicy),
+            'default_period_minutes' => $this->effectiveDefaultPeriodMinutes($globalPolicy, $dateYmd),
             'is_wing_override' => $hasOverride,
         ];
     }

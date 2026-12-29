@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Schema;
 
 final class OperationalPolicy extends Model
 {
@@ -100,7 +102,64 @@ final class OperationalPolicy extends Model
         ];
     }
 
+    /**
+     * Rule fields captured inside forward-only policy snapshots (excludes VAPID keys & metadata).
+     *
+     * @var list<string>
+     */
+    public const SNAPSHOT_RULE_FIELDS = [
+        'lunch_window_start',
+        'lunch_window_end',
+        'lunch_break_enabled',
+        'mid_break_max_minutes',
+        'cross_wing_transit_max_minutes',
+        'lunch_break_late_alert_minutes',
+        'single_class_late_flag_minutes',
+        'weekly_late_days_threshold',
+        'weekly_late_total_minutes_threshold',
+        'weekly_flag_require_both',
+        'floor_submission_window_minutes',
+        'daily_publish_time',
+        'scheduler_submission_cutoff',
+        'eod_on_time_cutoff',
+        'eod_deadline_mode',
+        'eod_after_last_class_minutes',
+        'auto_publish_enabled',
+        'cl_deduction_enabled',
+        'staff_cl_deduction_enabled',
+        'staff_penalty_points_per_half_cl',
+        'staff_penalty_cl_step',
+        'staff_penalty_carry_forward_enabled',
+        'staff_penalty_cycle_day',
+        'penalty_points_per_half_cl',
+        'penalty_cl_step',
+        'penalty_carry_forward_enabled',
+        'penalty_cycle_day',
+        'ca_dispatch_day',
+        'ca_dispatch_time',
+        'auto_send_ca_enabled',
+        'auto_notice_on_late_approval',
+        'dsp_slip_alert_lectures',
+        'dsp_slip_alert_days',
+        'default_period_minutes',
+        'dsp_require_delay_reason',
+        'dsp_auto_shift_holiday',
+        'dsp_auto_shift_leave',
+        'dsp_penalize_unexcused_lag',
+        'show_emp_in_pdf',
+        'require_room_to_publish',
+    ];
+
     private const MEMO_KEY = 'pcp.memo.operational_policy';
+
+    private const SNAPSHOT_MEMO_KEY = 'pcp.memo.operational_policy_snapshots';
+
+    public static function clearSnapshotMemo(): void
+    {
+        if (app()->bound(self::SNAPSHOT_MEMO_KEY)) {
+            app()->forgetInstance(self::SNAPSHOT_MEMO_KEY);
+        }
+    }
 
     protected static function booted(): void
     {
@@ -111,10 +170,227 @@ final class OperationalPolicy extends Model
             if (app()->bound('pcp.memo.default_period_minutes')) {
                 app()->forgetInstance('pcp.memo.default_period_minutes');
             }
+            self::clearSnapshotMemo();
         };
 
         static::saved($clearMemo);
         static::deleted($clearMemo);
+    }
+
+    /**
+     * Resolve the OperationalPolicy snapshot that was effective on a given IST calendar date (`YYYY-MM-DD`).
+     * Falls back seamlessly to `self::current()` when no snapshot exists before/on that date.
+     */
+    public static function forDate(string $dateYmd): self
+    {
+        $normalized = preg_match('/^\d{4}-\d{2}-\d{2}/', trim($dateYmd), $m) === 1
+            ? $m[0]
+            : now('Asia/Kolkata')->toDateString();
+
+        $base = self::current();
+        $snapshot = self::resolveSnapshotRecordForDate($normalized);
+        if ($snapshot === null || ! is_array($snapshot->policy_json)) {
+            return $base;
+        }
+
+        $hydrated = clone $base;
+        foreach (self::SNAPSHOT_RULE_FIELDS as $field) {
+            if (array_key_exists($field, $snapshot->policy_json)) {
+                $hydrated->setAttribute($field, $snapshot->policy_json[$field]);
+            }
+        }
+
+        return $hydrated;
+    }
+
+    /**
+     * Resolve the OperationalPolicy snapshot effective for a billing month (`YYYY-MM`).
+     * Past months stay frozen at their month-end rule; current/future months use today IST (or month-end if scheduled later).
+     */
+    public static function forBillingMonth(string $billingMonth): self
+    {
+        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', trim($billingMonth)) !== 1) {
+            return self::current();
+        }
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $currentYm = substr($todayIst, 0, 7);
+        if ($billingMonth < $currentYm) {
+            $monthEnd = Carbon::createFromFormat('Y-m-d', "{$billingMonth}-01", 'Asia/Kolkata')
+                ->endOfMonth()
+                ->toDateString();
+
+            return self::forDate($monthEnd);
+        }
+
+        return self::forDate($todayIst);
+    }
+
+    /**
+     * Return per-wing Campus break/lunch/period override values effective on `$dateYmd`, if snapshotted.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function wingOverrideForDate(int $campusId, string $dateYmd): ?array
+    {
+        $normalized = preg_match('/^\d{4}-\d{2}-\d{2}/', trim($dateYmd), $m) === 1
+            ? $m[0]
+            : now('Asia/Kolkata')->toDateString();
+
+        $snapshot = self::resolveSnapshotRecordForDate($normalized);
+        if ($snapshot === null || ! is_array($snapshot->wing_policies_json)) {
+            return null;
+        }
+
+        $entry = $snapshot->wing_policies_json[(string) $campusId] ?? null;
+
+        return is_array($entry) ? $entry : null;
+    }
+
+    private static function resolveSnapshotRecordForDate(string $dateYmd): ?OperationalPolicySnapshot
+    {
+        if (! Schema::hasTable('operational_policy_snapshots')) {
+            return null;
+        }
+
+        /** @var array<string, OperationalPolicySnapshot|null> $cache */
+        $cache = app()->bound(self::SNAPSHOT_MEMO_KEY) ? app()->make(self::SNAPSHOT_MEMO_KEY) : [];
+        if (array_key_exists($dateYmd, $cache)) {
+            return $cache[$dateYmd];
+        }
+
+        $snapshot = OperationalPolicySnapshot::query()
+            ->whereDate('effective_from', '<=', $dateYmd)
+            ->orderByDesc('effective_from')
+            ->orderByDesc('id')
+            ->first();
+
+        $cache[$dateYmd] = $snapshot;
+        app()->instance(self::SNAPSHOT_MEMO_KEY, $cache);
+
+        return $snapshot;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function captureRuleSnapshot(): array
+    {
+        $data = [];
+        foreach (self::SNAPSHOT_RULE_FIELDS as $field) {
+            $data[$field] = $this->getAttribute($field);
+        }
+
+        return $data;
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public static function captureCurrentWingPoliciesMap(): array
+    {
+        if (! Schema::hasTable('campuses')) {
+            return [];
+        }
+        $hasPeriodCol = Schema::hasColumn('campuses', 'default_period_minutes');
+        $cols = ['id', 'lunch_window_start', 'lunch_window_end', 'lunch_break_enabled', 'mid_break_max_minutes', 'cross_wing_transit_max_minutes', 'lunch_break_late_alert_minutes'];
+        if ($hasPeriodCol) {
+            $cols[] = 'default_period_minutes';
+        }
+        $map = [];
+        foreach (Campus::query()->get($cols) as $c) {
+            $map[(string) $c->id] = [
+                'lunch_window_start' => $c->lunch_window_start,
+                'lunch_window_end' => $c->lunch_window_end,
+                'lunch_break_enabled' => $c->lunch_break_enabled === null ? null : (bool) $c->lunch_break_enabled,
+                'mid_break_max_minutes' => $c->mid_break_max_minutes === null ? null : (int) $c->mid_break_max_minutes,
+                'cross_wing_transit_max_minutes' => $c->cross_wing_transit_max_minutes === null ? null : (int) $c->cross_wing_transit_max_minutes,
+                'lunch_break_late_alert_minutes' => $c->lunch_break_late_alert_minutes === null ? null : (int) $c->lunch_break_late_alert_minutes,
+                'default_period_minutes' => $hasPeriodCol && $c->default_period_minutes !== null
+                    ? (int) $c->default_period_minutes
+                    : null,
+            ];
+        }
+
+        return $map;
+    }
+
+    /**
+     * Capture the pre-change policy row as the `2000-01-01` baseline before the first versioned edit
+     * (ensuring prior dates stay frozen even on freshly migrated / test DBs).
+     */
+    public static function ensureBaselineSnapshot(?int $actorId = null): void
+    {
+        if (! Schema::hasTable('operational_policy_snapshots')) {
+            return;
+        }
+        if (OperationalPolicySnapshot::query()->exists()) {
+            return;
+        }
+        $current = self::current();
+        OperationalPolicySnapshot::query()->create([
+            'effective_from' => '2000-01-01',
+            'policy_json' => $current->captureRuleSnapshot(),
+            'wing_policies_json' => self::captureCurrentWingPoliciesMap(),
+            'created_by_user_id' => $actorId,
+            'note' => 'Baseline policy snapshot preserved prior to forward-only change.',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $policyJson
+     * @param  array<string, array<string, mixed>>  $wingMap
+     */
+    public static function recordSnapshot(
+        string $effectiveFrom,
+        array $policyJson,
+        array $wingMap,
+        ?int $actorId = null,
+        ?string $note = null,
+    ): ?OperationalPolicySnapshot {
+        if (! Schema::hasTable('operational_policy_snapshots')) {
+            return null;
+        }
+
+        return OperationalPolicySnapshot::query()->updateOrCreate(
+            ['effective_from' => $effectiveFrom],
+            [
+                'policy_json' => $policyJson,
+                'wing_policies_json' => $wingMap,
+                'created_by_user_id' => $actorId,
+                'note' => $note,
+            ],
+        );
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public static function upcomingScheduledSnapshots(): array
+    {
+        if (! Schema::hasTable('operational_policy_snapshots')) {
+            return [];
+        }
+        $todayIst = now('Asia/Kolkata')->toDateString();
+
+        return OperationalPolicySnapshot::query()
+            ->with('createdBy:id,name')
+            ->whereDate('effective_from', '>', $todayIst)
+            ->orderBy('effective_from')
+            ->limit(10)
+            ->get()
+            ->map(static fn (OperationalPolicySnapshot $s): array => [
+                'id' => $s->id,
+                'effective_from' => $s->effective_from?->toDateString(),
+                'floor_submission_window_minutes' => $s->policy_json['floor_submission_window_minutes'] ?? null,
+                'cl_deduction_enabled' => $s->policy_json['cl_deduction_enabled'] ?? null,
+                'staff_cl_deduction_enabled' => $s->policy_json['staff_cl_deduction_enabled'] ?? null,
+                'eod_on_time_cutoff' => $s->policy_json['eod_on_time_cutoff'] ?? null,
+                'scheduler_submission_cutoff' => $s->policy_json['scheduler_submission_cutoff'] ?? null,
+                'note' => $s->note,
+                'created_by_name' => $s->createdBy?->name,
+            ])
+            ->values()
+            ->all();
     }
 
     public static function current(): self

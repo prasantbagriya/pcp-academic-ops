@@ -41,9 +41,11 @@ final class StaffPenaltyLedgerService
     /**
      * @return array{enabled: bool, points_per_half_cl: int, cl_step: float, carry_forward_enabled: bool, cycle_day: int}
      */
-    public function policyConfig(): array
+    public function policyConfig(?string $billingMonth = null): array
     {
-        $policy = OperationalPolicy::current();
+        $policy = $billingMonth !== null
+            ? OperationalPolicy::forBillingMonth($billingMonth)
+            : OperationalPolicy::current();
 
         return [
             'enabled' => Schema::hasColumn('operational_policies', 'staff_cl_deduction_enabled')
@@ -139,7 +141,7 @@ final class StaffPenaltyLedgerService
             throw new \InvalidArgumentException("Cannot generate monthly statements for a future month ({$billingMonth}).");
         }
 
-        $cfg = $this->policyConfig();
+        $cfg = $this->policyConfig($billingMonth);
         $enabled = $cfg['enabled'];
         $threshold = $cfg['points_per_half_cl'];
         $clStep = $cfg['cl_step'];
@@ -260,7 +262,7 @@ final class StaffPenaltyLedgerService
             return;
         }
 
-        $cfg = $this->policyConfig();
+        $cfg = $this->policyConfig($billingMonth);
         $enabled = $cfg['enabled'];
         $threshold = $cfg['points_per_half_cl'];
         $clStep = $cfg['cl_step'];
@@ -302,7 +304,7 @@ final class StaffPenaltyLedgerService
     {
         $month = $billingMonth ?: now('Asia/Kolkata')->format('Y-m');
         $prevMonth = Carbon::createFromFormat('Y-m-d', "{$month}-01", 'Asia/Kolkata')->subMonth()->format('Y-m');
-        $cfg = $this->policyConfig();
+        $cfg = $this->policyConfig($month);
         $enabled = $cfg['enabled'];
         $threshold = $cfg['points_per_half_cl'];
         $clStep = $cfg['cl_step'];
@@ -367,7 +369,7 @@ final class StaffPenaltyLedgerService
     public function buildNoticePdfData(User $recipient, string $billingMonth, ?StaffPenaltyMonthlyLedger $ledger = null): array
     {
         $recipient->loadMissing(['campus:id,code,name', 'assignedBuilding:id,code,name,campus_id', 'assignedBuildings:id,code,name,campus_id']);
-        $cfg = $this->policyConfig();
+        $cfg = $this->policyConfig($billingMonth);
         $enabled = $cfg['enabled'];
         $threshold = $cfg['points_per_half_cl'];
         $clStep = $cfg['cl_step'];

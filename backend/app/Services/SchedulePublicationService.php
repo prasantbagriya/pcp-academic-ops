@@ -237,8 +237,9 @@ final class SchedulePublicationService
             );
         }
 
+        $datePolicy = OperationalPolicy::forDate($scheduleDate);
         $schedulerCutoff = (Schema::hasColumn('operational_policies', 'scheduler_submission_cutoff')
-            ? (string) ($policy->scheduler_submission_cutoff ?: '17:00')
+            ? (string) ($datePolicy->scheduler_submission_cutoff ?: '17:00')
             : '17:00');
         $schedulerCutoff = preg_match('/^\d{2}:\d{2}$/', $schedulerCutoff) === 1 ? $schedulerCutoff : '17:00';
         $targetDeadlineIst = Carbon::createFromFormat('Y-m-d', $scheduleDate, 'Asia/Kolkata')
@@ -285,7 +286,7 @@ final class SchedulePublicationService
     public function dispatchDueSchedules(?Carbon $nowIst = null): array
     {
         $nowIst ??= now('Asia/Kolkata');
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forDate($nowIst->toDateString());
         $dailyPublishTime = $policy->daily_publish_time ?: '18:00';
         $autoEnabled = (bool) ($policy->auto_publish_enabled ?? true);
         $nowApp = $nowIst->copy()->setTimezone((string) config('app.timezone', 'UTC'));

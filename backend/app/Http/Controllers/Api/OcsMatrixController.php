@@ -132,10 +132,10 @@ final class OcsMatrixController extends Controller
                     ? $allowedWingIds[0]
                     : ($campusId > 0 ? $campusId : $wingCampusId);
                 $emptyWingTimeSlots = $this->loadWingTimeSlotsForCampus($emptyCampusId, $date);
-                $globalPolicy = OperationalPolicy::current();
+                $globalPolicy = OperationalPolicy::forDate($date);
                 $emptyLunchPolicies = $emptyCampusId !== null
-                    ? Campus::query()->whereKey($emptyCampusId)->get()->map(function (Campus $c) use ($globalPolicy): array {
-                        $eff = $c->effectiveBreakPolicy($globalPolicy);
+                    ? Campus::query()->whereKey($emptyCampusId)->get()->map(function (Campus $c) use ($globalPolicy, $date): array {
+                        $eff = $c->effectiveBreakPolicy($globalPolicy, $date);
 
                         return [
                             'campus_id' => $c->id,
@@ -453,7 +453,7 @@ final class OcsMatrixController extends Controller
         $mode = strtolower(trim((string) $request->query('mode', 'full')));
         $publicationCampusId = $division?->campus_id ?? ($campusId > 0 ? $campusId : null);
         $publicationMeta = $this->publicationService->recommendedStageForDate($date, $publicationCampusId);
-        $globalPolicy = OperationalPolicy::current();
+        $globalPolicy = OperationalPolicy::forDate($date);
 
         $activeCampusIds = $scopedWingCampusId !== null
             ? [$scopedWingCampusId]
@@ -467,8 +467,8 @@ final class OcsMatrixController extends Controller
             ? Campus::query()->whereIn('id', $activeCampusIds)->orderBy('sort_order')->get()
             : Campus::query()->where('is_active', true)->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))->orderBy('sort_order')->get();
 
-        $wingLunchPolicies = $wingCampuses->map(function (Campus $c) use ($globalPolicy): array {
-            $eff = $c->effectiveBreakPolicy($globalPolicy);
+        $wingLunchPolicies = $wingCampuses->map(function (Campus $c) use ($globalPolicy, $date): array {
+            $eff = $c->effectiveBreakPolicy($globalPolicy, $date);
 
             return [
                 'campus_id' => $c->id,
@@ -543,7 +543,7 @@ final class OcsMatrixController extends Controller
         }
         unset($lb);
 
-        $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots, $globalPolicy);
+        $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots, $globalPolicy, $date);
         $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $date, $globalPolicy);
         $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId, $wingCampusId);
         $leaveScopeCampus = $publicationCampusId ?? ($wingCampusId !== null && count($allowedWingIds ?? []) === 1 ? $allowedWingIds[0] : null);
@@ -1605,8 +1605,10 @@ final class OcsMatrixController extends Controller
         Collection $matchingDivisions,
         Collection $slots,
         ?OperationalPolicy $globalPolicy = null,
+        ?string $dateYmd = null,
     ): array {
-        $globalPolicy ??= OperationalPolicy::current();
+        $resolvedDate = $dateYmd ?? $slots->first()?->schedule_date?->toDateString();
+        $globalPolicy ??= ($resolvedDate !== null ? OperationalPolicy::forDate($resolvedDate) : OperationalPolicy::current());
         $grouped = [];
 
         foreach ($matchingDivisions as $div) {
@@ -1657,7 +1659,7 @@ final class OcsMatrixController extends Controller
 
             $campusModel = $entry['campus'] ?? $divSlots->first()?->campus;
             $effPolicy = $campusModel !== null
-                ? $campusModel->effectiveBreakPolicy($globalPolicy)
+                ? $campusModel->effectiveBreakPolicy($globalPolicy, $resolvedDate)
                 : [
                     'lunch_window_start' => $globalPolicy->lunch_window_start,
                     'lunch_window_end' => $globalPolicy->lunch_window_end,
@@ -1844,7 +1846,7 @@ final class OcsMatrixController extends Controller
         string $date,
         ?OperationalPolicy $globalPolicy = null,
     ): array {
-        $globalPolicy ??= OperationalPolicy::current();
+        $globalPolicy ??= OperationalPolicy::forDate($date);
         $campusIds = $buildings->pluck('campus_id')->unique()->values()->all();
         $buildingIds = $buildings->pluck('id')->unique()->values()->all();
         $floorIncharges = $campusIds === []
@@ -1880,7 +1882,7 @@ final class OcsMatrixController extends Controller
                 continue;
             }
 
-            $effPolicy = $bld->campus?->effectiveBreakPolicy($globalPolicy);
+            $effPolicy = $bld->campus?->effectiveBreakPolicy($globalPolicy, $date);
             $wingLunchStart = $effPolicy['lunch_window_start'] ?? $globalPolicy->lunch_window_start;
 
             $floorsMap = [];

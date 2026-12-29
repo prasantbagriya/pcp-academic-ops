@@ -324,6 +324,8 @@ final class PlannedLecturesAndDprComplianceReportTest extends TestCase
     public function test_daily_dpr_compliance_classifies_all_five_buckets_and_respects_configurable_cutoff(): void
     {
         $date = '2026-12-15';
+        Carbon::setTestNow(Carbon::create(2026, 12, 15, 22, 15, 0, 'Asia/Kolkata'));
+        try {
 
         // Faculty 1: 1/1 filled at 20:30 IST (before 21:00 cutoff -> ON_TIME_FILLED)
         $tOnTime = FacultyDprTask::query()->create([
@@ -493,10 +495,13 @@ final class PlannedLecturesAndDprComplianceReportTest extends TestCase
 
         // Teacher self-isolation: sees only FT1 row
         Sanctum::actingAs($this->teacherOneUser);
-        $selfReport = $this->getJson("/api/v1/reports/overview?scope=ALL&date_from={$date}&date_to={$date}")
-            ->assertOk()
-            ->json('data.tables.daily_dpr_compliance');
-        $this->assertCount(1, $selfReport['rows']);
-        $this->assertSame('FT1', $selfReport['rows'][0]['faculty_code']);
+            $selfReport = $this->getJson("/api/v1/reports/overview?scope=ALL&date_from={$date}&date_to={$date}")
+                ->assertOk()
+                ->json('data.tables.daily_dpr_compliance');
+            $this->assertCount(1, $selfReport['rows']);
+            $this->assertSame('FT1', $selfReport['rows'][0]['faculty_code']);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

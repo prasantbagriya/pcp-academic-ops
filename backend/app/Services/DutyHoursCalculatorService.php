@@ -29,7 +29,7 @@ final class DutyHoursCalculatorService
      */
     public function buildDailyAnalytics(string $scheduleDate, ?int $campusId = null, ?int $facultyId = null): array
     {
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forDate($scheduleDate);
 
         /** @var Collection<int, FacultyDprTask> $allTasks */
         $tasksQuery = FacultyDprTask::query()
@@ -75,7 +75,7 @@ final class DutyHoursCalculatorService
             }
 
             $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type));
-            $effective = $this->breakService->analyzeDayTasks($tasks, $policy);
+            $effective = $this->breakService->analyzeDayTasks($tasks, $policy, $scheduleDate);
 
             $campusCodes = $tasks->pluck('campus.code')->filter()->unique()->values()->all();
             $creditCampusCodes = $tasks->pluck('creditCampus.code')->filter()->unique()->values()->all();
@@ -183,7 +183,7 @@ final class DutyHoursCalculatorService
 
         return [
             'schedule_date' => $scheduleDate,
-            'wing_break_analysis' => $this->breakService->buildPeriodReport($allTasks, $policy),
+            'wing_break_analysis' => $this->breakService->buildPeriodReport($allTasks, $policy, $scheduleDate),
             'headline' => [
                 'unique_human_faculty_scheduled' => count($facultyAudits),
                 'audited_faculty_count' => $auditedCount,

@@ -86,10 +86,12 @@ final class CrossWingBreakAnalysisService
         Collection $dayTasks,
         OperationalPolicy $globalPolicy,
         ?Campus $wingCampus = null,
+        ?string $dateYmd = null,
     ): array {
+        $resolvedDate = $dateYmd ?? $dayTasks->first()?->schedule_date?->toDateString();
         $campus = $wingCampus ?? $this->resolveWingCampusForTasks($dayTasks);
         if ($campus !== null) {
-            return $campus->effectiveBreakPolicy($globalPolicy);
+            return $campus->effectiveBreakPolicy($globalPolicy, $resolvedDate);
         }
 
         return [
@@ -103,9 +105,10 @@ final class CrossWingBreakAnalysisService
         ];
     }
 
-    public function resolveLunchWindow(Collection $dayTasks, OperationalPolicy $policy, ?Campus $wingCampus = null): array
+    public function resolveLunchWindow(Collection $dayTasks, OperationalPolicy $policy, ?Campus $wingCampus = null, ?string $dateYmd = null): array
     {
-        $effective = $this->resolveEffectiveBreakPolicy($dayTasks, $policy, $wingCampus);
+        $resolvedDate = $dateYmd ?? $dayTasks->first()?->schedule_date?->toDateString();
+        $effective = $this->resolveEffectiveBreakPolicy($dayTasks, $policy, $wingCampus, $resolvedDate);
         $policyStart = $this->clashService->toMinutes($effective['lunch_window_start'].':00');
         $policyEnd = $this->clashService->toMinutes($effective['lunch_window_end'].':00');
 
@@ -234,13 +237,14 @@ final class CrossWingBreakAnalysisService
      * @param  Collection<int, FacultyDprTask>  $dayTasks
      * @return array<string, mixed>
      */
-    public function analyzeDayTasks(Collection $dayTasks, ?OperationalPolicy $policy = null): array
+    public function analyzeDayTasks(Collection $dayTasks, ?OperationalPolicy $policy = null, ?string $dateYmd = null): array
     {
-        $policy ??= OperationalPolicy::current();
+        $resolvedDate = $dateYmd ?? $dayTasks->first()?->schedule_date?->toDateString();
+        $policy ??= ($resolvedDate !== null ? OperationalPolicy::forDate($resolvedDate) : OperationalPolicy::current());
 
         $wingCampus = $this->resolveWingCampusForTasks($dayTasks);
-        $effectivePolicy = $this->resolveEffectiveBreakPolicy($dayTasks, $policy, $wingCampus);
-        $resolvedLunch = $this->resolveLunchWindow($dayTasks, $policy, $wingCampus);
+        $effectivePolicy = $this->resolveEffectiveBreakPolicy($dayTasks, $policy, $wingCampus, $resolvedDate);
+        $resolvedLunch = $this->resolveLunchWindow($dayTasks, $policy, $wingCampus, $resolvedDate);
         $lunchStart = $resolvedLunch['start'];
         $lunchEnd = $resolvedLunch['end'];
         $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
@@ -693,9 +697,10 @@ final class CrossWingBreakAnalysisService
      * @param  Collection<int, FacultyDprTask>  $tasks
      * @return array<string, mixed>
      */
-    public function buildPeriodReport(Collection $tasks, ?OperationalPolicy $policy = null): array
+    public function buildPeriodReport(Collection $tasks, ?OperationalPolicy $policy = null, ?string $dateYmd = null): array
     {
-        $policy ??= OperationalPolicy::current();
+        $headerDate = $dateYmd ?? $tasks->max(static fn (FacultyDprTask $t): ?string => $t->schedule_date?->toDateString());
+        $headerPolicy = $policy ?? ($headerDate !== null ? OperationalPolicy::forDate($headerDate) : OperationalPolicy::current());
 
         $byFaculty = $tasks->groupBy('faculty_id');
         $rows = [];
@@ -729,7 +734,8 @@ final class CrossWingBreakAnalysisService
             $allGaps = [];
 
             foreach ($byDate as $dStr => $dayTasks) {
-                $dayRes = $this->analyzeDayTasks($dayTasks, $policy);
+                $dayPolicy = $policy ?? OperationalPolicy::forDate((string) $dStr);
+                $dayRes = $this->analyzeDayTasks($dayTasks, $dayPolicy, (string) $dStr);
                 $classMins += $dayRes['active_unique_minutes'];
                 $midBreakMins += $dayRes['mid_break_working_minutes'];
                 $transitMins += $dayRes['cross_wing_transit_minutes'] ?? 0;
@@ -789,8 +795,8 @@ final class CrossWingBreakAnalysisService
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function (Campus $c) use ($policy): array {
-                $eff = $c->effectiveBreakPolicy($policy);
+            ->map(function (Campus $c) use ($headerPolicy, $headerDate): array {
+                $eff = $c->effectiveBreakPolicy($headerPolicy, $headerDate);
 
                 return [
                     'campus_id' => $c->id,
@@ -807,9 +813,9 @@ final class CrossWingBreakAnalysisService
 
         return [
             'policy' => [
-                'lunch_window' => "{$policy->lunch_window_start}–{$policy->lunch_window_end}",
-                'mid_break_max_minutes' => $policy->mid_break_max_minutes,
-                'cross_wing_transit_max_minutes' => (int) ($policy->cross_wing_transit_max_minutes ?? 20),
+                'lunch_window' => "{$headerPolicy->lunch_window_start}–{$headerPolicy->lunch_window_end}",
+                'mid_break_max_minutes' => $headerPolicy->mid_break_max_minutes,
+                'cross_wing_transit_max_minutes' => (int) ($headerPolicy->cross_wing_transit_max_minutes ?? 20),
             ],
             'wing_policies' => $wingPolicies,
             'summary' => $summary,

@@ -28,7 +28,10 @@ final class SchedulerSubmissionCutoffReportTest extends TestCase
 
     public function test_scheduler_cutoff_policy_early_late_no_cap_holiday_exempt_and_wing_rbac(): void
     {
-        $wingA = Campus::query()->create(['code' => 'PARC', 'name' => 'Palwas Road', 'short_name' => 'PARC', 'sort_order' => 1]);
+        Carbon::setTestNow(Carbon::create(2026, 12, 19, 12, 0, 0, 'Asia/Kolkata'));
+
+        try {
+            $wingA = Campus::query()->create(['code' => 'PARC', 'name' => 'Palwas Road', 'short_name' => 'PARC', 'sort_order' => 1]);
         $wingB = Campus::query()->create(['code' => 'JEC', 'name' => 'JEC Wing', 'short_name' => 'JEC', 'sort_order' => 2]);
         $bldA = Building::query()->create(['campus_id' => $wingA->id, 'code' => 'BA', 'name' => 'Block A']);
         $roomA = Room::query()->create(['campus_id' => $wingA->id, 'building_id' => $bldA->id, 'room_no' => '101', 'room_type' => 'CLASSROOM']);
@@ -159,7 +162,10 @@ final class SchedulerSubmissionCutoffReportTest extends TestCase
         Sanctum::actingAs($schedA);
         $wingRes = $this->getJson('/api/v1/reports/overview?date_from=2026-12-20&date_to=2026-12-22')
             ->assertOk();
-        $wingCodes = array_column($wingRes->json('data.tables.scheduler_submissions.wing_summary'), 'campus_code');
-        $this->assertSame(['PARC'], $wingCodes);
+            $wingCodes = array_column($wingRes->json('data.tables.scheduler_submissions.wing_summary'), 'campus_code');
+            $this->assertSame(['PARC'], $wingCodes);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

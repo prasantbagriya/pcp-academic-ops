@@ -198,7 +198,7 @@ final class FloorAccountabilityReportService
             'created_at' => $w->created_at?->toIso8601String(),
         ])->values()->all();
 
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forDate($periodEnd->toDateString());
 
         $userLeavesMap = Schema::hasTable('faculty_leaves')
             ? DateFilter::range(

@@ -32,7 +32,7 @@ final class SchedulerSubmissionReportService
         ?int $campusId,
         User $viewer,
     ): array {
-        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($dateTo) : null;
         $rawCutoff = Schema::hasColumn('operational_policies', 'scheduler_submission_cutoff')
             ? (string) ($policy?->scheduler_submission_cutoff ?: '17:00')
             : '17:00';
@@ -143,7 +143,12 @@ final class SchedulerSubmissionReportService
         $cursor = $start->copy();
         while ($cursor->lessThanOrEqualTo($end)) {
             $dStr = $cursor->toDateString();
-            $deadlineIst = $cursor->copy()->subDay()->setTimeFromTimeString($cutoffTime.':00');
+            $dayPolicy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($dStr) : null;
+            $rawDayCutoff = Schema::hasColumn('operational_policies', 'scheduler_submission_cutoff')
+                ? (string) ($dayPolicy?->scheduler_submission_cutoff ?: $cutoffTime)
+                : $cutoffTime;
+            $dayCutoffTime = preg_match('/^\d{2}:\d{2}$/', $rawDayCutoff) === 1 ? $rawDayCutoff : $cutoffTime;
+            $deadlineIst = $cursor->copy()->subDay()->setTimeFromTimeString($dayCutoffTime.':00');
             $deadlineLabel = $deadlineIst->format('d M, h:i A').' IST';
 
             foreach ($campuses as $c) {

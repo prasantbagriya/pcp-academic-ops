@@ -44,11 +44,13 @@ final class SettingsAndGovernanceController extends Controller
         }
 
         $policy = OperationalPolicy::current()->loadMissing('updatedBy:id,name');
+        $effectiveToday = OperationalPolicy::forDate(now('Asia/Kolkata')->toDateString());
+        $effectiveToday->setRelation('updatedBy', $policy->updatedBy);
         $wingCampusId = $request->user()->wingRestrictedCampusId();
 
         return response()->json([
             'success' => true,
-            'data' => $this->serializePolicyResponse($policy, $wingCampusId),
+            'data' => $this->serializePolicyResponse($effectiveToday, $wingCampusId),
         ]);
     }
 
@@ -61,7 +63,10 @@ final class SettingsAndGovernanceController extends Controller
             ], 403);
         }
 
+        $todayIst = now('Asia/Kolkata')->toDateString();
         $data = $request->validate([
+            'effective_from' => ['nullable', 'date_format:Y-m-d', "after_or_equal:{$todayIst}"],
+            'policy_change_note' => ['nullable', 'string', 'max:255'],
             'lunch_window_start' => ['required', 'date_format:H:i'],
             'lunch_window_end' => ['required', 'date_format:H:i', 'after:lunch_window_start'],
             'lunch_break_enabled' => ['sometimes', 'boolean'],
@@ -131,176 +136,182 @@ final class SettingsAndGovernanceController extends Controller
             }
         }
 
+        $effectiveFrom = ! empty($data['effective_from']) ? (string) $data['effective_from'] : $todayIst;
+        $isFutureScheduled = $effectiveFrom > $todayIst;
+        $changeNote = isset($data['policy_change_note']) && trim((string) $data['policy_change_note']) !== ''
+            ? trim((string) $data['policy_change_note'])
+            : ($isFutureScheduled ? "Scheduled policy change effective {$effectiveFrom}" : "Forward-only policy update effective {$effectiveFrom}");
+
         $policy = OperationalPolicy::current();
         $oldValues = $policy->toArray();
 
-        DB::transaction(function () use ($request, $policy, $data, $oldValues, $wingInputs): void {
-            $policy->forceFill([
-                'lunch_window_start' => $data['lunch_window_start'],
-                'lunch_window_end' => $data['lunch_window_end'],
-                'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $data)
-                    ? filter_var($data['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN)
-                    : ($policy->lunch_break_enabled ?? true),
-                'mid_break_max_minutes' => (int) $data['mid_break_max_minutes'],
-                'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $data)
-                    ? (int) $data['cross_wing_transit_max_minutes']
-                    : ($policy->cross_wing_transit_max_minutes ?? 20),
-                'lunch_break_late_alert_minutes' => (int) $data['lunch_break_late_alert_minutes'],
-                'single_class_late_flag_minutes' => (int) $data['single_class_late_flag_minutes'],
-                'weekly_late_days_threshold' => (int) $data['weekly_late_days_threshold'],
-                'weekly_late_total_minutes_threshold' => (int) $data['weekly_late_total_minutes_threshold'],
-                'weekly_flag_require_both' => array_key_exists('weekly_flag_require_both', $data)
-                    ? filter_var($data['weekly_flag_require_both'], FILTER_VALIDATE_BOOLEAN)
-                    : $policy->weekly_flag_require_both,
-                'floor_submission_window_minutes' => array_key_exists('floor_submission_window_minutes', $data)
-                    ? (int) $data['floor_submission_window_minutes']
-                    : ($policy->floor_submission_window_minutes ?? 30),
-                'daily_publish_time' => array_key_exists('daily_publish_time', $data)
-                    ? (string) $data['daily_publish_time']
-                    : ($policy->daily_publish_time ?? '18:00'),
-                'scheduler_submission_cutoff' => Schema::hasColumn('operational_policies', 'scheduler_submission_cutoff')
-                    ? (array_key_exists('scheduler_submission_cutoff', $data)
-                        ? (string) $data['scheduler_submission_cutoff']
-                        : ($policy->scheduler_submission_cutoff ?? '17:00'))
-                    : ($policy->scheduler_submission_cutoff ?? '17:00'),
-                'eod_on_time_cutoff' => Schema::hasColumn('operational_policies', 'eod_on_time_cutoff')
-                    ? (array_key_exists('eod_on_time_cutoff', $data)
-                        ? (string) $data['eod_on_time_cutoff']
-                        : ($policy->eod_on_time_cutoff ?? '23:59'))
-                    : ($policy->eod_on_time_cutoff ?? '23:59'),
-                'eod_deadline_mode' => Schema::hasColumn('operational_policies', 'eod_deadline_mode')
-                    ? (array_key_exists('eod_deadline_mode', $data)
-                        ? strtoupper((string) $data['eod_deadline_mode'])
-                        : ($policy->eod_deadline_mode ?? 'FIXED_CUTOFF'))
-                    : 'FIXED_CUTOFF',
-                'eod_after_last_class_minutes' => Schema::hasColumn('operational_policies', 'eod_after_last_class_minutes')
-                    ? (array_key_exists('eod_after_last_class_minutes', $data)
-                        ? (int) $data['eod_after_last_class_minutes']
-                        : (int) ($policy->eod_after_last_class_minutes ?? 60))
-                    : 60,
-                'auto_publish_enabled' => array_key_exists('auto_publish_enabled', $data)
-                    ? filter_var($data['auto_publish_enabled'], FILTER_VALIDATE_BOOLEAN)
-                    : ($policy->auto_publish_enabled ?? true),
-                'cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
-                    ? (array_key_exists('cl_deduction_enabled', $data)
-                        ? filter_var($data['cl_deduction_enabled'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->cl_deduction_enabled ?? true))
-                    : true,
-                'staff_cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'staff_cl_deduction_enabled')
-                    ? (array_key_exists('staff_cl_deduction_enabled', $data)
-                        ? filter_var($data['staff_cl_deduction_enabled'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->staff_cl_deduction_enabled ?? false))
-                    : false,
-                'staff_penalty_points_per_half_cl' => Schema::hasColumn('operational_policies', 'staff_penalty_points_per_half_cl')
-                    ? (array_key_exists('staff_penalty_points_per_half_cl', $data)
-                        ? max(1, (int) $data['staff_penalty_points_per_half_cl'] ?: (int) ($policy->staff_penalty_points_per_half_cl ?? 9))
-                        : (int) ($policy->staff_penalty_points_per_half_cl ?? 9))
-                    : 9,
-                'staff_penalty_cl_step' => Schema::hasColumn('operational_policies', 'staff_penalty_cl_step')
-                    ? (array_key_exists('staff_penalty_cl_step', $data)
-                        ? ((float) $data['staff_penalty_cl_step'] >= 0.25
-                            ? round((float) $data['staff_penalty_cl_step'], 2)
-                            : (float) ($policy->staff_penalty_cl_step ?? 0.50))
+        $nextRuleAttrs = [
+            'lunch_window_start' => $data['lunch_window_start'],
+            'lunch_window_end' => $data['lunch_window_end'],
+            'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $data)
+                ? filter_var($data['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN)
+                : ($policy->lunch_break_enabled ?? true),
+            'mid_break_max_minutes' => (int) $data['mid_break_max_minutes'],
+            'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $data)
+                ? (int) $data['cross_wing_transit_max_minutes']
+                : ($policy->cross_wing_transit_max_minutes ?? 20),
+            'lunch_break_late_alert_minutes' => (int) $data['lunch_break_late_alert_minutes'],
+            'single_class_late_flag_minutes' => (int) $data['single_class_late_flag_minutes'],
+            'weekly_late_days_threshold' => (int) $data['weekly_late_days_threshold'],
+            'weekly_late_total_minutes_threshold' => (int) $data['weekly_late_total_minutes_threshold'],
+            'weekly_flag_require_both' => array_key_exists('weekly_flag_require_both', $data)
+                ? filter_var($data['weekly_flag_require_both'], FILTER_VALIDATE_BOOLEAN)
+                : $policy->weekly_flag_require_both,
+            'floor_submission_window_minutes' => array_key_exists('floor_submission_window_minutes', $data)
+                ? (int) $data['floor_submission_window_minutes']
+                : ($policy->floor_submission_window_minutes ?? 30),
+            'daily_publish_time' => array_key_exists('daily_publish_time', $data)
+                ? (string) $data['daily_publish_time']
+                : ($policy->daily_publish_time ?? '18:00'),
+            'scheduler_submission_cutoff' => Schema::hasColumn('operational_policies', 'scheduler_submission_cutoff')
+                ? (array_key_exists('scheduler_submission_cutoff', $data)
+                    ? (string) $data['scheduler_submission_cutoff']
+                    : ($policy->scheduler_submission_cutoff ?? '17:00'))
+                : ($policy->scheduler_submission_cutoff ?? '17:00'),
+            'eod_on_time_cutoff' => Schema::hasColumn('operational_policies', 'eod_on_time_cutoff')
+                ? (array_key_exists('eod_on_time_cutoff', $data)
+                    ? (string) $data['eod_on_time_cutoff']
+                    : ($policy->eod_on_time_cutoff ?? '23:59'))
+                : ($policy->eod_on_time_cutoff ?? '23:59'),
+            'eod_deadline_mode' => Schema::hasColumn('operational_policies', 'eod_deadline_mode')
+                ? (array_key_exists('eod_deadline_mode', $data)
+                    ? strtoupper((string) $data['eod_deadline_mode'])
+                    : ($policy->eod_deadline_mode ?? 'FIXED_CUTOFF'))
+                : 'FIXED_CUTOFF',
+            'eod_after_last_class_minutes' => Schema::hasColumn('operational_policies', 'eod_after_last_class_minutes')
+                ? (array_key_exists('eod_after_last_class_minutes', $data)
+                    ? (int) $data['eod_after_last_class_minutes']
+                    : (int) ($policy->eod_after_last_class_minutes ?? 60))
+                : 60,
+            'auto_publish_enabled' => array_key_exists('auto_publish_enabled', $data)
+                ? filter_var($data['auto_publish_enabled'], FILTER_VALIDATE_BOOLEAN)
+                : ($policy->auto_publish_enabled ?? true),
+            'cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
+                ? (array_key_exists('cl_deduction_enabled', $data)
+                    ? filter_var($data['cl_deduction_enabled'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->cl_deduction_enabled ?? true))
+                : true,
+            'staff_cl_deduction_enabled' => Schema::hasColumn('operational_policies', 'staff_cl_deduction_enabled')
+                ? (array_key_exists('staff_cl_deduction_enabled', $data)
+                    ? filter_var($data['staff_cl_deduction_enabled'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->staff_cl_deduction_enabled ?? false))
+                : false,
+            'staff_penalty_points_per_half_cl' => Schema::hasColumn('operational_policies', 'staff_penalty_points_per_half_cl')
+                ? (array_key_exists('staff_penalty_points_per_half_cl', $data)
+                    ? max(1, (int) $data['staff_penalty_points_per_half_cl'] ?: (int) ($policy->staff_penalty_points_per_half_cl ?? 9))
+                    : (int) ($policy->staff_penalty_points_per_half_cl ?? 9))
+                : 9,
+            'staff_penalty_cl_step' => Schema::hasColumn('operational_policies', 'staff_penalty_cl_step')
+                ? (array_key_exists('staff_penalty_cl_step', $data)
+                    ? ((float) $data['staff_penalty_cl_step'] >= 0.25
+                        ? round((float) $data['staff_penalty_cl_step'], 2)
                         : (float) ($policy->staff_penalty_cl_step ?? 0.50))
-                    : 0.50,
-                'staff_penalty_carry_forward_enabled' => Schema::hasColumn('operational_policies', 'staff_penalty_carry_forward_enabled')
-                    ? (array_key_exists('staff_penalty_carry_forward_enabled', $data)
-                        ? filter_var($data['staff_penalty_carry_forward_enabled'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->staff_penalty_carry_forward_enabled ?? true))
-                    : true,
-                'staff_penalty_cycle_day' => Schema::hasColumn('operational_policies', 'staff_penalty_cycle_day')
-                    ? (array_key_exists('staff_penalty_cycle_day', $data)
-                        ? max(1, (int) $data['staff_penalty_cycle_day'] ?: (int) ($policy->staff_penalty_cycle_day ?? 10))
-                        : (int) ($policy->staff_penalty_cycle_day ?? 10))
-                    : 10,
-                'penalty_points_per_half_cl' => array_key_exists('penalty_points_per_half_cl', $data)
-                    ? max(1, (int) $data['penalty_points_per_half_cl'] ?: (int) ($policy->penalty_points_per_half_cl ?? 9))
-                    : ($policy->penalty_points_per_half_cl ?? 9),
-                'penalty_cl_step' => Schema::hasColumn('operational_policies', 'penalty_cl_step')
-                    ? (array_key_exists('penalty_cl_step', $data)
-                        ? ((float) $data['penalty_cl_step'] >= 0.25
-                            ? round((float) $data['penalty_cl_step'], 2)
-                            : (float) ($policy->penalty_cl_step ?? 0.50))
+                    : (float) ($policy->staff_penalty_cl_step ?? 0.50))
+                : 0.50,
+            'staff_penalty_carry_forward_enabled' => Schema::hasColumn('operational_policies', 'staff_penalty_carry_forward_enabled')
+                ? (array_key_exists('staff_penalty_carry_forward_enabled', $data)
+                    ? filter_var($data['staff_penalty_carry_forward_enabled'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->staff_penalty_carry_forward_enabled ?? true))
+                : true,
+            'staff_penalty_cycle_day' => Schema::hasColumn('operational_policies', 'staff_penalty_cycle_day')
+                ? (array_key_exists('staff_penalty_cycle_day', $data)
+                    ? max(1, (int) $data['staff_penalty_cycle_day'] ?: (int) ($policy->staff_penalty_cycle_day ?? 10))
+                    : (int) ($policy->staff_penalty_cycle_day ?? 10))
+                : 10,
+            'penalty_points_per_half_cl' => array_key_exists('penalty_points_per_half_cl', $data)
+                ? max(1, (int) $data['penalty_points_per_half_cl'] ?: (int) ($policy->penalty_points_per_half_cl ?? 9))
+                : ($policy->penalty_points_per_half_cl ?? 9),
+            'penalty_cl_step' => Schema::hasColumn('operational_policies', 'penalty_cl_step')
+                ? (array_key_exists('penalty_cl_step', $data)
+                    ? ((float) $data['penalty_cl_step'] >= 0.25
+                        ? round((float) $data['penalty_cl_step'], 2)
                         : (float) ($policy->penalty_cl_step ?? 0.50))
-                    : 0.50,
-                'penalty_carry_forward_enabled' => Schema::hasColumn('operational_policies', 'penalty_carry_forward_enabled')
-                    ? (array_key_exists('penalty_carry_forward_enabled', $data)
-                        ? filter_var($data['penalty_carry_forward_enabled'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->penalty_carry_forward_enabled ?? true))
-                    : true,
-                'penalty_cycle_day' => array_key_exists('penalty_cycle_day', $data)
-                    ? max(1, (int) $data['penalty_cycle_day'] ?: (int) ($policy->penalty_cycle_day ?? 10))
-                    : ($policy->penalty_cycle_day ?? 10),
-                'ca_dispatch_day' => Schema::hasColumn('operational_policies', 'ca_dispatch_day')
-                    ? (array_key_exists('ca_dispatch_day', $data)
-                        ? max(1, (int) $data['ca_dispatch_day'] ?: (int) ($policy->ca_dispatch_day ?? 1))
-                        : (int) ($policy->ca_dispatch_day ?? 1))
-                    : 1,
-                'ca_dispatch_time' => Schema::hasColumn('operational_policies', 'ca_dispatch_time')
-                    ? (array_key_exists('ca_dispatch_time', $data)
-                        ? (string) $data['ca_dispatch_time']
-                        : (string) ($policy->ca_dispatch_time ?? '09:00'))
-                    : '09:00',
-                'auto_send_ca_enabled' => Schema::hasColumn('operational_policies', 'auto_send_ca_enabled')
-                    ? (array_key_exists('auto_send_ca_enabled', $data)
-                        ? filter_var($data['auto_send_ca_enabled'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->auto_send_ca_enabled ?? true))
-                    : true,
-                'auto_notice_on_late_approval' => Schema::hasColumn('operational_policies', 'auto_notice_on_late_approval')
-                    ? (array_key_exists('auto_notice_on_late_approval', $data)
-                        ? filter_var($data['auto_notice_on_late_approval'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->auto_notice_on_late_approval ?? false))
-                    : false,
-                'dsp_slip_alert_lectures' => Schema::hasColumn('operational_policies', 'dsp_slip_alert_lectures')
-                    ? (array_key_exists('dsp_slip_alert_lectures', $data)
-                        ? (int) $data['dsp_slip_alert_lectures']
-                        : (int) ($policy->dsp_slip_alert_lectures ?? 2))
-                    : 2,
-                'dsp_slip_alert_days' => Schema::hasColumn('operational_policies', 'dsp_slip_alert_days')
-                    ? (array_key_exists('dsp_slip_alert_days', $data)
-                        ? (int) $data['dsp_slip_alert_days']
-                        : (int) ($policy->dsp_slip_alert_days ?? 2))
-                    : 2,
-                'default_period_minutes' => Schema::hasColumn('operational_policies', 'default_period_minutes')
-                    ? (array_key_exists('default_period_minutes', $data)
-                        ? (int) $data['default_period_minutes']
-                        : (int) ($policy->default_period_minutes ?? 80))
-                    : 80,
-                'dsp_require_delay_reason' => Schema::hasColumn('operational_policies', 'dsp_require_delay_reason')
-                    ? (array_key_exists('dsp_require_delay_reason', $data)
-                        ? filter_var($data['dsp_require_delay_reason'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->dsp_require_delay_reason ?? true))
-                    : true,
-                'dsp_auto_shift_holiday' => Schema::hasColumn('operational_policies', 'dsp_auto_shift_holiday')
-                    ? (array_key_exists('dsp_auto_shift_holiday', $data)
-                        ? filter_var($data['dsp_auto_shift_holiday'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->dsp_auto_shift_holiday ?? true))
-                    : true,
-                'dsp_auto_shift_leave' => Schema::hasColumn('operational_policies', 'dsp_auto_shift_leave')
-                    ? (array_key_exists('dsp_auto_shift_leave', $data)
-                        ? filter_var($data['dsp_auto_shift_leave'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->dsp_auto_shift_leave ?? true))
-                    : true,
-                'dsp_penalize_unexcused_lag' => Schema::hasColumn('operational_policies', 'dsp_penalize_unexcused_lag')
-                    ? (array_key_exists('dsp_penalize_unexcused_lag', $data)
-                        ? filter_var($data['dsp_penalize_unexcused_lag'], FILTER_VALIDATE_BOOLEAN)
-                        : (bool) ($policy->dsp_penalize_unexcused_lag ?? false))
-                    : false,
-                'show_emp_in_pdf' => array_key_exists('show_emp_in_pdf', $data)
-                    ? filter_var($data['show_emp_in_pdf'], FILTER_VALIDATE_BOOLEAN)
-                    : (bool) ($policy->show_emp_in_pdf ?? false),
-                'require_room_to_publish' => array_key_exists('require_room_to_publish', $data)
-                    ? filter_var($data['require_room_to_publish'], FILTER_VALIDATE_BOOLEAN)
-                    : (bool) ($policy->require_room_to_publish ?? true),
-                'updated_by_user_id' => $request->user()->id,
-            ])->save();
+                    : (float) ($policy->penalty_cl_step ?? 0.50))
+                : 0.50,
+            'penalty_carry_forward_enabled' => Schema::hasColumn('operational_policies', 'penalty_carry_forward_enabled')
+                ? (array_key_exists('penalty_carry_forward_enabled', $data)
+                    ? filter_var($data['penalty_carry_forward_enabled'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->penalty_carry_forward_enabled ?? true))
+                : true,
+            'penalty_cycle_day' => array_key_exists('penalty_cycle_day', $data)
+                ? max(1, (int) $data['penalty_cycle_day'] ?: (int) ($policy->penalty_cycle_day ?? 10))
+                : ($policy->penalty_cycle_day ?? 10),
+            'ca_dispatch_day' => Schema::hasColumn('operational_policies', 'ca_dispatch_day')
+                ? (array_key_exists('ca_dispatch_day', $data)
+                    ? max(1, (int) $data['ca_dispatch_day'] ?: (int) ($policy->ca_dispatch_day ?? 1))
+                    : (int) ($policy->ca_dispatch_day ?? 1))
+                : 1,
+            'ca_dispatch_time' => Schema::hasColumn('operational_policies', 'ca_dispatch_time')
+                ? (array_key_exists('ca_dispatch_time', $data)
+                    ? (string) $data['ca_dispatch_time']
+                    : (string) ($policy->ca_dispatch_time ?? '09:00'))
+                : '09:00',
+            'auto_send_ca_enabled' => Schema::hasColumn('operational_policies', 'auto_send_ca_enabled')
+                ? (array_key_exists('auto_send_ca_enabled', $data)
+                    ? filter_var($data['auto_send_ca_enabled'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->auto_send_ca_enabled ?? true))
+                : true,
+            'auto_notice_on_late_approval' => Schema::hasColumn('operational_policies', 'auto_notice_on_late_approval')
+                ? (array_key_exists('auto_notice_on_late_approval', $data)
+                    ? filter_var($data['auto_notice_on_late_approval'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->auto_notice_on_late_approval ?? false))
+                : false,
+            'dsp_slip_alert_lectures' => Schema::hasColumn('operational_policies', 'dsp_slip_alert_lectures')
+                ? (array_key_exists('dsp_slip_alert_lectures', $data)
+                    ? (int) $data['dsp_slip_alert_lectures']
+                    : (int) ($policy->dsp_slip_alert_lectures ?? 2))
+                : 2,
+            'dsp_slip_alert_days' => Schema::hasColumn('operational_policies', 'dsp_slip_alert_days')
+                ? (array_key_exists('dsp_slip_alert_days', $data)
+                    ? (int) $data['dsp_slip_alert_days']
+                    : (int) ($policy->dsp_slip_alert_days ?? 2))
+                : 2,
+            'default_period_minutes' => Schema::hasColumn('operational_policies', 'default_period_minutes')
+                ? (array_key_exists('default_period_minutes', $data)
+                    ? (int) $data['default_period_minutes']
+                    : (int) ($policy->default_period_minutes ?? 80))
+                : 80,
+            'dsp_require_delay_reason' => Schema::hasColumn('operational_policies', 'dsp_require_delay_reason')
+                ? (array_key_exists('dsp_require_delay_reason', $data)
+                    ? filter_var($data['dsp_require_delay_reason'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->dsp_require_delay_reason ?? true))
+                : true,
+            'dsp_auto_shift_holiday' => Schema::hasColumn('operational_policies', 'dsp_auto_shift_holiday')
+                ? (array_key_exists('dsp_auto_shift_holiday', $data)
+                    ? filter_var($data['dsp_auto_shift_holiday'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->dsp_auto_shift_holiday ?? true))
+                : true,
+            'dsp_auto_shift_leave' => Schema::hasColumn('operational_policies', 'dsp_auto_shift_leave')
+                ? (array_key_exists('dsp_auto_shift_leave', $data)
+                    ? filter_var($data['dsp_auto_shift_leave'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->dsp_auto_shift_leave ?? true))
+                : true,
+            'dsp_penalize_unexcused_lag' => Schema::hasColumn('operational_policies', 'dsp_penalize_unexcused_lag')
+                ? (array_key_exists('dsp_penalize_unexcused_lag', $data)
+                    ? filter_var($data['dsp_penalize_unexcused_lag'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) ($policy->dsp_penalize_unexcused_lag ?? false))
+                : false,
+            'show_emp_in_pdf' => array_key_exists('show_emp_in_pdf', $data)
+                ? filter_var($data['show_emp_in_pdf'], FILTER_VALIDATE_BOOLEAN)
+                : (bool) ($policy->show_emp_in_pdf ?? false),
+            'require_room_to_publish' => array_key_exists('require_room_to_publish', $data)
+                ? filter_var($data['require_room_to_publish'], FILTER_VALIDATE_BOOLEAN)
+                : (bool) ($policy->require_room_to_publish ?? true),
+        ];
 
+        DB::transaction(function () use ($request, $policy, $oldValues, $wingInputs, $nextRuleAttrs, $effectiveFrom, $isFutureScheduled, $changeNote): void {
+            // Preserve pre-change state as the baseline snapshot before the very first versioned edit.
+            OperationalPolicy::ensureBaselineSnapshot($request->user()->id);
+
+            $nextWingMap = OperationalPolicy::captureCurrentWingPoliciesMap();
             foreach ($wingInputs as $wp) {
-                $campus = Campus::query()->find((int) $wp['campus_id']);
-                if ($campus === null) {
-                    continue;
-                }
-                $campus->update([
+                $cid = (string) ((int) $wp['campus_id']);
+                $nextWingMap[$cid] = [
                     'lunch_window_start' => $wp['lunch_window_start'] ?: null,
                     'lunch_window_end' => $wp['lunch_window_end'] ?: null,
                     'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $wp) && $wp['lunch_break_enabled'] !== null
@@ -315,28 +326,73 @@ final class SettingsAndGovernanceController extends Controller
                     'lunch_break_late_alert_minutes' => array_key_exists('lunch_break_late_alert_minutes', $wp) && $wp['lunch_break_late_alert_minutes'] !== null
                         ? (int) $wp['lunch_break_late_alert_minutes']
                         : null,
-                    ...(Schema::hasColumn('campuses', 'default_period_minutes') && array_key_exists('default_period_minutes', $wp)
-                        ? ['default_period_minutes' => $wp['default_period_minutes'] !== null ? (int) $wp['default_period_minutes'] : null]
-                        : []),
-                ]);
+                    'default_period_minutes' => array_key_exists('default_period_minutes', $wp) && $wp['default_period_minutes'] !== null
+                        ? (int) $wp['default_period_minutes']
+                        : ($nextWingMap[$cid]['default_period_minutes'] ?? null),
+                ];
+            }
+
+            OperationalPolicy::recordSnapshot(
+                effectiveFrom: $effectiveFrom,
+                policyJson: $nextRuleAttrs,
+                wingMap: $nextWingMap,
+                actorId: $request->user()->id,
+                note: $changeNote,
+            );
+
+            // Apply immediately to live columns only when effective_from is today (future edits stay queued in snapshots).
+            if (! $isFutureScheduled) {
+                $policy->forceFill([
+                    ...$nextRuleAttrs,
+                    'updated_by_user_id' => $request->user()->id,
+                ])->save();
+
+                foreach ($wingInputs as $wp) {
+                    $campus = Campus::query()->find((int) $wp['campus_id']);
+                    if ($campus === null) {
+                        continue;
+                    }
+                    $campus->update([
+                        'lunch_window_start' => $wp['lunch_window_start'] ?: null,
+                        'lunch_window_end' => $wp['lunch_window_end'] ?: null,
+                        'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $wp) && $wp['lunch_break_enabled'] !== null
+                            ? filter_var($wp['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN)
+                            : null,
+                        'mid_break_max_minutes' => array_key_exists('mid_break_max_minutes', $wp) && $wp['mid_break_max_minutes'] !== null
+                            ? (int) $wp['mid_break_max_minutes']
+                            : null,
+                        'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $wp) && $wp['cross_wing_transit_max_minutes'] !== null
+                            ? (int) $wp['cross_wing_transit_max_minutes']
+                            : null,
+                        'lunch_break_late_alert_minutes' => array_key_exists('lunch_break_late_alert_minutes', $wp) && $wp['lunch_break_late_alert_minutes'] !== null
+                            ? (int) $wp['lunch_break_late_alert_minutes']
+                            : null,
+                        ...(Schema::hasColumn('campuses', 'default_period_minutes') && array_key_exists('default_period_minutes', $wp)
+                            ? ['default_period_minutes' => $wp['default_period_minutes'] !== null ? (int) $wp['default_period_minutes'] : null]
+                            : []),
+                    ]);
+                }
             }
 
             AuditTrail::query()->create([
                 'actor_user_id' => $request->user()->id,
                 'entity_type' => 'OperationalPolicy',
                 'entity_id' => $policy->id,
-                'action' => 'UPDATE_OPERATIONAL_POLICY',
+                'action' => $isFutureScheduled ? 'SCHEDULE_OPERATIONAL_POLICY' : 'UPDATE_OPERATIONAL_POLICY',
                 'old_values' => $oldValues,
-                'new_values' => array_merge($policy->fresh()->toArray(), [
+                'new_values' => array_merge($nextRuleAttrs, [
+                    'effective_from' => $effectiveFrom,
                     'wing_policies' => $wingInputs,
                 ]),
-                'reason' => 'Super Admin updated operational & per-wing lunch/break thresholds',
+                'reason' => $changeNote,
             ]);
         });
 
         return response()->json([
             'success' => true,
-            'message' => 'Policy & per-wing lunch/threshold settings saved.',
+            'message' => $isFutureScheduled
+                ? "Policy change scheduled effective {$effectiveFrom}. Today & past dates stay unchanged."
+                : "Policy & wing settings saved effective {$effectiveFrom}. Past dates stay locked to previous rules.",
             'data' => $this->serializePolicyResponse($policy->fresh('updatedBy:id,name')),
         ]);
     }
@@ -606,6 +662,7 @@ final class SettingsAndGovernanceController extends Controller
                 'name' => $policy->updatedBy->name,
             ] : null,
             'wing_policies' => $wingPolicies,
+            'scheduled_changes' => OperationalPolicy::upcomingScheduledSnapshots(),
         ]);
     }
 
@@ -1119,7 +1176,16 @@ final class SettingsAndGovernanceController extends Controller
                 ? (int) $validated['default_period_minutes']
                 : null;
         }
+        OperationalPolicy::ensureBaselineSnapshot($user->id);
         $campus->update($updates);
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        OperationalPolicy::recordSnapshot(
+            effectiveFrom: $todayIst,
+            policyJson: OperationalPolicy::forDate($todayIst)->captureRuleSnapshot(),
+            wingMap: OperationalPolicy::captureCurrentWingPoliciesMap(),
+            actorId: $user->id,
+            note: "Wing lunch/period override updated for {$campus->code}",
+        );
 
         AuditTrail::query()->create([
             'actor_user_id' => $user->id,
