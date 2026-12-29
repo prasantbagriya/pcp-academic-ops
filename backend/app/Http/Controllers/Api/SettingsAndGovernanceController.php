@@ -82,8 +82,8 @@ final class SettingsAndGovernanceController extends Controller
             'lunch_window_start' => ['required', 'date_format:H:i'],
             'lunch_window_end' => ['required', 'date_format:H:i', 'after:lunch_window_start'],
             'lunch_break_enabled' => ['sometimes', 'boolean'],
-            'mid_break_max_minutes' => ['required', 'integer', 'min:0', 'max:180'],
-            'cross_wing_transit_max_minutes' => ['sometimes', 'integer', 'min:0', 'max:120'],
+            'mid_break_max_minutes' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:180'],
+            'cross_wing_transit_max_minutes' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:120'],
             'lunch_break_late_alert_minutes' => ['required', 'integer', 'min:1', 'max:60'],
             'single_class_late_flag_minutes' => ['required', 'integer', 'min:1', 'max:60'],
             'weekly_late_days_threshold' => ['required', 'integer', 'min:1', 'max:7'],
@@ -163,10 +163,12 @@ final class SettingsAndGovernanceController extends Controller
             'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $data)
                 ? filter_var($data['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN)
                 : ($policy->lunch_break_enabled ?? true),
-            'mid_break_max_minutes' => (int) $data['mid_break_max_minutes'],
-            'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $data)
+            'mid_break_max_minutes' => array_key_exists('mid_break_max_minutes', $data) && $data['mid_break_max_minutes'] !== null
+                ? (int) $data['mid_break_max_minutes']
+                : (int) ($policy->mid_break_max_minutes ?? 40),
+            'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $data) && $data['cross_wing_transit_max_minutes'] !== null
                 ? (int) $data['cross_wing_transit_max_minutes']
-                : ($policy->cross_wing_transit_max_minutes ?? 20),
+                : (int) ($policy->cross_wing_transit_max_minutes ?? 20),
             'lunch_break_late_alert_minutes' => (int) $data['lunch_break_late_alert_minutes'],
             'single_class_late_flag_minutes' => (int) $data['single_class_late_flag_minutes'],
             'weekly_late_days_threshold' => (int) $data['weekly_late_days_threshold'],
@@ -639,6 +641,7 @@ final class SettingsAndGovernanceController extends Controller
             ->all();
 
         return array_merge($policy->toArray(), [
+            'standard_room_break_minutes' => \App\Services\CrossWingBreakAnalysisService::STANDARD_ROOM_BREAK_MINUTES,
             'scheduler_submission_cutoff' => $policy->scheduler_submission_cutoff ?? '17:00',
             'eod_on_time_cutoff' => $policy->eod_on_time_cutoff ?? '23:59',
             'eod_deadline_mode' => $policy->eod_deadline_mode ?? 'FIXED_CUTOFF',

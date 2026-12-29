@@ -187,15 +187,19 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
             'status' => 'PUBLISHED',
         ]);
 
-        // 1. Admin Panel & Separate Wing & Break Analysis Report
+        // 1. Admin Panel & Separate Cross-Wing Travel & 10m Room Break Report
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
         $rep = $this->getJson('/api/v1/reports/overview?scope=ALL&date_from=2026-12-08&date_to=2026-12-08')
             ->assertOk()
             ->assertJsonPath('data.tables.wing_break_analysis.summary.multi_wing_faculty_count', 1)
             ->assertJsonPath('data.tables.wing_break_analysis.summary.total_class_minutes', 230)
-            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_pre_lunch_excluded_minutes', 40)
-            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_mid_break_working_minutes', 40)
-            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_admin_working_minutes', 270);
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_lunch_travel_minutes', 40)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_direct_travel_minutes', 0)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_cross_wing_transit_minutes', 40)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_room_break_minutes', 10)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_free_gap_minutes', 30)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_mid_break_working_minutes', 0)
+            ->assertJsonPath('data.tables.wing_break_analysis.summary.total_admin_working_minutes', 230);
 
         $row = collect($rep->json('data.tables.wing_break_analysis.rows'))->firstWhere('faculty_id', $this->rsz->id);
         $this->assertTrue($row['is_multi_wing']);
@@ -422,5 +426,158 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
             'status' => 'ACKNOWLEDGED',
             'resolution_note' => 'Discussed with faculty',
         ])->assertOk()->assertJsonPath('data.status', 'ACKNOWLEDGED');
+    }
+
+    public function test_manual_lunch_override_full_cross_wing_travel_and_uniform_10m_room_break(): void
+    {
+        $service = app(\App\Services\CrossWingBreakAnalysisService::class);
+        $policy = \App\Models\OperationalPolicy::current();
+        $policy->forceFill([
+            'lunch_window_start' => '13:00',
+            'lunch_window_end' => '13:40',
+            'lunch_break_enabled' => true,
+        ])->save();
+
+        // Scenario A: Teacher has manual LUNCH_BREAK (12:00-12:30) + cross-wing PARC (10:00-12:00) -> PIRC (12:30-14:00)
+        // Wing policy lunch (13:00-13:40) MUST NOT apply; manual lunch (12:00-12:30) IS the 30m travel time.
+        $a1 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-09',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomParc->id,
+            'batch_display' => 'Morning PARC',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '10:00:00',
+            'end_time' => '12:00:00',
+            'duration_minutes' => 120,
+            'status' => 'PUBLISHED',
+        ]);
+        $aLunch = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-09',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'Manual Teacher Lunch',
+            'task_type' => 'LUNCH_BREAK',
+            'start_time' => '12:00:00',
+            'end_time' => '12:30:00',
+            'duration_minutes' => 30,
+            'status' => 'PUBLISHED',
+        ]);
+        $a2 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-09',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->pirc->id,
+            'credit_campus_id' => $this->pirc->id,
+            'building_id' => $this->bPirc->id,
+            'room_id' => $this->roomPirc->id,
+            'batch_display' => 'After Lunch PIRC',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '12:30:00',
+            'end_time' => '14:00:00',
+            'duration_minutes' => 90,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Gap 14:00-14:45 (45m outside lunch, cross-wing PIRC -> PARC) -> FULL 45m counted as direct travel (NO 20m cap!)
+        $a3 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-09',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomParc->id,
+            'batch_display' => 'Evening PARC 1',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '14:45:00',
+            'end_time' => '15:45:00',
+            'duration_minutes' => 60,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Gap 15:45-15:55 (10m same-wing PARC washroom break) -> uniform 10m room_break_minutes!
+        $a4 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-09',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomParc->id,
+            'batch_display' => 'Evening PARC 2',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '15:55:00',
+            'end_time' => '17:00:00',
+            'duration_minutes' => 65,
+            'status' => 'PUBLISHED',
+        ]);
+
+        $res = $service->analyzeDayTasks(
+            FacultyDprTask::query()->with(['campus', 'faculty.homeCampus'])->whereIn('id', [$a1->id, $aLunch->id, $a2->id, $a3->id, $a4->id])->get(),
+            $policy,
+            '2026-12-09',
+        );
+
+        $this->assertSame('TEACHER_SLOT', $res['lunch_source']);
+        $this->assertSame('12:00–12:30', $res['lunch_window']);
+        $this->assertSame(335, $res['active_unique_minutes']);
+        $this->assertSame(30, $res['lunch_travel_minutes']);
+        $this->assertSame(45, $res['direct_travel_minutes']);
+        $this->assertSame(75, $res['cross_wing_transit_minutes']);
+        $this->assertSame(10, $res['room_break_minutes']);
+        $this->assertSame(0, $res['free_gap_minutes']);
+        $this->assertSame(0, $res['mid_break_working_minutes']);
+        $this->assertSame(335, $res['admin_effective_working_minutes']);
+        $this->assertSame('LUNCH_AS_TRAVEL', $res['gap_events'][0]['gap_kind']);
+        $this->assertSame('WING_TRAVEL', $res['gap_events'][1]['gap_kind']);
+        $this->assertSame('ROOM_BREAK_10M', $res['gap_events'][2]['gap_kind']);
+
+        // Scenario B: When global lunch is disabled & no explicit lunch slot exists, 13:00-13:40 cross-wing gap counts as direct WING_TRAVEL.
+        $policy->forceFill(['lunch_break_enabled' => false])->save();
+        $b1 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-11',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomParc->id,
+            'batch_display' => 'No Lunch AM',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '11:30:00',
+            'end_time' => '13:00:00',
+            'duration_minutes' => 90,
+            'status' => 'PUBLISHED',
+        ]);
+        $b2 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-11',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->pirc->id,
+            'credit_campus_id' => $this->pirc->id,
+            'building_id' => $this->bPirc->id,
+            'room_id' => $this->roomPirc->id,
+            'batch_display' => 'No Lunch PM',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '13:40:00',
+            'end_time' => '15:00:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $resOff = $service->analyzeDayTasks(
+            FacultyDprTask::query()->with(['campus', 'faculty.homeCampus'])->whereIn('id', [$b1->id, $b2->id])->get(),
+            $policy,
+            '2026-12-11',
+        );
+        $this->assertFalse($resOff['lunch_break_enabled']);
+        $this->assertSame(0, $resOff['lunch_travel_minutes']);
+        $this->assertSame(40, $resOff['direct_travel_minutes']);
+        $this->assertSame(40, $resOff['cross_wing_transit_minutes']);
+        $this->assertSame('WING_TRAVEL', $resOff['gap_events'][0]['gap_kind']);
     }
 }

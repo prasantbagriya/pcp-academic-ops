@@ -86,8 +86,6 @@ export default function SettingsPage() {
   const [lunchStart, setLunchStart] = useState("13:00");
   const [lunchEnd, setLunchEnd] = useState("13:40");
   const [lunchBreakEnabled, setLunchBreakEnabled] = useState(true);
-  const [midBreakMax, setMidBreakMax] = useState("40");
-  const [crossWingTransitMax, setCrossWingTransitMax] = useState("20");
   const [lunchLateAlert, setLunchLateAlert] = useState("5");
   const [singleLateFlag, setSingleLateFlag] = useState("5");
   const [weeklyLateDays, setWeeklyLateDays] = useState("3");
@@ -215,8 +213,6 @@ export default function SettingsPage() {
       setLunchStart(p.lunch_window_start);
       setLunchEnd(p.lunch_window_end);
       setLunchBreakEnabled(p.lunch_break_enabled !== false);
-      setMidBreakMax(String(p.mid_break_max_minutes));
-      setCrossWingTransitMax(String(p.cross_wing_transit_max_minutes ?? 20));
       setLunchLateAlert(String(p.lunch_break_late_alert_minutes));
       setSingleLateFlag(String(p.single_class_late_flag_minutes));
       setWeeklyLateDays(String(p.weekly_late_days_threshold));
@@ -382,8 +378,6 @@ export default function SettingsPage() {
           lunch_window_start: lunchStart,
           lunch_window_end: lunchEnd,
           lunch_break_enabled: lunchBreakEnabled,
-          mid_break_max_minutes: Number(midBreakMax),
-          cross_wing_transit_max_minutes: Number(crossWingTransitMax),
           lunch_break_late_alert_minutes: Number(lunchLateAlert),
           single_class_late_flag_minutes: Number(singleLateFlag),
           weekly_late_days_threshold: Number(weeklyLateDays),
@@ -701,12 +695,12 @@ export default function SettingsPage() {
 
                 <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                    Lunch &amp; Mid-Break
+                    Lunch &amp; Room Break
                   </div>
                   <div className="font-mono font-bold text-sm text-[#010440] mt-0.5 tabular-nums">
-                    {lunchStart}–{lunchEnd} · {midBreakMax}m
+                    {lunchBreakEnabled ? `${lunchStart}–${lunchEnd}` : "Banner Off"}
                   </div>
-                  <div className="text-[11px] text-slate-500">Transit credit: {crossWingTransitMax}m</div>
+                  <div className="text-[11px] text-slate-500">Room break: 10m (uniform)</div>
                 </div>
 
                 <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
@@ -1398,7 +1392,7 @@ export default function SettingsPage() {
                   <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
                     <h2 className="text-xs font-semibold flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                      1. Cross-Wing Mid-Break &amp; Lunch Rules
+                      1. Cross-Wing Travel, Room Break &amp; Lunch Rules
                     </h2>
                     <span className="text-[10px] font-medium text-slate-500">Global Defaults</span>
                   </div>
@@ -1449,36 +1443,14 @@ export default function SettingsPage() {
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
-                      <label className="space-y-1 block">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Max Mid-Break Working Time (Min)
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={180}
-                          value={midBreakMax}
-                          onChange={(e) => setMidBreakMax(e.target.value)}
-                          required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
-                        />
-                      </label>
-
-                      <label className="space-y-1 block">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Cross-Wing Transit Time (Min)
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={120}
-                          value={crossWingTransitMax}
-                          onChange={(e) => setCrossWingTransitMax(e.target.value)}
-                          required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#3B4FBF]"
-                        />
-                      </label>
+                    <div className="p-2.5 rounded-[4px] border border-indigo-200 bg-indigo-50/50 text-[11px] text-[#010440] space-y-1">
+                      <div className="font-bold text-[#3B4FBF]">Active Travel &amp; Room Break Rules</div>
+                      <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
+                        <li>Manual teacher <strong>Lunch Break</strong> slot overrides wing/global lunch.</li>
+                        <li>Cross-wing transfer across lunch: lunch time itself is the travel time (no extra added).</li>
+                        <li>Cross-wing transfer outside lunch: full gap between classes is travel time (tracked separately from live class hours).</li>
+                        <li>Same-wing class/washroom <strong>Room Break = 10 min</strong> uniformly for everyone.</li>
+                      </ul>
                     </div>
                   </div>
                 </div>
@@ -2397,7 +2369,7 @@ export default function SettingsPage() {
                   >
                     <InfoHint
                       title="Per-Wing Overrides"
-                      text={`Leave any field blank to inherit Global defaults (${lunchStart}–${lunchEnd}, ${lunchBreakEnabled ? "Show" : "Hide"}, ${midBreakMax}m break, ${defaultPeriodMinutes || 80}m period).`}
+                      text={`Leave any field blank to inherit Global defaults (${lunchStart}–${lunchEnd}, ${lunchBreakEnabled ? "Show" : "Hide"}, ${defaultPeriodMinutes || 80}m period). Room/washroom break is 10m uniformly for all wings.`}
                     />
                   </div>
                 </summary>
@@ -2405,7 +2377,7 @@ export default function SettingsPage() {
                   {wingPolicies.map((w) => (
                     <div
                       key={w.campus_id}
-                      className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(175px,1.4fr)_0.95fr_0.95fr_0.95fr_0.85fr_0.85fr_0.8fr_0.8fr] gap-3 items-end text-xs"
+                      className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(190px,1.5fr)_1fr_1fr_1fr_0.9fr_0.9fr] gap-3 items-end text-xs"
                     >
                       <div className="space-y-1 sm:col-span-2 lg:col-span-1">
                         <div className="flex items-center gap-2">
@@ -2511,46 +2483,6 @@ export default function SettingsPage() {
                           onChange={(e) =>
                             updateWingPolicyField(w.campus_id, {
                               default_period_minutes:
-                                e.target.value === "" ? null : Number(e.target.value),
-                            })
-                          }
-                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums font-mono"
-                        />
-                      </label>
-
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Max Break (m)
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={180}
-                          placeholder={midBreakMax}
-                          value={w.mid_break_max_minutes ?? ""}
-                          onChange={(e) =>
-                            updateWingPolicyField(w.campus_id, {
-                              mid_break_max_minutes:
-                                e.target.value === "" ? null : Number(e.target.value),
-                            })
-                          }
-                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums font-mono"
-                        />
-                      </label>
-
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Transit (m)
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={120}
-                          placeholder={crossWingTransitMax}
-                          value={w.cross_wing_transit_max_minutes ?? ""}
-                          onChange={(e) =>
-                            updateWingPolicyField(w.campus_id, {
-                              cross_wing_transit_max_minutes:
                                 e.target.value === "" ? null : Number(e.target.value),
                             })
                           }

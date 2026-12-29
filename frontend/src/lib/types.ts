@@ -2100,6 +2100,7 @@ export interface OperationalPolicySettings {
   dsp_penalize_unexcused_lag?: boolean;
   show_emp_in_pdf?: boolean;
   require_room_to_publish?: boolean;
+  standard_room_break_minutes?: number;
   updated_at?: string | null;
   updated_by?: { id: number; name: string } | null;
   wing_policies?: WingPolicyOverride[];
@@ -2123,6 +2124,12 @@ export interface WingBreakGapSample {
   from_wing: string;
   to_wing: string;
   cross_wing: boolean;
+  gap_kind?: string;
+  lunch_travel_minutes?: number;
+  direct_travel_minutes?: number;
+  room_break_minutes?: number;
+  lunch_break_gap_minutes?: number;
+  free_gap_minutes?: number;
   pre_lunch_excluded_minutes: number;
   mid_break_credited_minutes: number;
   cross_wing_transit_credited_minutes?: number;
@@ -2139,8 +2146,13 @@ export interface WingBreakAnalysisRow {
   cross_wing_hops: number;
   days_count: number;
   pure_class_minutes: number;
+  lunch_travel_minutes?: number;
+  direct_travel_minutes?: number;
   mid_break_working_minutes: number;
   cross_wing_transit_minutes?: number;
+  room_break_minutes?: number;
+  lunch_break_gap_minutes?: number;
+  free_gap_minutes?: number;
   excluded_pre_lunch_minutes: number;
   excess_uncredited_minutes: number;
   admin_working_minutes: number;
@@ -2151,6 +2163,7 @@ export interface WingBreakAnalysisPayload {
   policy: {
     lunch_break_enabled?: boolean;
     lunch_window: string;
+    standard_room_break_minutes?: number;
     mid_break_max_minutes: number;
     cross_wing_transit_max_minutes?: number;
   } | null;
@@ -2168,8 +2181,12 @@ export interface WingBreakAnalysisPayload {
     faculty_count: number;
     multi_wing_faculty_count: number;
     total_class_minutes: number;
+    total_lunch_travel_minutes?: number;
+    total_direct_travel_minutes?: number;
     total_mid_break_working_minutes: number;
     total_cross_wing_transit_minutes?: number;
+    total_room_break_minutes?: number;
+    total_free_gap_minutes?: number;
     total_pre_lunch_excluded_minutes: number;
     total_excess_uncredited_minutes: number;
     total_admin_working_minutes: number;

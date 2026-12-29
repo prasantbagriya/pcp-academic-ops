@@ -368,10 +368,11 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
 
         $analysis = app(CrossWingBreakAnalysisService::class)->analyzeDayTasks($dayTasks, OperationalPolicy::current());
         $this->assertSame('14:00–14:40', $analysis['lunch_window']);
-        // 13:15-13:55 is before PIRC's 14:00 lunch start -> 40m excluded!
-        $this->assertSame(40, $analysis['excluded_pre_lunch_minutes']);
-        // 14:40-15:25 (45m) is <= PIRC's 50m mid_break_max -> credited!
-        $this->assertSame(45, $analysis['mid_break_working_minutes']);
+        // Same-wing transitions (13:15-13:55 and 14:40-15:25): uniform 10m room break each (20m total), remaining 65m free gap; mid_break_working = 0.
+        $this->assertSame(20, $analysis['room_break_minutes']);
+        $this->assertSame(65, $analysis['free_gap_minutes']);
+        $this->assertSame(0, $analysis['cross_wing_transit_minutes']);
+        $this->assertSame(0, $analysis['mid_break_working_minutes']);
 
         // PunctualityGovernanceService: PARC post-lunch slot at 13:10 with +5m late (>= PARC 4m alert) creates LUNCH_LATE
         $parcFac = Faculty::query()->create([

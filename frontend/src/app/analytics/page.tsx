@@ -316,7 +316,7 @@ export default function AnalyticsPage() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
-            Wing &amp; Break Report
+            Cross-Wing Travel Report
           </Link>
         </div>
       </div>
@@ -330,32 +330,35 @@ export default function AnalyticsPage() {
             <div className="text-base font-semibold text-[#010440] mt-0.5">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_class_minutes)}
             </div>
-            <div className="text-[11px] text-slate-500">Shown on Teacher Portal</div>
+            <div className="text-[11px] text-slate-500">Tracked separately</div>
           </div>
           <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
             <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Mid-Break Working (≤{analytics.wing_break_analysis.policy?.mid_break_max_minutes ?? 40}m)
-            </div>
-            <div className="text-base font-semibold text-[#010440] mt-0.5">
-              +{formatDurationMinutes(analytics.wing_break_analysis.summary.total_mid_break_working_minutes)}
-            </div>
-            <div className="text-[11px] text-slate-500">Admin between-lecture credit</div>
-          </div>
-          <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
-            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Pre-Lunch Free (0m)
-            </div>
-            <div className="text-base font-semibold text-[#010440] mt-0.5">
-              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_pre_lunch_excluded_minutes)}
-            </div>
-            <div className="text-[11px] text-slate-500">Excluded before lunch</div>
-          </div>
-          <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
-            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#3B4FBF]" /> Admin Working Total
+              <span className="w-1.5 h-1.5 rounded-full bg-[#3B4FBF]" /> Cross-Wing Travel
             </div>
             <div className="text-base font-semibold text-[#3B4FBF] mt-0.5">
-              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_admin_working_minutes)}
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_cross_wing_transit_minutes ?? 0)}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_lunch_travel_minutes ?? 0)} lunch ·{" "}
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_direct_travel_minutes ?? 0)} direct
+            </div>
+          </div>
+          <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
+            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Room Break ({analytics.wing_break_analysis.policy?.standard_room_break_minutes ?? 10}m)
+            </div>
+            <div className="text-base font-semibold text-[#010440] mt-0.5">
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_room_break_minutes ?? 0)}
+            </div>
+            <div className="text-[11px] text-slate-500">Uniform for all rooms</div>
+          </div>
+          <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
+            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" /> Free Gap
+            </div>
+            <div className="text-base font-semibold text-[#010440] mt-0.5">
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_free_gap_minutes ?? 0)}
             </div>
             <div className="text-[11px] text-slate-500">
               {analytics.wing_break_analysis.summary.multi_wing_faculty_count} multi-wing staff

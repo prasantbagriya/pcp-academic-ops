@@ -310,10 +310,13 @@ final class WingLunchCrossWingTransitAndExportsTest extends TestCase
         $analysis = app(CrossWingBreakAnalysisService::class)->analyzeDayTasks($dayTasks, $policy);
 
         $this->assertSame(245, $analysis['active_unique_minutes']);
-        $this->assertSame(30, $analysis['excluded_pre_lunch_minutes']);
+        $this->assertSame(0, $analysis['lunch_travel_minutes']);
+        $this->assertSame(25, $analysis['direct_travel_minutes']);
         $this->assertSame(25, $analysis['cross_wing_transit_minutes']);
-        $this->assertSame(25, $analysis['mid_break_working_minutes']);
-        $this->assertSame(270, $analysis['admin_effective_working_minutes']);
+        $this->assertSame(10, $analysis['room_break_minutes']);
+        $this->assertSame(20, $analysis['free_gap_minutes']);
+        $this->assertSame(0, $analysis['mid_break_working_minutes']);
+        $this->assertSame(245, $analysis['admin_effective_working_minutes']);
 
         // Teacher Portal strictly keeps pure class time (245m)
         Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);

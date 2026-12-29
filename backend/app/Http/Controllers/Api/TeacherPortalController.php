@@ -204,12 +204,21 @@ final class TeacherPortalController extends Controller
             'morning_breaks' => $dayAnalysis['morning_breaks'] ?? [],
             'campuses' => $dayAnalysis['wings_covered'] ?? [],
             'blocks' => array_map(fn (array $b): array => [
-                'kind' => in_array($b['kind'], ['MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP'], true) ? 'FREE_WINDOW' : $b['kind'],
+                'kind' => match ($b['kind']) {
+                    'WING_TRAVEL', 'LUNCH_AS_TRAVEL', 'LUNCH_AND_WING_TRAVEL' => 'CROSS_WING_TRAVEL',
+                    'ROOM_BREAK_10M' => 'ROOM_BREAK',
+                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP' => 'FREE_WINDOW',
+                    default => $b['kind'],
+                },
                 'start' => $b['start'],
                 'end' => $b['end'],
                 'minutes' => $b['minutes'],
                 'label' => match ($b['kind']) {
-                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP' => 'Break / Free Window',
+                    'LUNCH_AS_TRAVEL' => 'Lunch Used as Wing Travel',
+                    'LUNCH_AND_WING_TRAVEL' => 'Lunch + Wing Travel',
+                    'WING_TRAVEL' => 'Cross-Wing Travel',
+                    'ROOM_BREAK_10M' => 'Room Break (10m)',
+                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP', 'FREE_GAP', 'LUNCH_AND_FREE_GAP' => 'Break / Free Window',
                     default => $b['label'],
                 },
                 'campus_code' => $b['campus_code'],

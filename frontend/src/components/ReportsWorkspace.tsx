@@ -937,7 +937,7 @@ export function ReportsWorkspace({
       items.push(
         {
           id: "wing_breaks",
-          label: `Wing & Break Hours (${filteredWingBreakRows.length})`,
+          label: `Cross-Wing Travel & Breaks (${filteredWingBreakRows.length})`,
         },
         {
           id: "late_flags",

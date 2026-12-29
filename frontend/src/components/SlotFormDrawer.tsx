@@ -811,7 +811,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     );
                     if (!props.presetTimeKey && !editingSlot && formStartTime === "08:00" && formEndTime === defaultEnd) {
                       setFormStartTime("10:20");
-                      setFormEndTime("10:40");
+                      setFormEndTime("10:30");
                     }
                   } else {
                     setFormRoomId(0);
@@ -871,8 +871,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
         {isRoomBreak && (
           <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
-            <strong>Classroom Break Slot:</strong> Configure room-level lunch or short breaks right here
-            — flags overlapping classes in Clash Shield &amp; populates Room Reports.
+            <strong>Classroom Break Slot:</strong> Standard class/washroom room break is{" "}
+            <strong>10 minutes</strong> uniformly across all rooms — flags overlapping classes in
+            Clash Shield &amp; populates Room Reports.
           </div>
         )}
 
@@ -891,16 +892,16 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     if (next === "LUNCH_BREAK") {
                       setFormStartTime("13:00");
                       setFormEndTime("13:40");
-                    } else if (next === "SHORT_BREAK") {
+                    } else {
                       setFormStartTime("10:20");
-                      setFormEndTime("10:35");
+                      setFormEndTime("10:30");
                     }
                   }}
                   className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440]"
                 >
-                  <option value="CLASS_BREAK">Class Break</option>
+                  <option value="CLASS_BREAK">Class / Washroom Break (10m)</option>
                   <option value="LUNCH_BREAK">Classroom Lunch Break</option>
-                  <option value="SHORT_BREAK">Short / Tea Break</option>
+                  <option value="SHORT_BREAK">Short Break (10m)</option>
                 </select>
               </div>
               <div>
