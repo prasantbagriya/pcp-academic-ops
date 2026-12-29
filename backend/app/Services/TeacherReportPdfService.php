@@ -237,7 +237,7 @@ final class TeacherReportPdfService
 
         $dailyTimelineItems = $this->buildDailyTimelineItems($dailyTasks, $dayAnalysis['lunch_window'], $faculty);
         $continuousStretches = $this->detectContinuousStretches($reportableDailyTasks);
-        $weeklyRectGrid = $this->buildWeeklyRectangularGrid($faculty, $weekTasks, $weeklyDays, $policy);
+        $weeklyRectGrid = $this->buildWeeklyRectangularGrid($faculty, $weekTasks, $weeklyDays, $policy, $resolvedTo);
         $abbreviationLegend = $this->buildAbbreviationLegend($dailyTasks->concat($weekTasks));
         $showEmpInPdf = (bool) ($policy->show_emp_in_pdf ?? false);
         $logoDataUri = $this->resolveInstitutionalLogoDataUri();
@@ -723,6 +723,7 @@ final class TeacherReportPdfService
         Collection $weekTasks,
         array $weeklyDays,
         OperationalPolicy $policy,
+        ?string $referenceDate = null,
     ): array {
         $sundayStr = end($weeklyDays)['date'] ?? null;
         $hasSundayTasks = $sundayStr !== null && $weekTasks->contains(
@@ -733,9 +734,12 @@ final class TeacherReportPdfService
         $dutyWeekTasks = $weekTasks->filter(
             fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
         )->values();
-        $resolvedRefDate = $gridDays[0]['date'] ?? null;
-        $effWeekBreak = $this->breakService->resolveEffectiveBreakPolicy($weekTasks, $policy, $faculty->homeCampus, $resolvedRefDate);
-        $weekLunch = $this->breakService->resolveLunchWindow($weekTasks, $policy, $faculty->homeCampus, $resolvedRefDate);
+        $resolvedRefDate = $dutyWeekTasks->max(static fn (FacultyDprTask $t): ?string => $t->schedule_date?->toDateString())
+            ?? $referenceDate
+            ?? ($gridDays[0]['date'] ?? null);
+        // Let the break service pick the teacher's actual active teaching wing (falls back to homeCampus if empty).
+        $effWeekBreak = $this->breakService->resolveEffectiveBreakPolicy($weekTasks, $policy, null, $resolvedRefDate);
+        $weekLunch = $this->breakService->resolveLunchWindow($weekTasks, $policy, null, $resolvedRefDate);
         $weekLunchEnabled = (bool) ($weekLunch['has_explicit_lunch'] ?? false) || (bool) ($effWeekBreak['lunch_break_enabled'] ?? true);
         $fmt = static fn (int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
         $lunchStartStr = $fmt((int) $weekLunch['start']);

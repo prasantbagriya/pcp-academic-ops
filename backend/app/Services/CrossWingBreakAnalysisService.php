@@ -190,7 +190,7 @@ final class CrossWingBreakAnalysisService
         }
 
         // Priority 2: Room-level LUNCH_BREAK slot configured for the teacher's active classroom on this date
-        $sampleDate = $dayTasks->first()?->schedule_date?->toDateString();
+        $sampleDate = $resolvedDate ?? $dayTasks->first()?->schedule_date?->toDateString();
         $activeRoomIds = $dayTasks
             ->filter(fn (FacultyDprTask $t): bool => ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true) && $t->room_id !== null)
             ->pluck('room_id')
@@ -249,7 +249,6 @@ final class CrossWingBreakAnalysisService
         $lunchStart = $resolvedLunch['start'];
         $lunchEnd = $resolvedLunch['end'];
         $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
-        $resolvedDate = $dayTasks->first()?->schedule_date?->toDateString();
         $dutyTasks = $dayTasks
             ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $resolvedDate))
             ->sortBy('start_time')

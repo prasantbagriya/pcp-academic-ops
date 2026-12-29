@@ -699,4 +699,117 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         ]);
         $this->assertTrue($pgSvc->isPostLunchTask($yPostTask, OperationalPolicy::forDate('2026-12-28'), null, $this->parc, '2026-12-28'));
     }
+
+    public function test_room_break_teacher_slot_and_cross_wing_lunch_precedence_stay_aligned(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 29, 10, 0, 0, 'Asia/Kolkata'));
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+
+        $pirc = Campus::query()->where('code', 'PIRC')->firstOrFail();
+
+        // Global lunch OFF; PARC explicitly ON (13:15-14:00); PIRC inherits Global OFF
+        $this->putJson('/api/v1/admin/settings', $this->basePolicyPayload([
+            'effective_from' => '2026-12-29',
+            'lunch_break_enabled' => false,
+            'wing_policies' => [
+                [
+                    'campus_id' => $this->parc->id,
+                    'lunch_break_enabled' => true,
+                    'lunch_window_start' => '13:15',
+                    'lunch_window_end' => '14:00',
+                    'mid_break_max_minutes' => 45,
+                ],
+                [
+                    'campus_id' => $pirc->id,
+                    'lunch_break_enabled' => null,
+                    'lunch_window_start' => null,
+                    'lunch_window_end' => null,
+                ],
+            ],
+        ]))->assertOk();
+
+        // Move faculty homeCampus to PIRC (Global OFF), while teaching in PARC (ON 13:15-14:00)
+        $this->faculty->update(['home_campus_id' => $pirc->id]);
+
+        $mTask = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-29',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'PARC Morning',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '11:30:00',
+            'end_time' => '13:00:00',
+            'duration_minutes' => 90,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+        $aTask = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-29',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'PARC Afternoon',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '14:00:00',
+            'end_time' => '15:20:00',
+            'duration_minutes' => 80,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        // 1. Cross-wing teacher whose homeCampus=PIRC (OFF) teaches in PARC (ON 13:15-14:00) -> Weekly PDF grid MUST show PARC 13:15-14:00!
+        $pdfData = app(\App\Services\TeacherReportPdfService::class)->buildReportData($this->faculty->fresh(), '2026-12-29');
+        $this->assertSame('13:15–14:00', $pdfData['weekly_rect_grid']['lunch_window']);
+        $lunchRows = array_values(array_filter($pdfData['weekly_rect_grid']['rows'], static fn (array $r): bool => ($r['row_type'] ?? '') === 'LUNCH_BREAK'));
+        $this->assertCount(1, $lunchRows);
+
+        // 2. Room-level LUNCH_BREAK (12:45-13:20) overrides wing policy EVEN when wing is PIRC (OFF)
+        $this->putJson('/api/v1/ocs/wing-lunch', [
+            'campus_id' => $this->parc->id,
+            'effective_from' => '2026-12-29',
+            'lunch_break_enabled' => false,
+            'lunch_window_start' => null,
+            'lunch_window_end' => null,
+        ])->assertOk();
+        $this->postJson('/api/v1/ocs/room-breaks', [
+            'room_id' => $this->room->id,
+            'break_kind' => 'LUNCH_BREAK',
+            'label' => 'Room Custom Lunch',
+            'start_time' => '12:45',
+            'end_time' => '13:20',
+        ])->assertCreated();
+
+        $breakSvc = app(\App\Services\CrossWingBreakAnalysisService::class);
+        $pgSvc = app(\App\Services\PunctualityGovernanceService::class);
+        $tasks = collect([$mTask->fresh(['campus', 'faculty']), $aTask->fresh(['campus', 'faculty'])]);
+        $analysis = $breakSvc->analyzeDayTasks($tasks, null, '2026-12-29');
+        $this->assertTrue((bool) $analysis['lunch_break_enabled']);
+        $this->assertSame('12:45–13:20', $analysis['lunch_window']);
+        $this->assertTrue($pgSvc->isPostLunchTask($aTask->fresh(['campus', 'creditCampus']), OperationalPolicy::forDate('2026-12-29'), $tasks, $this->parc, '2026-12-29'));
+
+        // 3. Explicit teacher LUNCH_BREAK slot (13:30-14:00) takes highest priority over Room break
+        $tLunch = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-29',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'Personal Lunch Break',
+            'subject' => 'Lunch',
+            'task_type' => TaskType::LUNCH_BREAK->value,
+            'start_time' => '13:30:00',
+            'end_time' => '14:00:00',
+            'duration_minutes' => 30,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+        $tasksWithExplicit = $tasks->push($tLunch->fresh(['campus', 'faculty']));
+        $explicitAnalysis = $breakSvc->analyzeDayTasks($tasksWithExplicit, null, '2026-12-29');
+        $this->assertSame('13:30–14:00', $explicitAnalysis['lunch_window']);
+    }
 }
