@@ -148,6 +148,19 @@ export interface FacultySummary {
   }>;
 }
 
+export interface AssignedRoomSummary {
+  id: number;
+  campus_id?: number;
+  campus_code?: string | null;
+  building_id: number;
+  building_code?: string | null;
+  building_name?: string | null;
+  room_no: string;
+  room_type: string;
+  floor_number?: number | null;
+  floor_label?: string | null;
+}
+
 export interface AuthUser {
   id: number;
   name: string;
@@ -168,6 +181,9 @@ export interface AuthUser {
   assigned_buildings?: AssignedBuildingSummary[];
   assigned_building_ids?: number[];
   assigned_floor?: string | null;
+  assigned_floors?: string[];
+  assigned_rooms?: AssignedRoomSummary[];
+  assigned_room_ids?: number[];
   visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
   visible_campus_ids?: number[];
   covering_campus_ids?: number[];
@@ -1139,6 +1155,9 @@ export interface ManagedUserItem {
   assigned_buildings?: AssignedBuildingSummary[];
   assigned_building_ids?: number[];
   assigned_floor?: string | null;
+  assigned_floors?: string[];
+  assigned_rooms?: AssignedRoomSummary[];
+  assigned_room_ids?: number[];
   visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
   visible_campus_ids?: number[];
   covering_campus_ids?: number[];

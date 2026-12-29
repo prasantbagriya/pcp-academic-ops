@@ -1272,7 +1272,7 @@ final class AuthController extends Controller
      */
     private function serializeUser(User $user): array
     {
-        $user->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus']);
+        $user->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms.building', 'faculty.homeCampus']);
         $assignedBuildings = $user->assignedBuildings->map(fn ($b): array => [
             'id' => $b->id,
             'campus_id' => $b->campus_id,
@@ -1321,6 +1321,19 @@ final class AuthController extends Controller
             'assigned_buildings' => $assignedBuildings,
             'assigned_building_ids' => $user->assignedBuildingIds(),
             'assigned_floor' => $user->assigned_floor,
+            'assigned_floors' => $user->assignedFloorLabels(),
+            'assigned_room_ids' => $user->assignedRoomIds(),
+            'assigned_rooms' => $user->relationLoaded('assignedRooms')
+                ? $user->assignedRooms->map(fn ($r): array => [
+                    'id' => $r->id,
+                    'campus_id' => $r->campus_id,
+                    'building_id' => $r->building_id,
+                    'building_code' => $r->building?->code,
+                    'room_no' => $r->room_no,
+                    'room_type' => $r->room_type,
+                    'floor_label' => $r->floor_label,
+                ])->values()->all()
+                : [],
             'faculty' => $user->faculty ? [
                 'id' => $user->faculty->id,
                 'emp_code' => $user->faculty->emp_code,

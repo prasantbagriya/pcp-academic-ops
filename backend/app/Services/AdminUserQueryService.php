@@ -70,7 +70,7 @@ final class AdminUserQueryService
         $total = (clone $query)->count();
 
         $orderedQuery = $query
-            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
+            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms.building', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
             ->orderByDesc('is_active')
             ->orderByDesc('is_super_admin')
             ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'ACADEMIC_HEAD' THEN 1 WHEN 'SCHEDULER' THEN 2 WHEN 'BUILDING_INCHARGE' THEN 3 WHEN 'FLOOR_INCHARGE' THEN 4 ELSE 5 END")

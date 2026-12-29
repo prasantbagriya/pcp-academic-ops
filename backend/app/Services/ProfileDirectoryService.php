@@ -31,15 +31,15 @@ final class ProfileDirectoryService
             return false;
         }
 
-        $buildingIncharge->loadMissing(['assignedBuilding', 'assignedBuildings']);
-        $floorUser->loadMissing(['assignedBuilding', 'assignedBuildings']);
+        $buildingIncharge->loadMissing(['assignedBuilding', 'assignedBuildings', 'assignedRooms']);
+        $floorUser->loadMissing(['assignedBuilding', 'assignedBuildings', 'assignedRooms']);
 
-        $biBuildingIds = $buildingIncharge->assignedBuildingIds();
+        $biBuildingIds = $buildingIncharge->effectiveAccessibleBuildingIds();
         if ($biBuildingIds === []) {
             return false;
         }
 
-        $fiBuildingIds = $floorUser->assignedBuildingIds();
+        $fiBuildingIds = $floorUser->effectiveAccessibleBuildingIds();
         if ($fiBuildingIds !== []) {
             return array_intersect($biBuildingIds, $fiBuildingIds) !== [];
         }
@@ -69,7 +69,7 @@ final class ProfileDirectoryService
         $isBuildingTeamOnly = ! $isFullDirectory && $viewer->isBuildingIncharge();
 
         $users = User::query()
-            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
+            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
             ->where('is_active', true)
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->when($isBuildingTeamOnly, fn ($q) => $q->where('role', UserRole::FLOOR_INCHARGE->value))
@@ -264,6 +264,8 @@ final class ProfileDirectoryService
             ])->values()->all(),
             'assigned_building_ids' => $user->assignedBuildingIds(),
             'assigned_floor' => $user->assigned_floor,
+            'assigned_floors' => $user->assignedFloorLabels(),
+            'assigned_room_ids' => $user->assignedRoomIds(),
             'visibility_mode' => $user->isGlobalVisibility() ? 'GLOBAL' : 'WING_SCOPED',
             'visible_campus_ids' => $user->visibleCampusIds(),
             'assigned_campuses' => $assignedCampuses,

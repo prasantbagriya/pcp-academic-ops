@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\HasApiTokens;
 
 final class User extends Authenticatable
@@ -77,6 +78,7 @@ final class User extends Authenticatable
             'is_super_admin' => 'boolean',
             'permissions' => 'array',
             'visible_campus_ids' => 'array',
+            'assigned_floors' => 'array',
             'experience_years' => 'integer',
             'date_of_birth' => 'date',
             'joining_date' => 'date',
@@ -107,6 +109,15 @@ final class User extends Authenticatable
             ->orderBy('buildings.code');
     }
 
+    public function assignedRooms(): BelongsToMany
+    {
+        return $this->belongsToMany(Room::class, 'user_room_assignments')
+            ->withTimestamps()
+            ->orderBy('rooms.building_id')
+            ->orderBy('rooms.floor_number')
+            ->orderBy('rooms.room_no');
+    }
+
     /**
      * @return list<int>
      */
@@ -120,6 +131,154 @@ final class User extends Authenticatable
         }
 
         return array_values(array_unique(array_filter($ids, fn (int $id): bool => $id > 0)));
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function assignedRoomIds(): array
+    {
+        if ($this->relationLoaded('assignedRooms')) {
+            return array_values(array_unique(array_filter(
+                $this->assignedRooms->pluck('id')->map(fn ($id): int => (int) $id)->all(),
+                static fn (int $id): bool => $id > 0,
+            )));
+        }
+
+        if (! Schema::hasTable('user_room_assignments')) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            $this->assignedRooms()->pluck('rooms.id')->map(fn ($id): int => (int) $id)->all(),
+            static fn (int $id): bool => $id > 0,
+        )));
+    }
+
+    /**
+     * Ordered list of unique assigned floor labels (empty means all floors).
+     *
+     * @return list<string>
+     */
+    public function assignedFloorLabels(): array
+    {
+        $floors = [];
+        if (is_array($this->assigned_floors)) {
+            foreach ($this->assigned_floors as $f) {
+                $clean = trim((string) $f);
+                if ($clean !== '' && strtoupper($clean) !== 'ALL') {
+                    $floors[] = $clean;
+                }
+            }
+        }
+
+        if ($floors === [] && $this->assigned_floor !== null) {
+            $single = trim((string) $this->assigned_floor);
+            if ($single !== '' && strtoupper($single) !== 'ALL') {
+                $floors[] = $single;
+            }
+        }
+
+        return array_values(array_unique($floors));
+    }
+
+    /**
+     * Building IDs covered directly via assigned buildings OR containing explicitly assigned rooms.
+     *
+     * @return list<int>
+     */
+    public function effectiveAccessibleBuildingIds(): array
+    {
+        $ids = $this->assignedBuildingIds();
+
+        if ($this->relationLoaded('assignedRooms')) {
+            foreach ($this->assignedRooms as $room) {
+                if ((int) $room->building_id > 0) {
+                    $ids[] = (int) $room->building_id;
+                }
+            }
+        } elseif (Schema::hasTable('user_room_assignments')) {
+            $roomBldIds = $this->assignedRooms()->pluck('rooms.building_id')->map(fn ($id): int => (int) $id)->all();
+            $ids = array_merge($ids, $roomBldIds);
+        }
+
+        return array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0)));
+    }
+
+    /**
+     * Authorize whether a specific room/task belongs to this user's assigned buildings, floors, or explicit rooms.
+     *
+     * Rules:
+     * 1. Explicitly assigned room IDs (e.g. DOUBT_HALL rooms) are always permitted.
+     * 2. Assigned buildings cover all rooms inside them (optionally narrowed by assignedFloorLabels()).
+     * 3. When assigned buildings is empty and explicit rooms are set, access is strictly limited to those rooms.
+     * 4. When both assigned buildings and explicit rooms are empty: BUILDING_INCHARGE fails closed;
+     *    FLOOR_INCHARGE falls back to campus-wide access (optionally narrowed by assignedFloorLabels()).
+     */
+    public function matchesAssignedScope(?int $buildingId, ?string $floorLabel, ?int $roomId, ?int $campusId = null): bool
+    {
+        $explicitRoomIds = $this->assignedRoomIds();
+        if ($roomId !== null && $roomId > 0 && in_array($roomId, $explicitRoomIds, true)) {
+            return true;
+        }
+
+        $explicitBuildingIds = $this->assignedBuildingIds();
+        $explicitFloorsLower = array_map('strtolower', $this->assignedFloorLabels());
+
+        if ($explicitBuildingIds !== []) {
+            if ($buildingId === null || ! in_array($buildingId, $explicitBuildingIds, true)) {
+                return false;
+            }
+            if ($explicitFloorsLower !== []) {
+                $cleanFloor = strtolower(trim((string) ($floorLabel ?? '')));
+
+                return $cleanFloor !== '' && in_array($cleanFloor, $explicitFloorsLower, true);
+            }
+
+            return true;
+        }
+
+        if ($explicitRoomIds !== []) {
+            return false;
+        }
+
+        if ($this->role === UserRole::BUILDING_INCHARGE) {
+            return false;
+        }
+
+        if ($this->campus_id !== null && ($campusId === null || $campusId !== (int) $this->campus_id)) {
+            return false;
+        }
+
+        if ($explicitFloorsLower !== []) {
+            $cleanFloor = strtolower(trim((string) ($floorLabel ?? '')));
+
+            return $cleanFloor !== '' && in_array($cleanFloor, $explicitFloorsLower, true);
+        }
+
+        return true;
+    }
+
+    /**
+     * Formatted short label summarizing floor scope for badges & PDFs.
+     */
+    public function assignedFloorSummary(): string
+    {
+        $floors = $this->assignedFloorLabels();
+        $roomCount = count($this->assignedRoomIds());
+        $base = $floors !== []
+            ? implode(', ', $floors)
+            : ($this->isBuildingIncharge() ? 'All Floors in Assigned Building(s)' : 'All Floors');
+
+        if ($roomCount > 0) {
+            $bldCount = count($this->assignedBuildingIds());
+
+            return $bldCount === 0
+                ? "{$roomCount} Selected Room(s)"
+                : "{$base} (+{$roomCount} Room".($roomCount === 1 ? '' : 's').')';
+        }
+
+        return $base;
     }
 
     public function faculty(): HasOne
@@ -294,6 +453,14 @@ final class User extends Authenticatable
             foreach ($buildings as $bld) {
                 if ((int) $bld->campus_id > 0) {
                     $ids[] = (int) $bld->campus_id;
+                }
+            }
+            $rooms = $this->relationLoaded('assignedRooms')
+                ? $this->assignedRooms
+                : (Schema::hasTable('user_room_assignments') ? $this->assignedRooms()->get(['rooms.id', 'rooms.campus_id']) : collect());
+            foreach ($rooms as $rm) {
+                if ((int) $rm->campus_id > 0) {
+                    $ids[] = (int) $rm->campus_id;
                 }
             }
         }

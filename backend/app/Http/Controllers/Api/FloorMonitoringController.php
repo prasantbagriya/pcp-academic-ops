@@ -49,7 +49,7 @@ final class FloorMonitoringController extends Controller
 
     public function queue(Request $request): JsonResponse
     {
-        $user = $request->user()->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings']);
+        $user = $request->user()->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings', 'assignedRooms.building']);
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
         $rawDate = trim((string) $request->query('date', ''));
@@ -72,7 +72,7 @@ final class FloorMonitoringController extends Controller
         $wingCampusId = $user->wingRestrictedCampusId();
         $coveringBiBuildingIds = $isBuildingViewer ? $this->leaveService->coveringBuildingIdsForIncharge($user, $date) : [];
         $allowedBuildingIds = $isBuildingViewer
-            ? array_values(array_unique(array_merge($user->assignedBuildingIds(), $coveringBiBuildingIds)))
+            ? array_values(array_unique(array_merge($user->effectiveAccessibleBuildingIds(), $coveringBiBuildingIds)))
             : null;
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
@@ -94,11 +94,12 @@ final class FloorMonitoringController extends Controller
             ? $user->campus_id
             : ($isBuildingViewer ? $requestedCampusId : ($wingCampusId ?? $requestedCampusId));
 
-        $fiBuildingIds = $isFloorViewer ? $user->assignedBuildingIds() : [];
-        $lockedBuildingId = $isFloorViewer && count($fiBuildingIds) === 1 ? $fiBuildingIds[0] : null;
+        $fiBuildingIds = $isFloorViewer ? $user->effectiveAccessibleBuildingIds() : [];
+        $fiExplicitRooms = $isFloorViewer ? $user->assignedRoomIds() : [];
+        $lockedBuildingId = $isFloorViewer && count($fiBuildingIds) === 1 && $fiExplicitRooms === [] ? $fiBuildingIds[0] : null;
         if ($isFloorViewer) {
             if (count($fiBuildingIds) === 0) {
-                // Fail closed only when a Floor Incharge has neither assigned buildings nor a campus scope.
+                // Fail closed only when a Floor Incharge has neither assigned buildings, rooms, nor a campus scope.
                 // Campus-wide Floor Incharges (e.g. floor.parc@pcp.edu) monitor all buildings in their campus.
                 if ($campusId === null) {
                     $allowedBuildingIds = [-1];
@@ -109,8 +110,9 @@ final class FloorMonitoringController extends Controller
                     : $fiBuildingIds;
             }
         }
-        $lockedFloorLabel = ($isFloorViewer && $user->assigned_floor !== null && trim($user->assigned_floor) !== '')
-            ? trim($user->assigned_floor)
+        $userAssignedFloors = ($isFloorViewer || $isBuildingViewer) ? $user->assignedFloorLabels() : [];
+        $lockedFloorLabel = ($isFloorViewer && count($userAssignedFloors) === 1 && $fiExplicitRooms === [])
+            ? $userAssignedFloors[0]
             : null;
 
         $selfLeave = ($isFloorViewer || $isBuildingViewer)
@@ -180,23 +182,26 @@ final class FloorMonitoringController extends Controller
         }
 
         $isFutureHiddenForViewer = ($isFloorViewer || $isBuildingViewer) && $date > $todayIst;
+        $isScopedInchargeViewer = $isFloorViewer || $isBuildingViewer;
         $allScopedTasks = $isFutureHiddenForViewer
             ? collect()
-            : $baseQuery->get()->filter(function (FacultyDprTask $t) use ($effectiveFloorLabel, $campusId, $allowedBuildingIds, $effectiveBuildingId, $coverageOverrides): bool {
+            : $baseQuery->get()->filter(function (FacultyDprTask $t) use ($user, $isScopedInchargeViewer, $effectiveFloorLabel, $effectiveBuildingId, $coverageOverrides, $coveringBiBuildingIds): bool {
                 $resolvedFloor = trim((string) ($t->room?->floor_label
                     ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label']));
 
-                if ($coverageOverrides->isEmpty()) {
+                if (! $isScopedInchargeViewer) {
                     return $effectiveFloorLabel === null || strcasecmp($resolvedFloor, $effectiveFloorLabel) === 0;
                 }
 
-                $matchesOwn = ($campusId === null || (int) $t->campus_id === (int) $campusId)
-                    && ($allowedBuildingIds === null || in_array((int) $t->building_id, $allowedBuildingIds, true))
-                    && ($effectiveBuildingId === null || $effectiveBuildingId <= 0 || (int) $t->building_id === (int) $effectiveBuildingId)
-                    && ($effectiveFloorLabel === null || strcasecmp($resolvedFloor, $effectiveFloorLabel) === 0);
-
+                $matchesOwn = $user->matchesAssignedScope($t->building_id, $resolvedFloor, $t->room_id, $t->campus_id)
+                    || in_array((int) $t->building_id, $coveringBiBuildingIds, true);
                 if ($matchesOwn) {
-                    return true;
+                    return ($effectiveBuildingId === null || $effectiveBuildingId <= 0 || (int) $t->building_id === (int) $effectiveBuildingId)
+                        && ($effectiveFloorLabel === null || strcasecmp($resolvedFloor, $effectiveFloorLabel) === 0);
+                }
+
+                if ($coverageOverrides->isEmpty()) {
+                    return false;
                 }
 
                 return $coverageOverrides->contains(function (FloorCoverageOverride $ov) use ($t, $resolvedFloor): bool {
@@ -330,8 +335,28 @@ final class FloorMonitoringController extends Controller
         if ($effectiveBuildingId !== null && $effectiveBuildingId > 0) {
             $roomsFilterQuery->where('building_id', $effectiveBuildingId);
         }
-        $floorPoolRooms = (clone $roomsFilterQuery)->get(['floor_number', 'floor_label']);
-        $floorOptions = $floorPoolRooms
+        $poolRoomsAll = $roomsFilterQuery->get(['id', 'campus_id', 'building_id', 'room_no', 'room_type', 'floor_number', 'floor_label']);
+        if ($isScopedInchargeViewer) {
+            $poolRoomsAll = $poolRoomsAll->filter(function (Room $r) use ($user, $coveringBiBuildingIds, $coverageOverrides): bool {
+                $rFloor = trim((string) ($r->floor_label ?? ''));
+                if ($user->matchesAssignedScope($r->building_id, $rFloor, $r->id, $r->campus_id)) {
+                    return true;
+                }
+                if (in_array((int) $r->building_id, $coveringBiBuildingIds, true)) {
+                    return true;
+                }
+
+                return $coverageOverrides->contains(function (FloorCoverageOverride $ov) use ($r, $rFloor): bool {
+                    if ((int) $ov->building_id !== (int) $r->building_id) {
+                        return false;
+                    }
+                    $ovFloor = trim((string) $ov->floor_label);
+
+                    return $ovFloor === '' || strcasecmp($ovFloor, 'ALL') === 0 || strcasecmp($ovFloor, $rFloor) === 0;
+                });
+            })->values();
+        }
+        $floorOptions = $poolRoomsAll
             ->filter(fn (Room $r): bool => $r->floor_label !== null && $r->floor_label !== '')
             ->sortBy('floor_number')
             ->pluck('floor_label')
@@ -339,10 +364,9 @@ final class FloorMonitoringController extends Controller
             ->values()
             ->all();
 
-        if ($effectiveFloorLabel !== null) {
-            $roomsFilterQuery->where('floor_label', $effectiveFloorLabel);
-        }
-        $rooms = $roomsFilterQuery->get(['id', 'campus_id', 'building_id', 'room_no', 'room_type', 'floor_number', 'floor_label']);
+        $rooms = ($effectiveFloorLabel !== null
+            ? $poolRoomsAll->filter(fn (Room $r): bool => strcasecmp(trim((string) $r->floor_label), $effectiveFloorLabel) === 0)
+            : $poolRoomsAll)->values();
 
         $policy = OperationalPolicy::current();
         $windowMinutes = max(5, (int) ($policy->floor_submission_window_minutes ?? 30));
@@ -403,6 +427,18 @@ final class FloorMonitoringController extends Controller
                     'building_code' => $user->assignedBuilding?->code,
                     'building_name' => $user->assignedBuilding?->name,
                     'floor_label' => $lockedFloorLabel,
+                    'assigned_floors' => $userAssignedFloors,
+                    'assigned_room_ids' => $isScopedInchargeViewer ? $user->assignedRoomIds() : [],
+                    'assigned_rooms' => $isScopedInchargeViewer && $user->relationLoaded('assignedRooms')
+                        ? $user->assignedRooms->map(fn (Room $r): array => [
+                            'id' => $r->id,
+                            'building_id' => $r->building_id,
+                            'building_code' => $r->building?->code,
+                            'room_no' => $r->room_no,
+                            'room_type' => $r->room_type,
+                            'floor_label' => $r->floor_label,
+                        ])->values()->all()
+                        : [],
                     'is_locked_to_building' => $lockedBuildingId !== null,
                     'is_locked_to_floor' => $lockedFloorLabel !== null,
                     'is_building_incharge' => $isBuildingViewer,
@@ -564,7 +600,7 @@ final class FloorMonitoringController extends Controller
         if ($user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->hasPermission('reports_all_faculty', 'audit_alerts')) {
             $refDate = $date ?: ($dateTo ?: now('Asia/Kolkata')->toDateString());
             $allowedBuildings = array_values(array_unique(array_merge(
-                $user->assignedBuildingIds(),
+                $user->effectiveAccessibleBuildingIds(),
                 $this->leaveService->coveringBuildingIdsForIncharge($user, $refDate),
             )));
             if ($buildingFilterId !== null && ! in_array($buildingFilterId, $allowedBuildings, true)) {
@@ -1251,15 +1287,15 @@ final class FloorMonitoringController extends Controller
         }
 
         $task->loadMissing(['building', 'room']);
+        $taskFloor = $task->room?->floor_label
+            ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label'];
         $buildingIncharges = User::query()
-            ->with('pushSubscriptions')
+            ->with(['pushSubscriptions', 'assignedBuildings', 'assignedRooms'])
             ->where('role', UserRole::BUILDING_INCHARGE->value)
             ->where('is_active', true)
-            ->where(function ($q) use ($task): void {
-                $q->where('assigned_building_id', $task->building_id)
-                    ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('buildings.id', $task->building_id));
-            })
-            ->get();
+            ->get()
+            ->filter(fn (User $bi): bool => $bi->matchesAssignedScope($task->building_id, $taskFloor, $task->room_id, $task->campus_id))
+            ->values();
 
         $slotTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
         $roomLabel = trim(($task->building?->code ?? '').' '.($task->room?->room_no ?? ''));
@@ -1287,7 +1323,7 @@ final class FloorMonitoringController extends Controller
 
     public function warningsIndex(Request $request): JsonResponse
     {
-        $user = $request->user()->loadMissing('assignedBuildings');
+        $user = $request->user()->loadMissing(['assignedBuildings', 'assignedRooms']);
         $isAdmin = $user->isSuperAdmin() || $user->hasPermission('reports_all_faculty', 'audit_alerts');
         $isBuilding = ! $isAdmin && ($user->isBuildingIncharge() || $user->hasPermission('building_incharge'));
 
@@ -1296,7 +1332,8 @@ final class FloorMonitoringController extends Controller
                 'floorUser:id,name,campus_id,assigned_building_id,assigned_floor',
                 'issuedBy:id,name',
                 'building:id,code,name',
-                'dprTask:id,schedule_date,start_time,end_time,batch_display',
+                'dprTask:id,campus_id,building_id,room_id,schedule_date,start_time,end_time,batch_display',
+                'dprTask.room:id,floor_label,room_no',
             ])
             ->orderByDesc('created_at');
 
@@ -1304,7 +1341,7 @@ final class FloorMonitoringController extends Controller
             $query->where('floor_user_id', $user->id);
         } elseif ($isBuilding) {
             $coveringIds = $this->leaveService->coveringBuildingIdsForIncharge($user, now('Asia/Kolkata')->toDateString());
-            $allowedBuildings = array_values(array_unique(array_merge($user->assignedBuildingIds(), $coveringIds)));
+            $allowedBuildings = array_values(array_unique(array_merge($user->effectiveAccessibleBuildingIds(), $coveringIds)));
             $query->whereIn('building_id', $allowedBuildings !== [] ? $allowedBuildings : [-1]);
             if ($request->filled('floor_user_id')) {
                 $query->where('floor_user_id', (int) $request->query('floor_user_id'));
@@ -1333,6 +1370,21 @@ final class FloorMonitoringController extends Controller
         }
 
         $warnings = $query->limit(100)->get();
+        if ($isBuilding) {
+            $biCoveringIds = $this->leaveService->coveringBuildingIdsForIncharge($user, now('Asia/Kolkata')->toDateString());
+            $warnings = $warnings->filter(function (FloorInchargeWarning $w) use ($user, $biCoveringIds): bool {
+                if ($w->dprTask === null) {
+                    return true;
+                }
+                if (in_array((int) $w->dprTask->building_id, $biCoveringIds, true)) {
+                    return true;
+                }
+                $fl = $w->dprTask->room?->floor_label
+                    ?? RoomFloorResolver::resolve($w->building?->code, $w->dprTask->room?->room_no)['floor_label'];
+
+                return $user->matchesAssignedScope($w->dprTask->building_id, $fl, $w->dprTask->room_id, $w->dprTask->campus_id);
+            })->values();
+        }
 
         return response()->json([
             'success' => true,
@@ -1362,7 +1414,7 @@ final class FloorMonitoringController extends Controller
 
     public function storeWarning(Request $request): JsonResponse
     {
-        $actor = $request->user()->loadMissing('assignedBuildings');
+        $actor = $request->user()->loadMissing(['assignedBuildings', 'assignedRooms']);
         $validated = $request->validate([
             'floor_user_id' => ['required', 'integer', 'exists:users,id'],
             'dpr_task_id' => ['nullable', 'integer', 'exists:faculty_dpr_tasks,id'],
@@ -1372,7 +1424,7 @@ final class FloorMonitoringController extends Controller
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
 
-        $targetFloorUser = User::query()->with(['pushSubscriptions', 'assignedBuildings'])->findOrFail((int) $validated['floor_user_id']);
+        $targetFloorUser = User::query()->with(['pushSubscriptions', 'assignedBuildings', 'assignedRooms'])->findOrFail((int) $validated['floor_user_id']);
         if (! $targetFloorUser->is_active) {
             return response()->json([
                 'success' => false,
@@ -1448,14 +1500,25 @@ final class FloorMonitoringController extends Controller
 
         if ($isBiScoped) {
             $coveringIds = $this->leaveService->coveringBuildingIdsForIncharge($actor, $warningDateStr);
-            $allowed = array_values(array_unique(array_merge($actor->assignedBuildingIds(), $coveringIds)));
+            $allowed = array_values(array_unique(array_merge($actor->effectiveAccessibleBuildingIds(), $coveringIds)));
             if ($allowed === [] || $buildingId === null || ! in_array((int) $buildingId, $allowed, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Building Incharge can issue warnings only for buildings assigned or covered by them.',
                 ], 403);
             }
-            $targetBlds = $targetFloorUser->assignedBuildingIds();
+            if ($task !== null && ! in_array((int) $task->building_id, $coveringIds, true)) {
+                $task->loadMissing(['building', 'room']);
+                $tFloor = $task->room?->floor_label
+                    ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label'];
+                if (! $actor->matchesAssignedScope($task->building_id, $tFloor, $task->room_id, $task->campus_id)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Forbidden: referenced room/floor is outside your assigned scope.',
+                    ], 403);
+                }
+            }
+            $targetBlds = $targetFloorUser->effectiveAccessibleBuildingIds();
             if ($targetBlds !== [] && array_intersect($targetBlds, $allowed) === []) {
                 return response()->json([
                     'success' => false,
@@ -1699,6 +1762,11 @@ final class FloorMonitoringController extends Controller
 
     private function authorizeTaskScope(User $user, FacultyDprTask $task): ?JsonResponse
     {
+        $user->loadMissing(['assignedBuildings', 'assignedRooms']);
+        $task->loadMissing(['building', 'room']);
+        $taskFloorLabel = trim((string) ($task->room?->floor_label
+            ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label']));
+
         $wingCampusId = $user->wingRestrictedCampusId();
         if ($wingCampusId !== null && ! $user->isAdminHead() && ! $user->isBuildingIncharge() && ! $user->isVisibleInCampus((int) $task->campus_id)) {
             return response()->json([
@@ -1711,17 +1779,15 @@ final class FloorMonitoringController extends Controller
                 $user,
                 $task->schedule_date->toDateString(),
             );
-            $allowedBuildings = array_values(array_unique(array_merge($user->assignedBuildingIds(), $coveringIds)));
-            if (! in_array((int) $task->building_id, $allowedBuildings, true)) {
+            $inCoveredBuilding = in_array((int) $task->building_id, $coveringIds, true);
+            if (! $inCoveredBuilding && ! $user->matchesAssignedScope($task->building_id, $taskFloorLabel, $task->room_id, $task->campus_id)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Building Incharge can monitor only their assigned or covered building(s).',
+                    'message' => 'Forbidden: Building Incharge can monitor only their assigned rooms, floors, or building(s).',
                 ], 403);
             }
         }
         if ($user->isFloorIncharge() && Schema::hasTable('floor_coverage_overrides')) {
-            $taskFloorLabel = trim((string) ($task->room?->floor_label
-                ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label']));
             $hasCoverage = DateFilter::eq(
                 FloorCoverageOverride::query()
                     ->where('replacement_floor_user_id', $user->id)
@@ -1738,28 +1804,11 @@ final class FloorMonitoringController extends Controller
                 return null;
             }
         }
-        if ($user->isFloorIncharge() && $user->campus_id !== $task->campus_id) {
+        if ($user->isFloorIncharge() && ! $user->matchesAssignedScope($task->building_id, $taskFloorLabel, $task->room_id, $task->campus_id)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Floor Incharge can monitor only their assigned campus.',
+                'message' => 'Forbidden: Floor Incharge can monitor only their assigned building, floor(s), or room(s).',
             ], 403);
-        }
-        $fiBuildings = $user->isFloorIncharge() ? $user->assignedBuildingIds() : [];
-        if ($user->isFloorIncharge() && $fiBuildings !== [] && ! in_array((int) $task->building_id, $fiBuildings, true)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Forbidden: Floor Incharge can monitor only their assigned building(s).',
-            ], 403);
-        }
-        if ($user->isFloorIncharge() && $user->assigned_floor !== null && trim($user->assigned_floor) !== '') {
-            $taskFloor = trim((string) ($task->room?->floor_label
-                ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label']));
-            if (strcasecmp($taskFloor, trim($user->assigned_floor)) !== 0) {
-                return response()->json([
-                    'success' => false,
-                    'message' => "Forbidden: Floor Incharge is assigned specifically to {$user->assigned_floor}.",
-                ], 403);
-            }
         }
 
         return null;

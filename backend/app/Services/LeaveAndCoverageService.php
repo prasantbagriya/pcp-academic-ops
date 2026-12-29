@@ -1102,7 +1102,7 @@ final class LeaveAndCoverageService
                 }
             }
             $biUsers = $allBiUsers->filter(
-                static fn (User $bi): bool => in_array($buildingId, $bi->assignedBuildingIds(), true),
+                static fn (User $bi): bool => in_array($buildingId, $bi->effectiveAccessibleBuildingIds(), true),
             );
 
             foreach ($biUsers as $bi) {
@@ -1313,12 +1313,12 @@ final class LeaveAndCoverageService
         if ($targetUser->isSuperAdmin() || in_array($targetUser->role, [UserRole::ACADEMIC_HEAD, UserRole::CA_ACCOUNTS, UserRole::PLATFORM_OWNER], true)) {
             return false;
         }
-        $actor->loadMissing('assignedBuildings');
+        $actor->loadMissing(['assignedBuildings', 'assignedRooms']);
         if ($actor->isBuildingIncharge()) {
-            $targetUser->loadMissing('assignedBuildings');
-            // Building Incharge may only manage Floor Incharges assigned to their building(s), never peer BIs.
+            $targetUser->loadMissing(['assignedBuildings', 'assignedRooms']);
+            // Building Incharge may only manage Floor Incharges assigned to their building(s)/room(s), never peer BIs.
             return $targetUser->role === UserRole::FLOOR_INCHARGE
-                && array_intersect($targetUser->assignedBuildingIds(), $actor->assignedBuildingIds()) !== [];
+                && array_intersect($targetUser->effectiveAccessibleBuildingIds(), $actor->effectiveAccessibleBuildingIds()) !== [];
         }
         $wingId = $actor->wingRestrictedCampusId();
         if ($wingId === null || (int) $targetUser->campus_id !== $wingId) {

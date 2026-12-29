@@ -26,7 +26,13 @@ import { SideDrawer } from "@/components/SideDrawer";
 import { buildOtpHeaders, withOtpBody } from "@/lib/actionOtp";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type { Campus, ManagedUserItem, PermissionMeta, UserRole } from "@/lib/types";
+import type {
+  AssignedRoomSummary,
+  Campus,
+  ManagedUserItem,
+  PermissionMeta,
+  UserRole,
+} from "@/lib/types";
 
 interface AdminUsersResponse {
   users: ManagedUserItem[];
@@ -49,6 +55,7 @@ interface AdminUsersResponse {
     name: string;
   }>;
   floor_options?: string[];
+  rooms?: AssignedRoomSummary[];
   unlinked_faculty: Array<{
     id: number;
     faculty_code: string;
@@ -106,7 +113,10 @@ export default function UsersAccessControlPage() {
   const [formCampusId, setFormCampusId] = useState<string>("");
   const [formBuildingId, setFormBuildingId] = useState<string>("");
   const [formBuildingIds, setFormBuildingIds] = useState<number[]>([]);
-  const [formAssignedFloor, setFormAssignedFloor] = useState<string>("");
+  const [formAssignedFloors, setFormAssignedFloors] = useState<string[]>([]);
+  const [formRoomIds, setFormRoomIds] = useState<number[]>([]);
+  const [roomSearch, setRoomSearch] = useState("");
+  const [roomTypeFilter, setRoomTypeFilter] = useState<string>("ALL");
   const [formEmpCode, setFormEmpCode] = useState("");
   const [formDept, setFormDept] = useState("");
   const [formDesig, setFormDesig] = useState("");
@@ -168,7 +178,10 @@ export default function UsersAccessControlPage() {
     setFormCampusId(payload?.campuses[0] ? String(payload.campuses[0].id) : "");
     setFormBuildingId("");
     setFormBuildingIds([]);
-    setFormAssignedFloor("");
+    setFormAssignedFloors([]);
+    setFormRoomIds([]);
+    setRoomSearch("");
+    setRoomTypeFilter("ALL");
     setFormEmpCode("");
     setFormDept("");
     setFormDesig("");
@@ -199,7 +212,18 @@ export default function UsersAccessControlPage() {
         (u.assigned_buildings ? u.assigned_buildings.map((b) => b.id) : []) ||
         (u.assigned_building ? [u.assigned_building.id] : [])
     );
-    setFormAssignedFloor(u.assigned_floor || "");
+    setFormAssignedFloors(
+      u.assigned_floors && u.assigned_floors.length > 0
+        ? u.assigned_floors
+        : u.assigned_floor
+          ? [u.assigned_floor]
+          : []
+    );
+    setFormRoomIds(
+      u.assigned_room_ids || (u.assigned_rooms ? u.assigned_rooms.map((r) => r.id) : [])
+    );
+    setRoomSearch("");
+    setRoomTypeFilter("ALL");
     setFormEmpCode(u.employee_code || "");
     setFormDept(u.department || "");
     setFormDesig(u.designation || "");
@@ -273,7 +297,18 @@ export default function UsersAccessControlPage() {
             ? [Number(formBuildingId)]
             : [],
         assigned_floor:
-          formRole === "FLOOR_INCHARGE" ? formAssignedFloor.trim() || null : null,
+          (formRole === "FLOOR_INCHARGE" || formRole === "BUILDING_INCHARGE") &&
+          formAssignedFloors.length === 1
+            ? formAssignedFloors[0]
+            : null,
+        assigned_floors:
+          formRole === "FLOOR_INCHARGE" || formRole === "BUILDING_INCHARGE"
+            ? formAssignedFloors
+            : [],
+        assigned_room_ids:
+          formRole === "FLOOR_INCHARGE" || formRole === "BUILDING_INCHARGE"
+            ? formRoomIds
+            : [],
         employee_code: formEmpCode.trim() || null,
         department: formDept.trim() || null,
         designation: formDesig.trim() || null,
@@ -699,13 +734,32 @@ export default function UsersAccessControlPage() {
                           </div>
                         )}
                         {u.role === "BUILDING_INCHARGE" && (u.assigned_buildings?.length || 0) > 0 ? (
-                          <div className="text-[10px] font-sans text-[#3B4FBF] font-semibold max-w-[160px] truncate">
+                          <div className="text-[10px] font-sans text-[#3B4FBF] font-semibold max-w-[180px] truncate">
                             {u.assigned_buildings?.map((b) => b.code).join(", ")}
+                            {(u.assigned_floors?.length || 0) > 0
+                              ? ` · ${u.assigned_floors?.join(", ")}`
+                              : ""}
+                            {(u.assigned_room_ids?.length || 0) > 0
+                              ? ` · +${u.assigned_room_ids?.length} room${(u.assigned_room_ids?.length || 0) === 1 ? "" : "s"}`
+                              : ""}
                           </div>
                         ) : (
-                          (u.assigned_building || u.assigned_floor) && (
-                            <div className="text-[10px] font-sans text-[#4B71BF] font-semibold">
-                              {[u.assigned_building?.code, u.assigned_floor].filter(Boolean).join(" · ")}
+                          (u.assigned_building ||
+                            u.assigned_floor ||
+                            (u.assigned_floors?.length || 0) > 0 ||
+                            (u.assigned_room_ids?.length || 0) > 0) && (
+                            <div className="text-[10px] font-sans text-[#4B71BF] font-semibold max-w-[180px] truncate">
+                              {[
+                                u.assigned_building?.code,
+                                (u.assigned_floors?.length || 0) > 0
+                                  ? u.assigned_floors?.join(", ")
+                                  : u.assigned_floor,
+                                (u.assigned_room_ids?.length || 0) > 0
+                                  ? `${u.assigned_room_ids?.length} room${(u.assigned_room_ids?.length || 0) === 1 ? "" : "s"}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </div>
                           )
                         )}
@@ -922,90 +976,242 @@ export default function UsersAccessControlPage() {
                 </select>
               </label>
 
-              {formRole === "BUILDING_INCHARGE" ? (
-                <div className="sm:col-span-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#010440] block">
-                      Assigned Buildings (Unlimited Multi-Building Oversight)
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#3B4FBF] border border-[#3B4FBF]/30">
-                      {formBuildingIds.length} selected
-                    </span>
+              {formRole === "BUILDING_INCHARGE" || formRole === "FLOOR_INCHARGE" ? (
+                <div className="sm:col-span-2 space-y-3 pt-1">
+                  {formRole === "BUILDING_INCHARGE" ? (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#010440] block">
+                          Assigned Buildings (All Rooms on Selected Floor(s))
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#3B4FBF] border border-[#3B4FBF]/30">
+                          {formBuildingIds.length} selected
+                        </span>
+                      </div>
+                      <div className="max-h-40 overflow-y-auto ocs-scroll grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA]">
+                        {(payload?.buildings || []).map((b) => {
+                          const checked = formBuildingIds.includes(b.id);
+                          return (
+                            <label
+                              key={b.id}
+                              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] border text-[11px] cursor-pointer ${
+                                checked
+                                  ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
+                                  : "bg-white/70 border-slate-200 text-slate-600"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setFormBuildingIds((prev) =>
+                                    prev.includes(b.id)
+                                      ? prev.filter((id) => id !== b.id)
+                                      : [...prev, b.id]
+                                  )
+                                }
+                                className="accent-[#3B4FBF]"
+                              />
+                              <span className="truncate">
+                                {b.campus_code ? `${b.campus_code} · ` : ""}
+                                <strong>{b.code}</strong> — {b.name}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="space-y-1 block">
+                      <span className="font-semibold text-[#010440] block">
+                        Assigned Building (Floor Incharge)
+                      </span>
+                      <select
+                        value={formBuildingId}
+                        onChange={(e) => setFormBuildingId(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                      >
+                        <option value="">All Campus Buildings (or Room-Only Below)</option>
+                        {(payload?.buildings || [])
+                          .filter((b) => !formCampusId || String(b.campus_id) === formCampusId)
+                          .map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.campus_code ? `${b.campus_code} · ` : ""}
+                              {b.code} — {b.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {/* Multi-Floor Selection */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#010440] block">
+                        Assigned Floors (Empty = All Floors)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {formAssignedFloors.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormAssignedFloors([]);
+                            }}
+                            className="text-[10px] font-semibold text-slate-500 underline"
+                          >
+                            All Floors
+                          </button>
+                        )}
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#99A637]/15 text-[#010440] border border-[#99A637]/50">
+                          {formAssignedFloors.length === 0
+                            ? "All Floors"
+                            : `${formAssignedFloors.length} selected`}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 p-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA]">
+                      {(payload?.floor_options || []).map((fl) => {
+                        const checked = formAssignedFloors.includes(fl);
+                        return (
+                          <label
+                            key={fl}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border text-[11px] cursor-pointer ${
+                              checked
+                                ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
+                                : "bg-white/70 border-slate-200 text-slate-600"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setFormAssignedFloors((prev) =>
+                                  prev.includes(fl)
+                                    ? prev.filter((x) => x !== fl)
+                                    : [...prev, fl]
+                                );
+                              }}
+                              className="accent-[#3B4FBF]"
+                            />
+                            <span>{fl}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="max-h-44 overflow-y-auto ocs-scroll grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA]">
-                    {(payload?.buildings || []).map((b) => {
-                      const checked = formBuildingIds.includes(b.id);
-                      return (
-                        <label
-                          key={b.id}
-                          className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] border text-[11px] cursor-pointer ${
-                            checked
-                              ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
-                              : "bg-white/70 border-slate-200 text-slate-600"
+
+                  {/* Specific Rooms & Doubt Counters Selection */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#010440] block">
+                        Specific Rooms &amp; Doubt Counters (e.g. DOUBT_HALL)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {formRoomIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setFormRoomIds([])}
+                            className="text-[10px] font-semibold text-rose-700 underline"
+                          >
+                            Clear ({formRoomIds.length})
+                          </button>
+                        )}
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#4B71BF]/10 text-[#010440] border border-[#4B71BF]/30">
+                          {formRoomIds.length} room{formRoomIds.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-slate-500">
+                      Buildings cover all rooms on selected floor(s). Pick specific rooms below to add extra rooms/doubt counters (or leave Buildings unchecked for room-only access).
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={roomSearch}
+                        onChange={(e) => setRoomSearch(e.target.value)}
+                        placeholder="Search room no., building, floor..."
+                        className="flex-1 min-w-[160px] px-2.5 py-1.5 text-[11px] border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                      />
+                      {["ALL", "DOUBT_HALL", "CLASSROOM", "SMTP", "COMMON"].map((rt) => (
+                        <button
+                          key={rt}
+                          type="button"
+                          onClick={() => setRoomTypeFilter(rt)}
+                          className={`px-2 py-1 rounded-[4px] border text-[10px] font-semibold ${
+                            roomTypeFilter === rt
+                              ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                              : "bg-[#F6F8FA] text-[#010440] border-slate-200"
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setFormBuildingIds((prev) =>
-                                prev.includes(b.id)
-                                  ? prev.filter((id) => id !== b.id)
-                                  : [...prev, b.id]
-                              )
-                            }
-                            className="accent-[#3B4FBF]"
-                          />
-                          <span className="truncate">
-                            {b.campus_code ? `${b.campus_code} · ` : ""}
-                            <strong>{b.code}</strong> — {b.name}
-                          </span>
-                        </label>
-                      );
-                    })}
+                          {rt === "ALL" ? "All Types" : rt}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="max-h-52 overflow-y-auto ocs-scroll grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA]">
+                      {(payload?.rooms || [])
+                        .filter((r) => {
+                          if (
+                            formCampusId &&
+                            r.campus_id !== undefined &&
+                            String(r.campus_id) !== formCampusId &&
+                            !formRoomIds.includes(r.id)
+                          ) {
+                            return false;
+                          }
+                          if (roomTypeFilter !== "ALL" && r.room_type !== roomTypeFilter) {
+                            return false;
+                          }
+                          const q = roomSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return `${r.campus_code || ""} ${r.building_code || ""} ${r.room_no} ${r.room_type} ${r.floor_label || ""}`
+                            .toLowerCase()
+                            .includes(q);
+                        })
+                        .map((r) => {
+                          const checked = formRoomIds.includes(r.id);
+                          return (
+                            <label
+                              key={r.id}
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-[4px] border text-[11px] cursor-pointer ${
+                                checked
+                                  ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
+                                  : "bg-white/70 border-slate-200 text-slate-600"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setFormRoomIds((prev) =>
+                                    prev.includes(r.id)
+                                      ? prev.filter((id) => id !== r.id)
+                                      : [...prev, r.id]
+                                  )
+                                }
+                                className="accent-[#3B4FBF]"
+                              />
+                              <span className="truncate flex-1">
+                                <strong>{r.room_no}</strong>{" "}
+                                <span className="text-[10px] text-slate-500">
+                                  ({r.building_code || "—"}
+                                  {r.floor_label ? ` · ${r.floor_label}` : ""})
+                                </span>
+                              </span>
+                              <span
+                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                  r.room_type === "DOUBT_HALL"
+                                    ? "bg-amber-100 text-amber-900 border border-amber-300"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}
+                              >
+                                {r.room_type}
+                              </span>
+                            </label>
+                          );
+                        })}
+                    </div>
                   </div>
                 </div>
-              ) : formRole === "FLOOR_INCHARGE" ? (
-                <>
-                  <label className="space-y-1">
-                    <span className="font-semibold text-[#010440] block">
-                      Assigned Building (Floor Incharge)
-                    </span>
-                    <select
-                      value={formBuildingId}
-                      onChange={(e) => setFormBuildingId(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
-                    >
-                      <option value="">All Campus Buildings</option>
-                      {(payload?.buildings || [])
-                        .filter((b) => !formCampusId || String(b.campus_id) === formCampusId)
-                        .map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.campus_code ? `${b.campus_code} · ` : ""}
-                            {b.code} — {b.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold text-[#010440] block">
-                      Assigned Floor (Floor Incharge)
-                    </span>
-                    <select
-                      value={formAssignedFloor}
-                      onChange={(e) => setFormAssignedFloor(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
-                    >
-                      <option value="">All Floors</option>
-                      {(payload?.floor_options || []).map((fl) => (
-                        <option key={fl} value={fl}>
-                          {fl}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </>
               ) : null}
 
               <label className="space-y-1">
@@ -1103,6 +1309,8 @@ export default function UsersAccessControlPage() {
                               setFormCampusId("");
                               setFormBuildingId("");
                               setFormBuildingIds([]);
+                              setFormAssignedFloors([]);
+                              setFormRoomIds([]);
                             } else if (mode === "WING_SCOPED" && formFacVisibleCampusIds.length === 0 && formCampusId) {
                               setFormFacVisibleCampusIds([Number(formCampusId)]);
                             }

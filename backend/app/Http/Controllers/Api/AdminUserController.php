@@ -19,6 +19,7 @@ use App\Models\OcsSlot;
 use App\Models\OfficeComplianceScore;
 use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
+use App\Models\Room;
 use App\Models\SchedulePublication;
 use App\Models\StaffNotice;
 use App\Models\TeacherDailyEodReport;
@@ -111,6 +112,29 @@ final class AdminUserController extends Controller
                 ->values()
                 ->all();
             $data['floor_options'] = RoomFloorResolver::standardFloorOptions();
+            $data['rooms'] = Room::query()
+                ->with(['campus:id,code', 'building:id,code,name'])
+                ->where('is_active', true)
+                ->when($actorWingId !== null, fn ($q) => $q->where('campus_id', $actorWingId))
+                ->orderBy('campus_id')
+                ->orderBy('building_id')
+                ->orderBy('floor_number')
+                ->orderBy('room_no')
+                ->get(['id', 'campus_id', 'building_id', 'room_no', 'room_type', 'floor_number', 'floor_label'])
+                ->map(fn (Room $r): array => [
+                    'id' => $r->id,
+                    'campus_id' => $r->campus_id,
+                    'campus_code' => $r->campus?->code,
+                    'building_id' => $r->building_id,
+                    'building_code' => $r->building?->code,
+                    'building_name' => $r->building?->name,
+                    'room_no' => $r->room_no,
+                    'room_type' => $r->room_type,
+                    'floor_number' => $r->floor_number,
+                    'floor_label' => $r->floor_label,
+                ])
+                ->values()
+                ->all();
             $data['unlinked_faculty'] = Faculty::query()
                 ->whereNull('user_id')
                 ->when($actorWingId !== null, fn ($q) => $q->where('home_campus_id', $actorWingId))
@@ -144,6 +168,10 @@ final class AdminUserController extends Controller
             'assigned_building_ids' => ['nullable', 'array'],
             'assigned_building_ids.*' => ['integer', 'exists:buildings,id'],
             'assigned_floor' => ['nullable', 'string', 'max:32'],
+            'assigned_floors' => ['nullable', 'array'],
+            'assigned_floors.*' => ['string', 'max:32'],
+            'assigned_room_ids' => ['nullable', 'array'],
+            'assigned_room_ids.*' => ['integer', 'exists:rooms,id'],
             'employee_code' => ['nullable', 'string', 'max:32'],
             'department' => ['nullable', 'string', 'max:80'],
             'designation' => ['nullable', 'string', 'max:64'],
@@ -244,6 +272,39 @@ final class AdminUserController extends Controller
         $assignedFloor = isset($validated['assigned_floor']) && trim((string) $validated['assigned_floor']) !== ''
             ? trim((string) $validated['assigned_floor'])
             : null;
+        $assignedFloors = [];
+        if (array_key_exists('assigned_floors', $validated) && is_array($validated['assigned_floors'])) {
+            $assignedFloors = array_values(array_unique(array_filter(
+                array_map(static fn (mixed $f): string => trim((string) $f), $validated['assigned_floors']),
+                static fn (string $f): bool => $f !== '' && strtoupper($f) !== 'ALL',
+            )));
+            $assignedFloor = count($assignedFloors) === 1 ? $assignedFloors[0] : null;
+        } elseif ($assignedFloor !== null) {
+            $assignedFloors = [$assignedFloor];
+        }
+        $roomIds = array_key_exists('assigned_room_ids', $validated) && is_array($validated['assigned_room_ids'])
+            ? array_values(array_unique(array_filter(array_map('intval', $validated['assigned_room_ids']), static fn (int $id): bool => $id > 0)))
+            : [];
+        if ($roomIds !== []) {
+            if ($actorWingId !== null) {
+                $foreignRoomExists = Room::query()
+                    ->whereIn('id', $roomIds)
+                    ->where('campus_id', '!=', $actorWingId)
+                    ->exists();
+                if ($foreignRoomExists) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Forbidden: Wing Admin cannot assign rooms belonging to another wing.',
+                    ], 403);
+                }
+            }
+            if ($campusId === null) {
+                $firstRoomCampusId = Room::query()->whereKey($roomIds[0])->value('campus_id');
+                if ($firstRoomCampusId !== null) {
+                    $campusId = (int) $firstRoomCampusId;
+                }
+            }
+        }
         $userVisibility = $this->resolveUserVisibilityScope(
             role: $role,
             isSuperAdmin: $isSuperAdmin,
@@ -308,6 +369,8 @@ final class AdminUserController extends Controller
             $assignedBuildingId,
             $buildingIds,
             $assignedFloor,
+            $assignedFloors,
+            $roomIds,
             $userVisibility
         ): User {
             $user = new User([
@@ -321,6 +384,7 @@ final class AdminUserController extends Controller
             $user->campus_id = $campusId;
             $user->assigned_building_id = $assignedBuildingId;
             $user->assigned_floor = $assignedFloor;
+            $user->assigned_floors = $assignedFloors !== [] ? $assignedFloors : null;
             $user->visibility_mode = $userVisibility['mode'];
             $user->visible_campus_ids = $userVisibility['campus_ids'];
             $user->employee_code = $validated['employee_code'] ?? null;
@@ -340,6 +404,9 @@ final class AdminUserController extends Controller
 
             if ($buildingIds !== []) {
                 $user->assignedBuildings()->sync($buildingIds);
+            }
+            if ($roomIds !== [] && Schema::hasTable('user_room_assignments')) {
+                $user->assignedRooms()->sync($roomIds);
             }
 
             if (! empty($validated['faculty_id'])) {
@@ -395,6 +462,9 @@ final class AdminUserController extends Controller
                     'email' => $user->email,
                     'role' => $user->role->value,
                     'is_super_admin' => $user->is_super_admin,
+                    'assigned_building_ids' => $buildingIds,
+                    'assigned_floors' => $assignedFloors,
+                    'assigned_room_ids' => $roomIds,
                     'permissions' => $user->resolvedPermissions(),
                 ],
                 'reason' => 'Created by Super Admin in Access Control Manager',
@@ -408,7 +478,7 @@ final class AdminUserController extends Controller
             'success' => true,
             'message' => "User {$createdUser->name} created successfully.",
             'data' => [
-                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])),
+                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms.building', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])),
             ],
         ], 201);
     }
@@ -440,6 +510,10 @@ final class AdminUserController extends Controller
             'assigned_building_ids' => ['nullable', 'array'],
             'assigned_building_ids.*' => ['integer', 'exists:buildings,id'],
             'assigned_floor' => ['nullable', 'string', 'max:32'],
+            'assigned_floors' => ['nullable', 'array'],
+            'assigned_floors.*' => ['string', 'max:32'],
+            'assigned_room_ids' => ['nullable', 'array'],
+            'assigned_room_ids.*' => ['integer', 'exists:rooms,id'],
             'employee_code' => ['nullable', 'string', 'max:32'],
             'department' => ['nullable', 'string', 'max:80'],
             'designation' => ['nullable', 'string', 'max:64'],
@@ -488,7 +562,36 @@ final class AdminUserController extends Controller
                 $nextCampusId = $bld->campus_id;
             }
         }
+        $hasMultiRooms = array_key_exists('assigned_room_ids', $validated);
+        $nextRoomIds = $hasMultiRooms
+            ? array_values(array_unique(array_filter(array_map('intval', $validated['assigned_room_ids'] ?? []), static fn (int $id): bool => $id > 0)))
+            : $targetUser->assignedRoomIds();
+        $hasMultiFloors = array_key_exists('assigned_floors', $validated);
+        $nextFloors = $hasMultiFloors
+            ? array_values(array_unique(array_filter(
+                array_map(static fn (mixed $f): string => trim((string) $f), $validated['assigned_floors'] ?? []),
+                static fn (string $f): bool => $f !== '' && strtoupper($f) !== 'ALL',
+            )))
+            : $targetUser->assignedFloorLabels();
         $actorWingId = $request->user()->wingRestrictedCampusId();
+        if ($actorWingId !== null && $nextRoomIds !== [] && $hasMultiRooms) {
+            $foreignRoomExists = Room::query()
+                ->whereIn('id', $nextRoomIds)
+                ->where('campus_id', '!=', $actorWingId)
+                ->exists();
+            if ($foreignRoomExists) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot assign rooms belonging to another wing.',
+                ], 403);
+            }
+        }
+        if ($nextCampusId === null && $nextRoomIds !== [] && $hasMultiRooms) {
+            $firstRoomCampusId = Room::query()->whereKey($nextRoomIds[0])->value('campus_id');
+            if ($firstRoomCampusId !== null) {
+                $nextCampusId = (int) $firstRoomCampusId;
+            }
+        }
         if ($actorWingId !== null && $nextBuildingIds !== []) {
             $foreignBuildingExists = Building::query()
                 ->whereIn('id', $nextBuildingIds)
@@ -637,6 +740,10 @@ final class AdminUserController extends Controller
             $nextBuildingId,
             $nextBuildingIds,
             $hasMultiBuildings,
+            $nextRoomIds,
+            $hasMultiRooms,
+            $nextFloors,
+            $hasMultiFloors,
             $oldSnapshot
         ): void {
             if (array_key_exists('name', $validated)) {
@@ -655,10 +762,15 @@ final class AdminUserController extends Controller
             if ($hasMultiBuildings || array_key_exists('assigned_building_id', $validated)) {
                 $targetUser->assigned_building_id = $nextBuildingId;
             }
-            if (array_key_exists('assigned_floor', $validated)) {
-                $targetUser->assigned_floor = ($validated['assigned_floor'] !== null && trim((string) $validated['assigned_floor']) !== '')
+            if ($hasMultiFloors) {
+                $targetUser->assigned_floors = $nextFloors !== [] ? $nextFloors : null;
+                $targetUser->assigned_floor = count($nextFloors) === 1 ? $nextFloors[0] : null;
+            } elseif (array_key_exists('assigned_floor', $validated)) {
+                $singleFloor = ($validated['assigned_floor'] !== null && trim((string) $validated['assigned_floor']) !== '')
                     ? trim((string) $validated['assigned_floor'])
                     : null;
+                $targetUser->assigned_floor = $singleFloor;
+                $targetUser->assigned_floors = $singleFloor !== null ? [$singleFloor] : null;
             }
             if (array_key_exists('employee_code', $validated)) {
                 $targetUser->employee_code = $validated['employee_code'] ?: null;
@@ -720,6 +832,9 @@ final class AdminUserController extends Controller
 
             if ($hasMultiBuildings || array_key_exists('assigned_building_id', $validated)) {
                 $targetUser->assignedBuildings()->sync($nextBuildingIds);
+            }
+            if ($hasMultiRooms && Schema::hasTable('user_room_assignments')) {
+                $targetUser->assignedRooms()->sync($nextRoomIds);
             }
 
             $linkedFaculty = Faculty::query()->where('user_id', $targetUser->id)->first();
@@ -790,6 +905,9 @@ final class AdminUserController extends Controller
                     'role' => $targetUser->role->value,
                     'is_active' => $targetUser->is_active,
                     'is_super_admin' => $targetUser->is_super_admin,
+                    'assigned_building_ids' => $nextBuildingIds,
+                    'assigned_floors' => $nextFloors,
+                    'assigned_room_ids' => $nextRoomIds,
                     'permissions' => $targetUser->resolvedPermissions(),
                 ],
                 'reason' => ! $nextActive
@@ -805,7 +923,7 @@ final class AdminUserController extends Controller
                 ? "Access & account updated for {$targetUser->name}."
                 : "Account deactivated for {$targetUser->name}. All past schedules, DPR & report records remain saved, and login/sessions are now blocked.",
             'data' => [
-                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])),
+                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms.building', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])),
             ],
         ]);
     }
@@ -1254,7 +1372,7 @@ final class AdminUserController extends Controller
      */
     private function serializeManagedUser(User $u): array
     {
-        $u->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus']);
+        $u->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms.building', 'faculty.homeCampus', 'faculty.campusAssignments.campus']);
         $assignedBuildings = $u->assignedBuildings->map(fn (Building $b): array => [
             'id' => $b->id,
             'campus_id' => $b->campus_id,
@@ -1271,6 +1389,17 @@ final class AdminUserController extends Controller
                 'name' => $u->assignedBuilding->name,
             ]];
         }
+        $assignedRooms = $u->relationLoaded('assignedRooms')
+            ? $u->assignedRooms->map(fn (Room $r): array => [
+                'id' => $r->id,
+                'campus_id' => $r->campus_id,
+                'building_id' => $r->building_id,
+                'building_code' => $r->building?->code,
+                'room_no' => $r->room_no,
+                'room_type' => $r->room_type,
+                'floor_label' => $r->floor_label,
+            ])->values()->all()
+            : [];
 
         return [
             'id' => $u->id,
@@ -1302,6 +1431,9 @@ final class AdminUserController extends Controller
             'assigned_buildings' => $assignedBuildings,
             'assigned_building_ids' => $u->assignedBuildingIds(),
             'assigned_floor' => $u->assigned_floor,
+            'assigned_floors' => $u->assignedFloorLabels(),
+            'assigned_rooms' => $assignedRooms,
+            'assigned_room_ids' => $u->assignedRoomIds(),
             'visibility_mode' => $u->isGlobalVisibility() ? 'GLOBAL' : 'WING_SCOPED',
             'visible_campus_ids' => $u->visibleCampusIds(),
             'faculty' => $u->faculty ? [

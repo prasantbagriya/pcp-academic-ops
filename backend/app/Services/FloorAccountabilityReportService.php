@@ -46,7 +46,7 @@ final class FloorAccountabilityReportService
         ?int $buildingInchargeUserId = null,
         bool $fullLedger = false,
     ): array {
-        $viewer->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus']);
+        $viewer->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms']);
         $nowIst = now(self::TIMEZONE);
         $anchorDate = $referenceDate ?: $nowIst->toDateString();
 
@@ -69,12 +69,12 @@ final class FloorAccountabilityReportService
         $wingCampusId = $viewer->wingRestrictedCampusId();
         $isBuildingViewer = ! $isAdminViewer && ($viewer->isBuildingIncharge() || $viewer->hasPermission('building_incharge'));
         $isFloorViewer = ! $isAdminViewer && ! $isBuildingViewer;
-        $effectiveCampusId = ($isBuildingViewer && $viewer->isBuildingIncharge() && $viewer->assignedBuildingIds() !== [])
+        $effectiveCampusId = ($isBuildingViewer && $viewer->isBuildingIncharge() && $viewer->effectiveAccessibleBuildingIds() !== [])
             ? (($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null)
             : ($wingCampusId ?? (($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null));
 
         $floorUsers = User::query()
-            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
+            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms'])
             ->where('role', UserRole::FLOOR_INCHARGE->value)
             ->orderByDesc('is_active')
             ->orderBy('name')
@@ -83,7 +83,7 @@ final class FloorAccountabilityReportService
             ->values();
 
         $buildingIncharges = User::query()
-            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
+            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms'])
             ->where('role', UserRole::BUILDING_INCHARGE->value)
             ->orderByDesc('is_active')
             ->orderBy('name')
@@ -92,12 +92,13 @@ final class FloorAccountabilityReportService
             ->values();
 
         $allowedBuildingIds = null;
+        $biCoveringIds = [];
         if ($isBuildingViewer) {
-            $assignedIds = $viewer->assignedBuildingIds();
-            $coveringIds = $viewer->isBuildingIncharge()
+            $assignedIds = $viewer->effectiveAccessibleBuildingIds();
+            $biCoveringIds = $viewer->isBuildingIncharge()
                 ? app(LeaveAndCoverageService::class)->coveringBuildingIdsForIncharge($viewer, $periodEnd->toDateString())
                 : [];
-            $scopedIds = array_values(array_unique(array_merge($assignedIds, $coveringIds)));
+            $scopedIds = array_values(array_unique(array_merge($assignedIds, $biCoveringIds)));
             if ($scopedIds !== []) {
                 $allowedBuildingIds = $scopedIds;
                 if ($buildingFilterId !== null && $buildingFilterId > 0) {
@@ -137,6 +138,17 @@ final class FloorAccountabilityReportService
         }
 
         $periodTasks = $tasksQuery->get();
+        if ($isBuildingViewer) {
+            $periodTasks = $periodTasks->filter(function (FacultyDprTask $t) use ($viewer, $biCoveringIds): bool {
+                if (in_array((int) $t->building_id, $biCoveringIds, true)) {
+                    return true;
+                }
+                $tFloor = $t->room?->floor_label
+                    ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
+
+                return $viewer->matchesAssignedScope($t->building_id, $tFloor, $t->room_id, $t->campus_id);
+            })->values();
+        }
 
         $taskIds = $periodTasks->pluck('id')->all();
         $objectionsByTaskId = $taskIds === []
@@ -291,7 +303,7 @@ final class FloorAccountabilityReportService
         // Filter Floor Incharges relevant to allowed buildings
         $relevantFloorUsers = $isBuildingViewer
             ? $floorUsers->filter(function (User $fi) use ($allowedBuildingIds, $buildings, $periodTasks): bool {
-                $fiBuildingIds = $fi->assignedBuildingIds();
+                $fiBuildingIds = $fi->effectiveAccessibleBuildingIds();
                 if ($fiBuildingIds !== []) {
                     return array_intersect($fiBuildingIds, $allowedBuildingIds ?? []) !== [];
                 }
@@ -351,10 +363,15 @@ final class FloorAccountabilityReportService
             : $buildingIncharges;
 
         $buildingInchargesComparison = $relevantBuildingIncharges->map(function (User $bi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $floorUsers, $allScopedWarnings, $userLeaveContext): array {
-            $biBuildingIds = $bi->assignedBuildingIds();
+            $biBuildingIds = $bi->effectiveAccessibleBuildingIds();
             $scoped = $biBuildingIds === []
                 ? collect()
-                : $periodTasks->filter(fn (FacultyDprTask $t): bool => in_array((int) $t->building_id, $biBuildingIds, true))->values();
+                : $periodTasks->filter(function (FacultyDprTask $t) use ($bi): bool {
+                    $tFloor = $t->room?->floor_label
+                        ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
+
+                    return $bi->matchesAssignedScope($t->building_id, $tFloor, $t->room_id, $t->campus_id);
+                })->values();
             $biWarningsIssued = $allScopedWarnings->where('issued_by_user_id', $bi->id)->count();
             $biUncoveredFaults = $allScopedWarnings
                 ->where('floor_user_id', $bi->id)
@@ -365,7 +382,7 @@ final class FloorAccountabilityReportService
                 : $allScopedWarnings->whereIn('building_id', $biBuildingIds)->count();
             $res = $this->summarizeTasks($scoped, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $biWarningsIssued, $userLeaveContext($bi->id));
             $coveredFloorInchargesCount = $floorUsers->filter(function (User $fi) use ($biBuildingIds, $scoped): bool {
-                $fiBuildings = $fi->assignedBuildingIds();
+                $fiBuildings = $fi->effectiveAccessibleBuildingIds();
                 if ($fiBuildings !== [] && array_intersect($fiBuildings, $biBuildingIds) !== []) {
                     return true;
                 }
@@ -400,10 +417,15 @@ final class FloorAccountabilityReportService
         $detailWarningsCount = $allScopedWarnings->count();
         $detailLeaveCtx = null;
         if ($selectedBuildingIncharge !== null) {
-            $biBuildings = $selectedBuildingIncharge->assignedBuildingIds();
+            $biBuildings = $selectedBuildingIncharge->effectiveAccessibleBuildingIds();
             $detailTasks = $biBuildings === []
                 ? collect()
-                : $detailTasks->filter(fn (FacultyDprTask $t): bool => in_array((int) $t->building_id, $biBuildings, true))->values();
+                : $detailTasks->filter(function (FacultyDprTask $t) use ($selectedBuildingIncharge): bool {
+                    $tFloor = $t->room?->floor_label
+                        ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
+
+                    return $selectedBuildingIncharge->matchesAssignedScope($t->building_id, $tFloor, $t->room_id, $t->campus_id);
+                })->values();
             $detailWarningsCount = $biBuildings === []
                 ? 0
                 : $allScopedWarnings->whereIn('building_id', $biBuildings)->count();
@@ -526,22 +548,10 @@ final class FloorAccountabilityReportService
         if ($log !== null && $log->logged_by_user_id === $floorUser->id) {
             return true;
         }
-        $fiBuildingIds = $floorUser->assignedBuildingIds();
-        if ($fiBuildingIds !== []) {
-            if (! in_array((int) $t->building_id, $fiBuildingIds, true)) {
-                return false;
-            }
-        } elseif ($floorUser->campus_id !== null && $t->campus_id !== $floorUser->campus_id) {
-            return false;
-        }
-        if ($floorUser->assigned_floor !== null && trim($floorUser->assigned_floor) !== '') {
-            $taskFloor = $t->room?->floor_label
-                ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
+        $taskFloor = $t->room?->floor_label
+            ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
 
-            return $taskFloor === trim($floorUser->assigned_floor);
-        }
-
-        return true;
+        return $floorUser->matchesAssignedScope($t->building_id, $taskFloor, $t->room_id, $t->campus_id);
     }
 
     /**
@@ -555,7 +565,7 @@ final class FloorAccountabilityReportService
             'role' => $u->role->value,
             'campus_code' => $u->campus?->code,
             'building_code' => $u->assignedBuilding?->code,
-            'floor_label' => $u->assigned_floor ?: ($u->isBuildingIncharge() ? 'All Floors in Assigned Building(s)' : 'All Floors'),
+            'floor_label' => $u->assignedFloorSummary(),
             'is_active' => (bool) $u->is_active,
         ];
     }
