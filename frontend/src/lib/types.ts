@@ -887,6 +887,7 @@ export interface StaffPenaltyMonthlyLedgerItem {
 }
 
 export interface StaffPenaltySummary {
+  recipient_user_id?: number;
   billing_month: string;
   staff_cl_deduction_enabled: boolean;
   points_per_half_cl: number;

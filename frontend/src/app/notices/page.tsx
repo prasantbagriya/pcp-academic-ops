@@ -756,7 +756,7 @@ export default function NoticesPage() {
             </div>
           </div>
         ) : !canAdminView && isStaffOnlyRecipient ? (
-          <StaffNoticeInbox />
+          <StaffNoticeInbox currentUserId={user.id} />
         ) : !canAdminView ? (
           <TeacherNoticeInbox
             externalNotices={notices}

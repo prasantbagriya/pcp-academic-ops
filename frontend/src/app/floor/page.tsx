@@ -175,6 +175,18 @@ export default function FloorQueuePage() {
     return "queue";
   });
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncTabFromUrl = () => {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab === "weekly_report" || tab === "coverage" || tab === "notices" || tab === "queue") {
+        setActiveTab(tab);
+      }
+    };
+    window.addEventListener("popstate", syncTabFromUrl);
+    return () => window.removeEventListener("popstate", syncTabFromUrl);
+  }, []);
+
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [campusId, setCampusId] = useState<number>(0);
   const [buildingId, setBuildingId] = useState<number>(0);
@@ -1349,7 +1361,7 @@ export default function FloorQueuePage() {
             const openBannerWarnings = activeWarnings.filter((w) => {
               if (w.status !== "OPEN" || isSuperHead) return false;
               if (isBuildingRole) {
-                return w.floor_user_id === user.id && w.category === "UNCOVERED_FLOOR";
+                return w.floor_user_id === user.id;
               }
               return true;
             });
@@ -1361,7 +1373,9 @@ export default function FloorQueuePage() {
                     <AlertTriangle className="w-4 h-4 shrink-0 text-rose-700" />
                     <span>
                       {isBuildingRole
-                        ? `Uncovered Floor Replacement Alert(s) (${openBannerWarnings.length})`
+                        ? openBannerWarnings.some((w) => w.category === "UNCOVERED_FLOOR")
+                          ? `Building Incharge Alert(s) & Uncovered Floors (${openBannerWarnings.length})`
+                          : `Open Warning(s) from Academic Head (${openBannerWarnings.length})`
                         : `Open Floor Warning(s) from Building Incharge (${openBannerWarnings.length})`}
                     </span>
                   </div>
@@ -2008,6 +2022,7 @@ export default function FloorQueuePage() {
         </div>
       ) : activeTab === "notices" && (user.role === "FLOOR_INCHARGE" || user.role === "BUILDING_INCHARGE") ? (
         <StaffNoticeInbox
+          currentUserId={user.id}
           heading="My Official Notices, Warnings & Fault Points"
           subtitle="Read official PCP notices issued for your role, download A4 PDFs, acknowledge or raise objections, and check your Fault Points / CL status."
         />

@@ -413,4 +413,166 @@ final class RoleNoticesAndStaffTemplatesTest extends TestCase
         $this->assertSame(1.0, (float) $genOn->json('data.0.cl_deducted'));
         $this->assertSame(0, \Illuminate\Support\Facades\DB::table('faculty_penalty_entries')->count());
     }
+
+    public function test_deep_audit_security_and_validation_fixes(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+        $month = substr($today, 0, 7);
+        $nextMonth = now('Asia/Kolkata')->addMonthNoOverflow()->format('Y-m');
+
+        // 1. Malformed & future billing_month validation returns 422 (no 500)
+        Sanctum::actingAs($this->wingAdminParc);
+        $this->getJson('/api/v1/governance/staff-penalties?billing_month=2026-13')->assertStatus(422);
+        $this->getJson('/api/v1/governance/staff-penalties?billing_month=invalid')->assertStatus(422);
+        $this->postJson('/api/v1/governance/staff-penalties/generate-monthly', [
+            'billing_month' => $nextMonth,
+        ])->assertStatus(422);
+        $this->getJson('/api/v1/staff/penalty-summary?billing_month=2026-99')->assertStatus(422);
+        $this->get("/api/v1/staff/penalty-notice/{$this->floorParc->id}/pdf?billing_month=bad")->assertStatus(422);
+
+        // 2. selfSummary returns recipient_user_id even with 0 entries
+        Sanctum::actingAs($this->floorParc);
+        $this->getJson("/api/v1/staff/penalty-summary?billing_month={$month}")
+            ->assertOk()
+            ->assertJsonPath('data.recipient_user_id', $this->floorParc->id);
+
+        // 3. Multi-building BI (campus_id=NULL, pivot to PARC) is visible to PARC AH & blocked for PiRC AH
+        $multiBi = $this->makeUser('Multi BI', '9999000010', 'multi.bi@pcp.edu', UserRole::BUILDING_INCHARGE, [
+            'campus_id' => null,
+            'assigned_building_id' => null,
+        ]);
+        $multiBi->assignedBuildings()->sync([$this->parcB1->id]);
+        $ahPirc = $this->makeUser('Wing Admin PiRC', '9999000011', 'ah.pirc.rn@pcp.edu', UserRole::ACADEMIC_HEAD, [
+            'campus_id' => $this->pirc->id,
+        ]);
+
+        Sanctum::actingAs($this->wingAdminParc);
+        $entryRes = $this->postJson('/api/v1/governance/staff-penalties', [
+            'recipient_user_id' => $multiBi->id,
+            'custom_rule_name' => 'Audit Check Fault',
+            'points_override' => 3,
+            'entry_date' => $today,
+            'reason' => 'Testing multi-building BI wing lookup.',
+        ])->assertCreated();
+        $entryId = (int) $entryRes->json('data.id');
+
+        $this->getJson("/api/v1/governance/staff-penalties?billing_month={$month}")
+            ->assertOk()
+            ->assertJsonFragment(['recipient_user_id' => $multiBi->id]);
+        $pdfOk = $this->get("/api/v1/staff/penalty-notice/{$multiBi->id}/pdf?billing_month={$month}")->assertOk();
+        $this->assertStringStartsWith('%PDF', $pdfOk->getContent());
+
+        Sanctum::actingAs($ahPirc);
+        $this->get("/api/v1/staff/penalty-notice/{$multiBi->id}/pdf?billing_month={$month}")->assertStatus(403);
+
+        // 4. Waive idempotency (409) & CA-locked waive guard (422)
+        Sanctum::actingAs($this->wingAdminParc);
+        $this->postJson("/api/v1/governance/staff-penalties/{$entryId}/waive", [
+            'reason' => 'First waive approved by AH.',
+        ])->assertOk();
+        $this->postJson("/api/v1/governance/staff-penalties/{$entryId}/waive", [
+            'reason' => 'Duplicate waive attempt should fail.',
+        ])->assertStatus(409);
+
+        $entry2 = (int) $this->postJson('/api/v1/governance/staff-penalties', [
+            'recipient_user_id' => $this->floorParc->id,
+            'custom_rule_name' => 'CA Lock Check',
+            'points_override' => 2,
+            'entry_date' => $today,
+            'reason' => 'Checking CA sent lock on waive.',
+        ])->assertCreated()->json('data.id');
+
+        \App\Models\StaffPenaltyMonthlyLedger::query()->create([
+            'recipient_user_id' => $this->floorParc->id,
+            'recipient_role' => UserRole::FLOOR_INCHARGE->value,
+            'billing_month' => $month,
+            'ca_status' => 'SENT_TO_CA',
+            'opening_carry_forward_points' => 0,
+            'month_fault_points' => 2,
+            'gross_points' => 2,
+            'points_per_half_cl' => 9,
+            'half_cl_units' => 0,
+            'cl_deducted' => 0,
+            'closing_carry_forward_points' => 0,
+        ]);
+        $this->postJson("/api/v1/governance/staff-penalties/{$entry2}/waive", [
+            'reason' => 'Should be blocked after CA dispatch.',
+        ])->assertStatus(422);
+
+        // 5. StaffNotice nextReference wing check + wrong target_role template rejection
+        $this->getJson("/api/v1/admin/staff-notices/next-reference?recipient_user_id={$this->floorPirc->id}")
+            ->assertStatus(403);
+
+        $teacherTpl = $this->getJson('/api/v1/admin/notice-templates?target_role=TEACHER')->assertOk()->json('data.0');
+        $fiTpl = $this->getJson('/api/v1/admin/notice-templates?target_role=FLOOR_INCHARGE')->assertOk()->json('data.0');
+
+        $this->postJson('/api/v1/admin/staff-notices', [
+            'recipient_user_id' => $this->floorParc->id,
+            'notice_date' => $today,
+            'template_id' => $teacherTpl['id'],
+            'category' => 'NOTICE',
+            'severity' => 'INFO',
+            'title' => 'Mismatch Template',
+            'body_html' => '<p>Should reject teacher template on staff.</p>',
+        ])->assertStatus(422);
+
+        // 6. System template target_role lock + Teacher notice rejects staff template
+        Sanctum::actingAs($this->superAdmin);
+        $this->putJson("/api/v1/admin/notice-templates/{$teacherTpl['id']}", [
+            'target_role' => 'FLOOR_INCHARGE',
+            'name' => $teacherTpl['name'],
+            'category' => $teacherTpl['category'],
+            'severity' => $teacherTpl['severity'],
+            'default_subject' => $teacherTpl['default_subject'],
+            'body_html' => $teacherTpl['body_html'],
+        ])->assertStatus(422);
+
+        $fac = \App\Models\Faculty::query()->create([
+            'faculty_code' => 'FAC-RN-1',
+            'name' => 'Test Faculty',
+            'home_campus_id' => $this->parc->id,
+            'designation' => 'FACULTY',
+        ]);
+        $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $fac->id,
+            'notice_date' => $today,
+            'template_id' => $fiTpl['id'],
+            'category' => 'NOTICE',
+            'severity' => 'INFO',
+            'title' => 'Wrong Staff Template on Teacher',
+            'body_html' => '<p>Should reject FI template on teacher notice.</p>',
+        ])->assertStatus(422);
+
+        // 7. Deactivated staff cannot receive floor warnings
+        $inactiveFi = $this->makeUser('Inactive FI', '9999000012', 'inact.fi@pcp.edu', UserRole::FLOOR_INCHARGE, [
+            'campus_id' => $this->parc->id,
+            'assigned_building_id' => $this->parcB1->id,
+            'is_active' => false,
+        ]);
+        $this->postJson('/api/v1/floor/warnings', [
+            'floor_user_id' => $inactiveFi->id,
+            'building_id' => $this->parcB1->id,
+            'category' => 'MANUAL',
+            'reason' => 'Should fail for deactivated user.',
+        ])->assertStatus(422);
+
+        // 8. AdminUserController::destroy blocks deleting user who has StaffPenaltyMonthlyLedger only
+        $ledgerOnlyUser = $this->makeUser('Ledger Only FI', '9999000013', 'ledger.fi@pcp.edu', UserRole::FLOOR_INCHARGE, [
+            'campus_id' => $this->parc->id,
+        ]);
+        \App\Models\StaffPenaltyMonthlyLedger::query()->create([
+            'recipient_user_id' => $ledgerOnlyUser->id,
+            'recipient_role' => UserRole::FLOOR_INCHARGE->value,
+            'billing_month' => $month,
+            'ca_status' => 'DRAFT',
+            'opening_carry_forward_points' => 0,
+            'month_fault_points' => 0,
+            'gross_points' => 0,
+            'points_per_half_cl' => 9,
+            'half_cl_units' => 0,
+            'cl_deducted' => 0,
+            'closing_carry_forward_points' => 0,
+        ]);
+        $this->deleteJson("/api/v1/admin/users/{$ledgerOnlyUser->id}")->assertStatus(422);
+    }
 }

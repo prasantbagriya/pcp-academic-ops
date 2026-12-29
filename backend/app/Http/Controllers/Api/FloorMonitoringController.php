@@ -1373,6 +1373,12 @@ final class FloorMonitoringController extends Controller
         ]);
 
         $targetFloorUser = User::query()->with(['pushSubscriptions', 'assignedBuildings'])->findOrFail((int) $validated['floor_user_id']);
+        if (! $targetFloorUser->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot issue warning to a deactivated staff account.',
+            ], 422);
+        }
         $isActorAhOrSa = $actor->isAdminHead() || $actor->isAcademicHead();
         $isValidTarget = $targetFloorUser->isFloorIncharge()
             || ($isActorAhOrSa && $targetFloorUser->isBuildingIncharge());

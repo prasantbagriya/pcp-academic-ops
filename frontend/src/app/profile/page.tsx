@@ -393,7 +393,7 @@ export default function ProfileAndDirectoryPage() {
                             },
                           ]
                         : []),
-                      ...(isTeacherUser
+                      ...(isTeacherUser || isStaffNoticeRecipient
                         ? [
                             {
                               label: `Notices (${myProfile.stats?.notices_count ?? 0})`,
@@ -560,6 +560,7 @@ export default function ProfileAndDirectoryPage() {
 
             {effectiveSection === "notices" && isStaffNoticeRecipient && (
               <StaffNoticeInbox
+                currentUserId={user.id}
                 heading="My Official Notices & Memorandums"
                 subtitle="View formal notices issued for your role, download A4 PDFs, acknowledge, or raise an objection within the reply timeline."
               />

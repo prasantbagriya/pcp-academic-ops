@@ -22,6 +22,22 @@ final class StaffPenaltyLedgerService
         return $user->isSuperAdmin() || $user->isAcademicHead();
     }
 
+    public static function isStaffAllowedInWing(User $staff, ?int $wingCampusId): bool
+    {
+        if ($wingCampusId === null) {
+            return true;
+        }
+        $staff->loadMissing(['assignedBuilding', 'assignedBuildings']);
+        if ((int) ($staff->campus_id ?? 0) === $wingCampusId) {
+            return true;
+        }
+        if ($staff->assignedBuilding !== null && (int) $staff->assignedBuilding->campus_id === $wingCampusId) {
+            return true;
+        }
+
+        return $staff->assignedBuildings->contains(static fn ($b): bool => (int) $b->campus_id === $wingCampusId);
+    }
+
     /**
      * @return array{enabled: bool, points_per_half_cl: int, cl_step: float, carry_forward_enabled: bool, cycle_day: int}
      */
@@ -118,6 +134,11 @@ final class StaffPenaltyLedgerService
         User $actor,
         ?int $campusId = null,
     ): array {
+        $currentIstMonth = now('Asia/Kolkata')->format('Y-m');
+        if ($billingMonth > $currentIstMonth) {
+            throw new \InvalidArgumentException("Cannot generate monthly statements for a future month ({$billingMonth}).");
+        }
+
         $cfg = $this->policyConfig();
         $enabled = $cfg['enabled'];
         $threshold = $cfg['points_per_half_cl'];
@@ -245,7 +266,15 @@ final class StaffPenaltyLedgerService
         $clStep = $cfg['cl_step'];
         $carryEnabled = $enabled && $cfg['carry_forward_enabled'];
 
-        $opening = $carryEnabled ? (int) $ledger->opening_carry_forward_points : 0;
+        $prevMonth = Carbon::createFromFormat('Y-m-d', "{$billingMonth}-01", 'Asia/Kolkata')
+            ->subMonth()
+            ->format('Y-m');
+        $opening = $carryEnabled
+            ? (int) (StaffPenaltyMonthlyLedger::query()
+                ->where('recipient_user_id', $recipientUserId)
+                ->where('billing_month', $prevMonth)
+                ->value('closing_carry_forward_points') ?? 0)
+            : 0;
         $monthPts = (int) StaffPenaltyEntry::query()
             ->where('recipient_user_id', $recipientUserId)
             ->where('billing_month', $billingMonth)
@@ -256,6 +285,7 @@ final class StaffPenaltyLedgerService
         $halfUnits = $enabled ? intdiv($gross, $threshold) : 0;
 
         $ledger->update([
+            'opening_carry_forward_points' => $opening,
             'month_fault_points' => $monthPts,
             'gross_points' => $gross,
             'points_per_half_cl' => $threshold,
@@ -280,6 +310,7 @@ final class StaffPenaltyLedgerService
 
         if (! Schema::hasTable('staff_penalty_entries')) {
             return [
+                'recipient_user_id' => $recipient->id,
                 'billing_month' => $month,
                 'staff_cl_deduction_enabled' => $enabled,
                 'points_per_half_cl' => $threshold,
@@ -314,6 +345,7 @@ final class StaffPenaltyLedgerService
         $halfUnits = $enabled ? intdiv($gross, $threshold) : 0;
 
         return [
+            'recipient_user_id' => $recipient->id,
             'billing_month' => $month,
             'staff_cl_deduction_enabled' => $enabled,
             'points_per_half_cl' => $threshold,

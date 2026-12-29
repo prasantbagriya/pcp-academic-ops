@@ -656,7 +656,15 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $data = $this->validateTemplatePayload($request);
-        $targetRole = strtoupper((string) ($data['target_role'] ?? $template->target_role ?? 'TEACHER'));
+        $existingRole = strtoupper((string) ($template->target_role ?? 'TEACHER'));
+        $requestedRole = isset($data['target_role']) ? strtoupper((string) $data['target_role']) : $existingRole;
+        if ($template->is_system && \Illuminate\Support\Facades\Schema::hasColumn('notice_templates', 'target_role') && $requestedRole !== $existingRole) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot change target role of a core PCP starter format. Save a new custom template instead.',
+            ], 422);
+        }
+        $targetRole = $template->is_system ? $existingRole : $requestedRole;
         $isTeacher = $targetRole === 'TEACHER';
         $ruleId = $isTeacher
             ? (array_key_exists('penalty_rule_id', $data)
@@ -945,6 +953,9 @@ final class ResolutionAndNoticeController extends Controller
 
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
         $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($tplError = $this->validateTemplateForTeacher(isset($data['template_id']) ? (int) $data['template_id'] : null, $wingCampusId)) {
+            return $tplError;
+        }
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
 
@@ -1089,6 +1100,9 @@ final class ResolutionAndNoticeController extends Controller
 
         if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
             abort(403, 'Forbidden: Wing Admin can preview notices only for faculty inside their wing.');
+        }
+        if ($tplError = $this->validateTemplateForTeacher(isset($data['template_id']) ? (int) $data['template_id'] : null, $wingCampusId)) {
+            return $tplError;
         }
 
         $window = $this->windowService->windowForDate($noticeDate);
@@ -1300,6 +1314,31 @@ final class ResolutionAndNoticeController extends Controller
             ->where('campus_id', $wingCampusId);
 
         return DateFilter::eq($wingCheckQuery, 'schedule_date', $noticeDate)->exists();
+    }
+
+    private function validateTemplateForTeacher(?int $templateId, ?int $wingCampusId): ?JsonResponse
+    {
+        if ($templateId === null || $templateId <= 0) {
+            return null;
+        }
+        $tpl = NoticeTemplate::query()->find($templateId);
+        if ($tpl === null) {
+            return response()->json(['success' => false, 'message' => 'Selected notice template not found.'], 404);
+        }
+        if ($wingCampusId !== null && $tpl->campus_id !== null && (int) $tpl->campus_id !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: template belongs to another wing.'], 403);
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notice_templates', 'target_role')) {
+            $tplRole = strtoupper((string) ($tpl->target_role ?: 'TEACHER'));
+            if ($tplRole !== 'TEACHER') {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Selected template is for {$tplRole} and cannot be used for Teacher notices.",
+                ], 422);
+            }
+        }
+
+        return null;
     }
 
     public function facultyReportPdf(Request $request, Faculty $faculty): Response

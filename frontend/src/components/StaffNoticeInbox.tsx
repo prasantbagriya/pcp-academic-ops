@@ -67,10 +67,12 @@ export function staffNoticeToDisplayItem(n: StaffNoticeItem): TeacherNoticeItem 
 export function StaffNoticeInbox({
   heading = "My Official Staff Notices & Memorandums",
   subtitle = "Read notices issued to your role, download A4 letterhead PDFs, acknowledge receipt, or raise an objection within the reply window.",
+  currentUserId,
   onChanged,
 }: {
   heading?: string;
   subtitle?: string;
+  currentUserId?: number;
   onChanged?: () => Promise<void> | void;
 }) {
   const [items, setItems] = useState<StaffNoticeItem[]>([]);
@@ -226,15 +228,19 @@ export function StaffNoticeInbox({
               type="button"
               onClick={() => {
                 const uid =
+                  penaltySummary.recipient_user_id ??
+                  currentUserId ??
                   items[0]?.recipient_user_id ??
                   penaltySummary.entries[0]?.recipient_user_id;
                 if (uid) void downloadStaffClNoticePdf(uid, penaltySummary.billing_month, "SELF");
               }}
               disabled={
+                !penaltySummary.recipient_user_id &&
+                !currentUserId &&
                 !items[0]?.recipient_user_id &&
                 !penaltySummary.entries[0]?.recipient_user_id
               }
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[#010440] disabled:opacity-45"
+              className="text-[10px] font-semibold px-2.5 py-1.5 sm:py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/40 text-[#010440] disabled:opacity-45 min-h-[34px] sm:min-h-0"
             >
               CL Statement PDF
             </button>

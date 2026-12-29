@@ -311,9 +311,9 @@ final class BrevoEmailService
                     ];
                 }
 
-                Log::warning("Brevo Notice API failed for {$toEmail}: HTTP {$response->status()} ".$response->body());
+                Log::warning("Brevo Notice API failed for user #{$user?->id} faculty #{$faculty->id}: HTTP {$response->status()}");
             } catch (\Throwable $e) {
-                Log::warning("Brevo Notice API exception for {$toEmail}: ".$e->getMessage());
+                Log::warning("Brevo Notice API exception for user #{$user?->id} faculty #{$faculty->id}: ".$e::class);
             }
         }
 
@@ -321,6 +321,9 @@ final class BrevoEmailService
             Mail::send('emails.teacher_notice', [
                 'faculty' => $faculty,
                 'notice' => $notice,
+                'campus' => $campus,
+                'wingProfile' => $wingProfile,
+                'timeline' => $timeline,
                 'portalUrl' => $portalUrl,
                 'issuerName' => $issuerName,
             ], function ($msg) use ($faculty, $toEmail, $subject, $allAttachments): void {
@@ -337,7 +340,7 @@ final class BrevoEmailService
                 'message' => 'Notice email + PDF report dispatched.',
             ];
         } catch (\Throwable $e) {
-            Log::warning("Laravel mail notice fallback failed for {$toEmail}: ".$e->getMessage());
+            Log::warning("Laravel mail notice fallback failed for user #{$user?->id} faculty #{$faculty->id}: ".$e::class);
 
             return [
                 'success' => false,
@@ -422,9 +425,9 @@ final class BrevoEmailService
                     ];
                 }
 
-                Log::warning("Brevo Staff Notice API failed for {$toEmail}: HTTP {$response->status()} ".$response->body());
+                Log::warning("Brevo Staff Notice API failed for user #{$recipient->id}: HTTP {$response->status()}");
             } catch (\Throwable $e) {
-                Log::warning("Brevo Staff Notice API exception for {$toEmail}: ".$e->getMessage());
+                Log::warning("Brevo Staff Notice API exception for user #{$recipient->id}: ".$e::class);
             }
         }
 
@@ -441,7 +444,7 @@ final class BrevoEmailService
                 'message' => 'Staff notice email + PDF dispatched.',
             ];
         } catch (\Throwable $e) {
-            Log::warning("Laravel mail staff notice fallback failed for {$toEmail}: ".$e->getMessage());
+            Log::warning("Laravel mail staff notice fallback failed for user #{$recipient->id}: ".$e::class);
 
             return [
                 'success' => false,

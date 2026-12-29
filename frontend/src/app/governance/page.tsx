@@ -396,7 +396,13 @@ export default function GovernancePage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "dsp" || t === "penalties" || t === "leaves" || t === "compliance") {
+    if (
+      t === "dsp" ||
+      t === "penalties" ||
+      t === "staff_penalties" ||
+      t === "leaves" ||
+      t === "compliance"
+    ) {
       Promise.resolve().then(() => setTab(t));
     }
   }, []);
@@ -417,12 +423,13 @@ export default function GovernancePage() {
     const allowed: GovTab[] = [];
     if (canAccessDsp) allowed.push("dsp");
     if (canManagePenalties) allowed.push("penalties");
+    if (canManageStaffPenalties) allowed.push("staff_penalties");
     if (canAccessLeaves) allowed.push("leaves");
     if (canAccessCompliance) allowed.push("compliance");
     if (allowed.length > 0 && !allowed.includes(tab)) {
       Promise.resolve().then(() => setTab(allowed[0]));
     }
-  }, [user, tab, canAccessDsp, canManagePenalties, canAccessLeaves, canAccessCompliance]);
+  }, [user, tab, canAccessDsp, canManagePenalties, canManageStaffPenalties, canAccessLeaves, canAccessCompliance]);
 
   const loadActiveTab = useCallback(async () => {
     if (!user) return;

@@ -156,6 +156,12 @@ final class StaffNoticeController extends Controller
         $recipient = ! empty($data['recipient_user_id'])
             ? User::query()->with(['campus', 'assignedBuilding', 'assignedBuildings'])->find((int) $data['recipient_user_id'])
             : null;
+        if ($recipient !== null && ! $this->isStaffAllowedForWing($recipient, $wingCampusId)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: recipient belongs to another wing.'], 403);
+        }
+        if ($wingCampusId !== null && isset($data['campus_id']) && (int) $data['campus_id'] !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: campus is outside your assigned wing.'], 403);
+        }
         $campusId = $wingCampusId
             ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null)
             ?? $recipient?->campus_id
@@ -199,6 +205,13 @@ final class StaffNoticeController extends Controller
         $wingCampusId = $request->user()->wingRestrictedCampusId();
         if (! $this->isStaffAllowedForWing($recipient, $wingCampusId)) {
             abort(403, 'Forbidden: Wing Admin can preview notices only for staff in their assigned wing.');
+        }
+        if ($tplError = $this->validateTemplateForStaff(
+            isset($data['template_id']) ? (int) $data['template_id'] : null,
+            (string) ($recipient->role?->value ?? ''),
+            $wingCampusId,
+        )) {
+            return $tplError;
         }
 
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
@@ -279,10 +292,13 @@ final class StaffNoticeController extends Controller
         $requestedCampusId = isset($data['campus_id']) && $data['campus_id'] !== null ? (int) $data['campus_id'] : null;
         $requestedBuildingId = isset($data['building_id']) && $data['building_id'] !== null ? (int) $data['building_id'] : null;
 
-        if ($requestedBuildingId !== null && $wingCampusId !== null) {
+        if ($requestedBuildingId !== null) {
             $bCampusId = Building::query()->whereKey($requestedBuildingId)->value('campus_id');
-            if ($bCampusId !== null && (int) $bCampusId !== $wingCampusId) {
+            if ($wingCampusId !== null && $bCampusId !== null && (int) $bCampusId !== $wingCampusId) {
                 return response()->json(['success' => false, 'message' => 'Forbidden: Selected building is outside your wing.'], 403);
+            }
+            if ($wingCampusId === null && $requestedCampusId !== null && $bCampusId !== null && (int) $bCampusId !== $requestedCampusId) {
+                return response()->json(['success' => false, 'message' => 'Selected building does not belong to the chosen wing/campus.'], 422);
             }
         }
 
@@ -298,6 +314,13 @@ final class StaffNoticeController extends Controller
                     'success' => false,
                     'message' => 'Forbidden: Wing Admin can issue notices only to staff inside their assigned wing.',
                 ], 403);
+            }
+            if ($tplError = $this->validateTemplateForStaff(
+                isset($data['template_id']) ? (int) $data['template_id'] : null,
+                (string) ($recipient->role?->value ?? ''),
+                $wingCampusId,
+            )) {
+                return $tplError;
             }
         }
 
@@ -675,6 +698,31 @@ final class StaffNoticeController extends Controller
         }
 
         return $recipient->assignedBuildings->contains(fn (Building $b): bool => (int) $b->campus_id === $wingCampusId);
+    }
+
+    private function validateTemplateForStaff(?int $templateId, string $recipientRole, ?int $wingCampusId): ?JsonResponse
+    {
+        if ($templateId === null || $templateId <= 0) {
+            return null;
+        }
+        $tpl = NoticeTemplate::query()->find($templateId);
+        if ($tpl === null) {
+            return response()->json(['success' => false, 'message' => 'Selected notice template not found.'], 404);
+        }
+        if ($wingCampusId !== null && $tpl->campus_id !== null && (int) $tpl->campus_id !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: template belongs to another wing.'], 403);
+        }
+        if (Schema::hasColumn('notice_templates', 'target_role')) {
+            $tplRole = strtoupper((string) ($tpl->target_role ?: 'TEACHER'));
+            if ($tplRole !== strtoupper($recipientRole)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Selected template is for {$tplRole} and cannot be used for {$recipientRole}.",
+                ], 422);
+            }
+        }
+
+        return null;
     }
 
     /**

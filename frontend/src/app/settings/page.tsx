@@ -143,6 +143,7 @@ export default function SettingsPage() {
   const [newRulePoints, setNewRulePoints] = useState("2");
   const [ruleBusyId, setRuleBusyId] = useState<number | null>(null);
   const [ruleMsg, setRuleMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [staffRuleMsg, setStaffRuleMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [showEmpInPdf, setShowEmpInPdf] = useState(false);
   const [requireRoomToPublish, setRequireRoomToPublish] = useState(true);
   const [wingPolicies, setWingPolicies] = useState<WingPolicyOverride[]>([]);
@@ -1649,226 +1650,13 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Section 4: Floor / Building / OCS Global Operations Policy (Separate from Teacher CL) */}
-              <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-semibold">
-                    4. Floor / Building / OCS Global Operations Policy
-                  </div>
-                  <span className="text-[10px] font-mono font-semibold text-[#3B4FBF]">
-                    Floor Window: {floorWindowMinutes || 30} min · Separate from Teacher CL
-                  </span>
-                </div>
-                <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-end">
-                  <label className="space-y-1 block">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                      Floor Entry &amp; Exit Window (Min)
-                    </span>
-                    <input
-                      type="number"
-                      min={5}
-                      max={120}
-                      value={floorWindowMinutes}
-                      onChange={(e) => setFloorWindowMinutes(e.target.value)}
-                      required
-                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
-                    />
-                    <span className="text-[10px] text-slate-500 block">
-                      Applies to Floor Manager entry/exit logging &amp; Building oversight defaults.
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-2 text-xs cursor-pointer pb-1">
-                    <input
-                      type="checkbox"
-                      checked={requireRoomToPublish}
-                      onChange={(e) => setRequireRoomToPublish(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
-                    />
-                    <span className="inline-flex items-center gap-1">
-                      <strong className="text-[#010440]">Require Room to Publish Timetable</strong>
-                      <InfoHint
-                        title="Room Requirement"
-                        text="Blocks OCS Scheduler publish if any class or duty slot (excluding Lunch, Transit, and Biometric) has no room assigned."
-                      />
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-2 text-xs cursor-pointer pb-1">
-                    <input
-                      type="checkbox"
-                      checked={showEmpInPdf}
-                      onChange={(e) => setShowEmpInPdf(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
-                    />
-                    <span>
-                      <strong className="text-[#010440]">Show EMP Code in Faculty PDFs</strong>
-                      <span className="block text-[11px] text-slate-500">
-                        Hidden by default on printable teacher timetable cards and faculty reports.
-                      </span>
-                    </span>
-                  </label>
-
-                  {/* Separate Staff (Floor / Building / OCS) CL Deduction Policy — Default OFF */}
-                  <div className="md:col-span-3 pt-3 border-t border-slate-200/70 space-y-3">
-                    <div className="rounded-[4px] border border-slate-200 bg-[#F6F8FA] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={staffClDeductionEnabled}
-                          onChange={(e) => setStaffClDeductionEnabled(e.target.checked)}
-                          className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
-                        />
-                        <span>
-                          <strong className="text-[#010440] block">
-                            Enable CL Deduction for Staff (Floor / Building / OCS Scheduler)
-                          </strong>
-                          <span className="text-[11px] text-slate-500">
-                            Separate from Teacher CL. Default OFF — fault rules &amp; CL PDF format stay ready so you can decide later whether and how much CL to deduct.
-                          </span>
-                        </span>
-                      </label>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#010440]">
-                        {staffClDeductionEnabled
-                          ? `ON · ${staffPenaltyPointsPerHalfCl || 9} pts = ${staffPenaltyClStep || 0.5} CL`
-                          : "OFF · Tracking Format Ready"}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Staff Pts / CL Step
-                        </span>
-                        <input
-                          type="number"
-                          min={staffClDeductionEnabled ? 1 : 0}
-                          max={50}
-                          value={staffPenaltyPointsPerHalfCl}
-                          onChange={(e) => setStaffPenaltyPointsPerHalfCl(e.target.value)}
-                          disabled={!staffClDeductionEnabled}
-                          required={staffClDeductionEnabled}
-                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
-                        />
-                      </label>
-                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Staff CL Step
-                        </span>
-                        <input
-                          type="number"
-                          step="0.25"
-                          min={staffClDeductionEnabled ? 0.25 : 0}
-                          max={5}
-                          value={staffPenaltyClStep}
-                          onChange={(e) => setStaffPenaltyClStep(e.target.value)}
-                          disabled={!staffClDeductionEnabled}
-                          required={staffClDeductionEnabled}
-                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
-                        />
-                      </label>
-                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Staff Cycle Day (1–28)
-                        </span>
-                        <input
-                          type="number"
-                          min={staffClDeductionEnabled ? 1 : 0}
-                          max={28}
-                          value={staffPenaltyCycleDay}
-                          onChange={(e) => setStaffPenaltyCycleDay(e.target.value)}
-                          disabled={!staffClDeductionEnabled}
-                          required={staffClDeductionEnabled}
-                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
-                        />
-                      </label>
-                      <label className={`flex items-start gap-2 text-xs pb-2 ${!staffClDeductionEnabled ? "opacity-55 cursor-not-allowed" : "cursor-pointer"}`}>
-                        <input
-                          type="checkbox"
-                          checked={staffClDeductionEnabled && staffPenaltyCarryForwardEnabled}
-                          disabled={!staffClDeductionEnabled}
-                          onChange={(e) => setStaffPenaltyCarryForwardEnabled(e.target.checked)}
-                          className="mt-0.5 rounded border-slate-300 text-[#3B4FBF]"
-                        />
-                        <span className="font-semibold text-[#010440]">Carry forward staff points</span>
-                      </label>
-                    </div>
-
-                    {staffPenaltyRules.length > 0 && (
-                      <details className="rounded-[4px] border border-slate-200 bg-[#F6F8FA] p-2.5">
-                        <summary className="cursor-pointer text-xs font-semibold text-[#010440]">
-                          4B. Staff Fault Point Rules Catalog ({staffPenaltyRules.length} rules — separate from Teachers)
-                        </summary>
-                        <div className="mt-2.5 overflow-x-auto ocs-scroll">
-                          <table className="w-full min-w-[600px] text-[11px] text-left bg-white border border-slate-200">
-                            <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440]">
-                              <tr>
-                                <th className="px-2.5 py-1.5">Code</th>
-                                <th className="px-2.5 py-1.5">Role</th>
-                                <th className="px-2.5 py-1.5">Rule Name</th>
-                                <th className="px-2.5 py-1.5 text-right">Points</th>
-                                <th className="px-2.5 py-1.5 text-right">Action</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {staffPenaltyRules.map((sr) => (
-                                <tr key={sr.id}>
-                                  <td className="px-2.5 py-1.5 font-mono font-semibold text-[#3B4FBF]">{sr.code}</td>
-                                  <td className="px-2.5 py-1.5 text-slate-600">{sr.target_role.replace(/_/g, " ")}</td>
-                                  <td className="px-2.5 py-1.5 font-medium text-[#010440]">{sr.name}</td>
-                                  <td className="px-2.5 py-1.5 text-right">
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={50}
-                                      value={sr.default_points}
-                                      disabled={!isSuperAdmin}
-                                      onChange={(e) => {
-                                        const v = Math.max(1, Math.min(50, Number(e.target.value) || 1));
-                                        setStaffPenaltyRules((prev) =>
-                                          prev.map((x) => (x.id === sr.id ? { ...x, default_points: v } : x))
-                                        );
-                                      }}
-                                      className="w-14 px-1.5 py-0.5 border border-slate-200 rounded-[4px] text-right font-mono font-bold"
-                                    />
-                                  </td>
-                                  <td className="px-2.5 py-1.5 text-right">
-                                    {isSuperAdmin && (
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          try {
-                                            await apiRequest(`/governance/staff-penalty-rules/${sr.id}`, {
-                                              method: "PUT",
-                                              body: JSON.stringify({ default_points: sr.default_points }),
-                                            });
-                                            setBannerMsg({ type: "ok", text: `Saved ${sr.code} points (${sr.default_points} pt).` });
-                                          } catch (err) {
-                                            setBannerMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save rule." });
-                                          }
-                                        }}
-                                        className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold"
-                                      >
-                                        Save
-                                      </button>
-                                    )}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </details>
-                    )}
-                  </div>
-                </div>
-              </div>
-
               {/* Section 3B: Fault Point Rules Catalog (Academic Head / Super Admin) — collapsed by default */}
               {(canEditPenaltyRules || penaltyRules.length > 0) && (
                 <details className="card-clean rounded-md bg-white overflow-hidden group">
-                  <summary className="px-4 py-2.5 bg-[#F6F8FA] border-b border-transparent group-open:border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                  <summary className="px-4 py-2.5 bg-[#F6F8FA] border-b border-transparent group-open:border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden min-h-[42px]">
                     <div className="text-xs font-semibold flex items-center gap-2">
-                      <span>Fault / Credit Point Rules Catalog ({penaltyRules.length})</span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#3B4FBF]">
+                      <span>3B. Teacher Fault / Credit Point Rules Catalog ({penaltyRules.length})</span>
+                      <span className="text-[10px] font-semibold px-2 py-1 sm:py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#3B4FBF]">
                         <span className="group-open:hidden">Show Rules</span>
                         <span className="hidden group-open:inline">Hide Rules</span>
                       </span>
@@ -1880,6 +1668,7 @@ export default function SettingsPage() {
                   <div className="p-4 space-y-3 text-xs">
                     {ruleMsg && (
                       <div
+                        role={ruleMsg.type === "err" ? "alert" : "status"}
                         className={`px-3 py-2 rounded-[4px] border text-[11px] font-semibold ${
                           ruleMsg.type === "ok"
                             ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
@@ -2187,11 +1976,237 @@ export default function SettingsPage() {
                 </details>
               )}
 
+              {/* Section 4: Floor / Building / OCS Global Operations Policy (Separate from Teacher CL) */}
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold">
+                    4. Floor / Building / OCS Global Operations Policy
+                  </div>
+                  <span className="text-[10px] font-mono font-semibold text-[#3B4FBF]">
+                    Floor Window: {floorWindowMinutes || 30} min · Separate from Teacher CL
+                  </span>
+                </div>
+                <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-end">
+                  <label className="space-y-1 block">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Floor Entry &amp; Exit Window (Min)
+                    </span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={120}
+                      value={floorWindowMinutes}
+                      onChange={(e) => setFloorWindowMinutes(e.target.value)}
+                      required
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                    />
+                    <span className="text-[10px] text-slate-500 block">
+                      Applies to Floor Manager entry/exit logging &amp; Building oversight defaults.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 text-xs cursor-pointer pb-1">
+                    <input
+                      type="checkbox"
+                      checked={requireRoomToPublish}
+                      onChange={(e) => setRequireRoomToPublish(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                    />
+                    <span className="inline-flex items-center gap-1">
+                      <strong className="text-[#010440]">Require Room to Publish Timetable</strong>
+                      <InfoHint
+                        title="Room Requirement"
+                        text="Blocks OCS Scheduler publish if any class or duty slot (excluding Lunch, Transit, and Biometric) has no room assigned."
+                      />
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 text-xs cursor-pointer pb-1">
+                    <input
+                      type="checkbox"
+                      checked={showEmpInPdf}
+                      onChange={(e) => setShowEmpInPdf(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                    />
+                    <span>
+                      <strong className="text-[#010440]">Show EMP Code in Faculty PDFs</strong>
+                      <span className="block text-[11px] text-slate-500">
+                        Hidden by default on printable teacher timetable cards and faculty reports.
+                      </span>
+                    </span>
+                  </label>
+
+                  {/* Separate Staff (Floor / Building / OCS) CL Deduction Policy — Default OFF */}
+                  <div className="md:col-span-3 pt-3 border-t border-slate-200/70 space-y-3">
+                    <div className="rounded-[4px] border border-slate-200 bg-[#F6F8FA] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={staffClDeductionEnabled}
+                          onChange={(e) => setStaffClDeductionEnabled(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                        />
+                        <span>
+                          <strong className="text-[#010440] block">
+                            Enable CL Deduction for Staff (Floor / Building / OCS Scheduler)
+                          </strong>
+                          <span className="text-[11px] text-slate-500">
+                            Separate from Teacher CL. Default OFF — fault rules &amp; CL PDF format stay ready so you can decide later whether and how much CL to deduct.
+                          </span>
+                        </span>
+                      </label>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#010440]">
+                        {staffClDeductionEnabled
+                          ? `ON · ${staffPenaltyPointsPerHalfCl || 9} pts = ${staffPenaltyClStep || 0.5} CL`
+                          : "OFF · Tracking Format Ready"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Staff Pts / CL Step
+                        </span>
+                        <input
+                          type="number"
+                          min={staffClDeductionEnabled ? 1 : 0}
+                          max={50}
+                          value={staffPenaltyPointsPerHalfCl}
+                          onChange={(e) => setStaffPenaltyPointsPerHalfCl(e.target.value)}
+                          disabled={!staffClDeductionEnabled}
+                          required={staffClDeductionEnabled}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                        />
+                      </label>
+                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Staff CL Step
+                        </span>
+                        <input
+                          type="number"
+                          step="0.25"
+                          min={staffClDeductionEnabled ? 0.25 : 0}
+                          max={5}
+                          value={staffPenaltyClStep}
+                          onChange={(e) => setStaffPenaltyClStep(e.target.value)}
+                          disabled={!staffClDeductionEnabled}
+                          required={staffClDeductionEnabled}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                        />
+                      </label>
+                      <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Staff Cycle Day (1–28)
+                        </span>
+                        <input
+                          type="number"
+                          min={staffClDeductionEnabled ? 1 : 0}
+                          max={28}
+                          value={staffPenaltyCycleDay}
+                          onChange={(e) => setStaffPenaltyCycleDay(e.target.value)}
+                          disabled={!staffClDeductionEnabled}
+                          required={staffClDeductionEnabled}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                        />
+                      </label>
+                      <label className={`flex items-start gap-2 text-xs pb-2 ${!staffClDeductionEnabled ? "opacity-55 cursor-not-allowed" : "cursor-pointer"}`}>
+                        <input
+                          type="checkbox"
+                          checked={staffClDeductionEnabled && staffPenaltyCarryForwardEnabled}
+                          disabled={!staffClDeductionEnabled}
+                          onChange={(e) => setStaffPenaltyCarryForwardEnabled(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-[#3B4FBF]"
+                        />
+                        <span className="font-semibold text-[#010440]">Carry forward staff points</span>
+                      </label>
+                    </div>
+
+                    {staffPenaltyRules.length > 0 && (
+                      <details className="rounded-[4px] border border-slate-200 bg-[#F6F8FA] p-2.5">
+                        <summary className="cursor-pointer text-xs font-semibold text-[#010440] py-1">
+                          4B. Staff Fault Point Rules Catalog ({staffPenaltyRules.length} rules — separate from Teachers)
+                        </summary>
+                        {staffRuleMsg && (
+                          <div
+                            role={staffRuleMsg.type === "err" ? "alert" : "status"}
+                            className={`mt-2 px-3 py-2 rounded-[4px] border text-[11px] font-semibold ${
+                              staffRuleMsg.type === "ok"
+                                ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                                : "bg-rose-50 border-rose-200 text-rose-800"
+                            }`}
+                          >
+                            {staffRuleMsg.text}
+                          </div>
+                        )}
+                        <div className="mt-2.5 overflow-x-auto ocs-scroll">
+                          <table className="w-full min-w-[600px] text-[11px] text-left bg-white border border-slate-200">
+                            <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440]">
+                              <tr>
+                                <th className="px-2.5 py-1.5">Code</th>
+                                <th className="px-2.5 py-1.5">Role</th>
+                                <th className="px-2.5 py-1.5">Rule Name</th>
+                                <th className="px-2.5 py-1.5 text-right">Points</th>
+                                <th className="px-2.5 py-1.5 text-right">Action</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {staffPenaltyRules.map((sr) => (
+                                <tr key={sr.id}>
+                                  <td className="px-2.5 py-1.5 font-mono font-semibold text-[#3B4FBF]">{sr.code}</td>
+                                  <td className="px-2.5 py-1.5 text-slate-600">{sr.target_role.replace(/_/g, " ")}</td>
+                                  <td className="px-2.5 py-1.5 font-medium text-[#010440]">{sr.name}</td>
+                                  <td className="px-2.5 py-1.5 text-right">
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={50}
+                                      value={sr.default_points}
+                                      disabled={!isSuperAdmin}
+                                      onChange={(e) => {
+                                        const v = Math.max(1, Math.min(50, Number(e.target.value) || 1));
+                                        setStaffPenaltyRules((prev) =>
+                                          prev.map((x) => (x.id === sr.id ? { ...x, default_points: v } : x))
+                                        );
+                                      }}
+                                      className="w-14 px-1.5 py-0.5 border border-slate-200 rounded-[4px] text-right font-mono font-bold"
+                                    />
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right">
+                                    {isSuperAdmin && (
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          setStaffRuleMsg(null);
+                                          try {
+                                            await apiRequest(`/governance/staff-penalty-rules/${sr.id}`, {
+                                              method: "PUT",
+                                              body: JSON.stringify({ default_points: sr.default_points }),
+                                            });
+                                            setStaffRuleMsg({ type: "ok", text: `Saved ${sr.code} points (${sr.default_points} pt).` });
+                                          } catch (err) {
+                                            setStaffRuleMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save rule." });
+                                          }
+                                        }}
+                                        className="px-2.5 py-1.5 sm:py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold min-h-[34px] sm:min-h-0"
+                                      >
+                                        Save
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* Section 5: Lecture Plan Tracking Rules */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">
-                    Lecture Plan Tracking Rules
+                    5. Lecture Plan Tracking Rules
                     <InfoHint
                       title="Lecture Plan Rules"
                       text="Controls default period length (20–240 min), slip alert limits, and automatic date shifting on holidays or leave."

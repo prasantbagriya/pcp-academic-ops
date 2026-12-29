@@ -1144,12 +1144,12 @@ function NoticeStudioDrawerBody({
       </div>
 
       {errMsg && (
-        <div className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
+        <div role="alert" className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
           {errMsg}
         </div>
       )}
       {okMsg && (
-        <div className="px-3 py-2 rounded-[4px] border border-[#99A637]/60 bg-[#F3F5E4] text-xs font-semibold text-[#010440]">
+        <div role="status" className="px-3 py-2 rounded-[4px] border border-[#99A637]/60 bg-[#F3F5E4] text-xs font-semibold text-[#010440]">
           {okMsg}
         </div>
       )}

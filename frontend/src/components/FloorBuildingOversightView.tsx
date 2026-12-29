@@ -161,9 +161,12 @@ export function FloorBuildingOversightView({
   return (
     <div className="space-y-4">
       {warnBanner && (
-        <div className="p-2.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440] flex items-center justify-between gap-2">
+        <div
+          role="status"
+          className="p-2.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440] flex items-center justify-between gap-2"
+        >
           <span>{warnBanner}</span>
-          <button type="button" onClick={() => setWarnBanner(null)} className="text-[#010440]">
+          <button type="button" onClick={() => setWarnBanner(null)} aria-label="Dismiss message" className="text-[#010440] p-1">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -1432,7 +1435,7 @@ export function FloorBuildingOversightView({
         subtitle="Delivered directly to Floor Incharge panel & accountability history"
       >
         {warnTarget && (
-          <form onSubmit={submitFloorWarning} className="card-clean rounded-md p-4 bg-white space-y-4">
+          <form onSubmit={submitFloorWarning} className="space-y-4">
             <label className="block space-y-1 text-xs">
               <span className="font-semibold text-[#010440] block">Warning Category</span>
               <select
@@ -1462,7 +1465,7 @@ export function FloorBuildingOversightView({
             </label>
 
             {warnError && (
-              <div className="p-2 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+              <div role="alert" className="p-2 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
                 {warnError}
               </div>
             )}

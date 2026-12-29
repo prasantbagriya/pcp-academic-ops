@@ -285,7 +285,7 @@ export function TeacherMyPlanView({
                     key={p.id}
                     type="button"
                     onClick={() => setSelectedPlanId(p.id)}
-                    className={`px-3 py-2 rounded-[6px] border text-left text-xs transition-all ${
+                    className={`px-3 py-2 rounded-[6px] border text-left text-xs transition-colors ${
                       isSel
                         ? "bg-[#010440] border-[#010440] text-white shadow-sm"
                         : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
