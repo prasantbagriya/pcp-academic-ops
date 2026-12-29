@@ -192,7 +192,7 @@ final class TeacherPortalController extends Controller
             $summary['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $dayAnalysis = $this->breakService->analyzeDayTasks($ownTasks);
+        $dayAnalysis = $this->breakService->analyzeDayTasks($ownTasks, null, $date);
         $teacherPattern = [
             'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
             'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,

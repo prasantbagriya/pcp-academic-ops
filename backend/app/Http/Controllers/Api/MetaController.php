@@ -84,8 +84,8 @@ final class MetaController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function (Campus $c) use ($globalPolicy, $wingManagers): array {
-                $eff = $c->effectiveBreakPolicy($globalPolicy);
+            ->map(function (Campus $c) use ($globalPolicy, $wingManagers, $todayIst): array {
+                $eff = $c->effectiveBreakPolicy($globalPolicy, $todayIst);
                 $noticeProfile = $c->effectiveNoticeProfile($wingManagers);
 
                 return array_merge($c->toArray(), [
@@ -97,6 +97,7 @@ final class MetaController extends Controller
                     'wing_website' => $noticeProfile['wing_website'],
                     'effective_lunch_window_start' => $eff['lunch_window_start'],
                     'effective_lunch_window_end' => $eff['lunch_window_end'],
+                    'effective_lunch_break_enabled' => $eff['lunch_break_enabled'],
                     'effective_mid_break_max_minutes' => $eff['mid_break_max_minutes'],
                     'effective_cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
                     'effective_lunch_break_late_alert_minutes' => $eff['lunch_break_late_alert_minutes'],

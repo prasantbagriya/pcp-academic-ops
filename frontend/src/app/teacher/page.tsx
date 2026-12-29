@@ -1518,10 +1518,14 @@ export default function TeacherPortalPage() {
                           Classes:{" "}
                           <strong className="text-[#010440]">{schedule.daily_pattern.class_slots_count}</strong>
                         </span>
-                        <span>
-                          Lunch Window:{" "}
-                          <strong className="text-[#010440]">{schedule.daily_pattern.lunch_window}</strong>
-                        </span>
+                        {schedule.daily_pattern.lunch_window &&
+                          schedule.daily_pattern.lunch_window !== "Disabled" &&
+                          schedule.daily_pattern.lunch_window !== "Off" && (
+                            <span>
+                              Lunch Window:{" "}
+                              <strong className="text-[#010440]">{schedule.daily_pattern.lunch_window}</strong>
+                            </span>
+                          )}
                         {schedule.daily_pattern.morning_breaks.length > 0 && (
                           <span>
                             Morning Break:{" "}

@@ -37,7 +37,9 @@ export function AdminWingBreakReportPanel({
             <strong>Admin Cross-Wing &amp; Mid-Break Working Hours Report:</strong>{" "}
             Same-wing free gaps before{" "}
             <span className="font-mono font-semibold">
-              {analysis.policy?.lunch_window.split("–")[0] || "13:00"}
+              {analysis.policy?.lunch_break_enabled === false
+                ? "mid-day cutoff"
+                : analysis.policy?.lunch_window.split("–")[0] || "13:00"}
             </span>{" "}
             receive <strong>0m</strong> credit; cross-wing transitions between continuous lectures earn decided transit credit up to{" "}
             <span className="font-mono font-semibold text-[#3B4FBF]">
@@ -58,7 +60,7 @@ export function AdminWingBreakReportPanel({
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-white border border-indigo-200 text-[10px] font-semibold text-[#010440] tabular-nums"
                     >
                       <span className="font-bold text-[#3B4FBF]">{w.code}</span>
-                      Lunch {w.lunch_window} · Break ≤{w.mid_break_max_minutes}m
+                      {w.lunch_break_enabled === false ? "Lunch Off" : `Lunch ${w.lunch_window}`} · Break ≤{w.mid_break_max_minutes}m
                     </span>
                   ))}
               </div>
@@ -305,7 +307,14 @@ export function AdminPunctualityFlagsPanel({
             <strong className="font-mono">
               {th.weekly_late_days_threshold}d / {th.weekly_late_total_minutes_threshold}m
             </strong>{" "}
-            · Post-lunch late alert ≥ <strong className="font-mono">{th.lunch_break_late_alert_minutes}m</strong>{" "}
+            · Post-lunch late alert:{" "}
+            {th.lunch_break_enabled === false ? (
+              <strong className="font-mono text-slate-600">OFF</strong>
+            ) : (
+              <>
+                ≥ <strong className="font-mono">{th.lunch_break_late_alert_minutes}m</strong>
+              </>
+            )}{" "}
             (Teachers waiting outside on time are excluded).
           </div>
         </div>

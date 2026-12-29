@@ -2149,6 +2149,7 @@ export interface WingBreakAnalysisRow {
 
 export interface WingBreakAnalysisPayload {
   policy: {
+    lunch_break_enabled?: boolean;
     lunch_window: string;
     mid_break_max_minutes: number;
     cross_wing_transit_max_minutes?: number;
@@ -2157,6 +2158,7 @@ export interface WingBreakAnalysisPayload {
     campus_id: number;
     code: string;
     name: string;
+    lunch_break_enabled?: boolean;
     lunch_window: string;
     mid_break_max_minutes: number;
     cross_wing_transit_max_minutes?: number;
@@ -2215,6 +2217,7 @@ export interface PunctualityGovernancePayload {
     weekly_late_days_threshold: number;
     weekly_late_total_minutes_threshold: number;
     weekly_flag_require_both: boolean;
+    lunch_break_enabled?: boolean;
     lunch_break_late_alert_minutes: number;
     lunch_window: string;
   };

@@ -804,7 +804,8 @@ final class CrossWingBreakAnalysisService
                     'campus_id' => $c->id,
                     'code' => $c->code,
                     'name' => $c->name,
-                    'lunch_window' => "{$eff['lunch_window_start']}–{$eff['lunch_window_end']}",
+                    'lunch_break_enabled' => $eff['lunch_break_enabled'],
+                    'lunch_window' => $eff['lunch_break_enabled'] ? "{$eff['lunch_window_start']}–{$eff['lunch_window_end']}" : 'Off',
                     'mid_break_max_minutes' => $eff['mid_break_max_minutes'],
                     'cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
                     'is_wing_override' => $eff['is_wing_override'],
@@ -813,9 +814,12 @@ final class CrossWingBreakAnalysisService
             ->values()
             ->all();
 
+        $headerLunchEnabled = (bool) ($headerPolicy->lunch_break_enabled ?? true);
+
         return [
             'policy' => [
-                'lunch_window' => "{$headerPolicy->lunch_window_start}–{$headerPolicy->lunch_window_end}",
+                'lunch_break_enabled' => $headerLunchEnabled,
+                'lunch_window' => $headerLunchEnabled ? "{$headerPolicy->lunch_window_start}–{$headerPolicy->lunch_window_end}" : 'Off',
                 'mid_break_max_minutes' => $headerPolicy->mid_break_max_minutes,
                 'cross_wing_transit_max_minutes' => (int) ($headerPolicy->cross_wing_transit_max_minutes ?? 20),
             ],

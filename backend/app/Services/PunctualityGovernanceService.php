@@ -338,8 +338,11 @@ final class PunctualityGovernanceService
                 'weekly_late_days_threshold' => $policy->weekly_late_days_threshold,
                 'weekly_late_total_minutes_threshold' => $policy->weekly_late_total_minutes_threshold,
                 'weekly_flag_require_both' => $policy->weekly_flag_require_both,
+                'lunch_break_enabled' => (bool) ($policy->lunch_break_enabled ?? true),
                 'lunch_break_late_alert_minutes' => $policy->lunch_break_late_alert_minutes,
-                'lunch_window' => "{$policy->lunch_window_start}–{$policy->lunch_window_end}",
+                'lunch_window' => (bool) ($policy->lunch_break_enabled ?? true)
+                    ? "{$policy->lunch_window_start}–{$policy->lunch_window_end}"
+                    : 'Off',
             ],
             'live_candidates' => $computedCandidates,
             'persisted_flags' => $persistedFlags,
@@ -387,13 +390,19 @@ final class PunctualityGovernanceService
 
         $task->loadMissing(['campus', 'creditCampus']);
         $resolvedWing = $wingCampus ?? $task->campus ?? $task->creditCampus;
+        $effectiveBreak = $this->breakAnalysisService->resolveEffectiveBreakPolicy($dayTasks, $policy, $resolvedWing, $dateStr);
         $resolvedLunch = $this->breakAnalysisService->resolveLunchWindow($dayTasks, $policy, $resolvedWing, $dateStr);
         $lunchStart = $resolvedLunch['start'];
         $lunchEnd = $resolvedLunch['end'];
         $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
 
+        // Do not fire post-lunch alerts when default lunch break is disabled and no explicit lunch slot exists.
+        if (! $hasExplicitLunch && ! ($effectiveBreak['lunch_break_enabled'] ?? true)) {
+            return false;
+        }
+
         $dutyTasks = $dayTasks
-            ->filter(fn (FacultyDprTask $dt): bool => TaskTypeOption::countsTowardDutyHoursFor($dt->task_type))
+            ->filter(fn (FacultyDprTask $dt): bool => TaskTypeOption::countsTowardDutyHoursFor($dt->task_type, $dateStr))
             ->sortBy('start_time')
             ->values();
 

@@ -647,5 +647,56 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         $this->assertSame([], $tMatrix->json('data.lunch_breaks'));
         $this->assertNull($tMatrix->json('data.pdf_divisions.0.lunch_label'));
         $this->assertFalse((bool) $tMatrix->json('data.pdf_divisions.0.lunch_break_enabled'));
+
+        // Period break report & punctuality alert thresholds stay aligned with disabled lunch banner
+        $periodReport = app(\App\Services\CrossWingBreakAnalysisService::class)->buildPeriodReport(
+            \App\Support\DateFilter::eq(FacultyDprTask::query()->with(['campus', 'faculty.homeCampus']), 'schedule_date', '2026-12-29')->get(),
+            null,
+            '2026-12-29',
+        );
+        $this->assertFalse((bool) $periodReport['policy']['lunch_break_enabled']);
+        $this->assertSame('Off', $periodReport['policy']['lunch_window']);
+
+        $postLunchTask = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-29',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'Post Lunch Test',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '13:45:00',
+            'end_time' => '15:00:00',
+            'duration_minutes' => 75,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+        $pgSvc = app(\App\Services\PunctualityGovernanceService::class);
+        $this->assertFalse($pgSvc->isPostLunchTask($postLunchTask, OperationalPolicy::forDate('2026-12-29'), null, $this->parc, '2026-12-29'));
+
+        // Teacher weekly rectangular grid omits LUNCH_BREAK row when disabled
+        $pdfData = app(\App\Services\TeacherReportPdfService::class)->buildReportData($this->faculty, '2026-12-29');
+        $this->assertSame('Off', $pdfData['weekly_rect_grid']['lunch_window']);
+        $lunchRows = array_filter($pdfData['weekly_rect_grid']['rows'], static fn (array $r): bool => ($r['row_type'] ?? '') === 'LUNCH_BREAK');
+        $this->assertSame([], array_values($lunchRows));
+
+        // Yesterday's post-lunch check stays TRUE (forward-only alignment!)
+        $yPostTask = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-28',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'Y Post Lunch Test',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '13:45:00',
+            'end_time' => '15:00:00',
+            'duration_minutes' => 75,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+        $this->assertTrue($pgSvc->isPostLunchTask($yPostTask, OperationalPolicy::forDate('2026-12-28'), null, $this->parc, '2026-12-28'));
     }
 }
