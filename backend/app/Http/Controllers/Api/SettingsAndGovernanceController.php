@@ -72,7 +72,7 @@ final class SettingsAndGovernanceController extends Controller
             'weekly_late_days_threshold' => ['required', 'integer', 'min:1', 'max:7'],
             'weekly_late_total_minutes_threshold' => ['required', 'integer', 'min:1', 'max:300'],
             'weekly_flag_require_both' => ['sometimes', 'boolean'],
-            'floor_submission_window_minutes' => ['sometimes', 'integer', 'min:5', 'max:120'],
+            'floor_submission_window_minutes' => ['sometimes', 'integer', 'min:5', 'max:1440'],
             'daily_publish_time' => ['sometimes', 'date_format:H:i'],
             'scheduler_submission_cutoff' => ['sometimes', 'date_format:H:i'],
             'eod_on_time_cutoff' => ['sometimes', 'date_format:H:i'],

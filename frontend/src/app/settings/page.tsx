@@ -1994,14 +1994,14 @@ export default function SettingsPage() {
                     <input
                       type="number"
                       min={5}
-                      max={120}
+                      max={1440}
                       value={floorWindowMinutes}
                       onChange={(e) => setFloorWindowMinutes(e.target.value)}
                       required
                       className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
                     />
                     <span className="text-[10px] text-slate-500 block">
-                      Applies to Floor Manager entry/exit logging &amp; Building oversight defaults.
+                      5–1440 min (up to 24 hrs). Applies to Floor Manager entry/exit logging &amp; Building oversight defaults.
                     </span>
                   </label>
                   <label className="flex items-start gap-2 text-xs cursor-pointer pb-1">

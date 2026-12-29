@@ -138,6 +138,30 @@ final class FloorRulesDefaultsAndAvatarTest extends TestCase
             'weekly_late_days_threshold' => 3,
             'weekly_late_total_minutes_threshold' => 8,
             'weekly_flag_require_both' => false,
+            'floor_submission_window_minutes' => 1441,
+        ])->assertStatus(422);
+
+        $this->putJson('/api/v1/admin/settings', [
+            'lunch_window_start' => '13:00',
+            'lunch_window_end' => '13:40',
+            'mid_break_max_minutes' => 40,
+            'lunch_break_late_alert_minutes' => 5,
+            'single_class_late_flag_minutes' => 5,
+            'weekly_late_days_threshold' => 3,
+            'weekly_late_total_minutes_threshold' => 8,
+            'weekly_flag_require_both' => false,
+            'floor_submission_window_minutes' => 1440,
+        ])->assertOk()->assertJsonPath('data.floor_submission_window_minutes', 1440);
+
+        $this->putJson('/api/v1/admin/settings', [
+            'lunch_window_start' => '13:00',
+            'lunch_window_end' => '13:40',
+            'mid_break_max_minutes' => 40,
+            'lunch_break_late_alert_minutes' => 5,
+            'single_class_late_flag_minutes' => 5,
+            'weekly_late_days_threshold' => 3,
+            'weekly_late_total_minutes_threshold' => 8,
+            'weekly_flag_require_both' => false,
             'floor_submission_window_minutes' => 45,
         ])->assertOk()->assertJsonPath('data.floor_submission_window_minutes', 45);
 
