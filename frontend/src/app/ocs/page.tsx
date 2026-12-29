@@ -99,6 +99,8 @@ interface PdfShiftColumn {
   short_class_label: string;
   has_unpublished_changes: boolean;
   slots_count: number;
+  break_slots?: RoomBreakSlotItem[];
+  lunch_break_window?: string | null;
 }
 
 interface PdfShiftCellItem {
@@ -1116,6 +1118,7 @@ export default function OcsMatrixPage() {
           created_count: number;
           skipped_count: number;
           removed_count: number;
+          room_breaks_copied?: number;
           clash_summary?: {
             fac_clash_tasks: number;
             room_clash_tasks: number;
@@ -1144,9 +1147,10 @@ export default function OcsMatrixPage() {
       } else {
         await loadMatrix();
       }
+      const roomBreaksCopied = res.data.room_breaks_copied || 0;
       setStatusBanner({
         type: "ok",
-        text: `Copied ${res.data.created_count} slots from ${res.data.source_date} → ${res.data.target_date} (${res.data.scope_label}) as editable DRAFT${clashesTotal > 0 ? ` (${clashesTotal} clashes flagged)` : ""}. Modify slots or use Text Editor, then click Publish & Alert.`,
+        text: `Copied ${res.data.created_count} slots${roomBreaksCopied > 0 ? ` + ${roomBreaksCopied} room break(s)` : ""} from ${res.data.source_date} → ${res.data.target_date} (${res.data.scope_label}) as editable DRAFT${clashesTotal > 0 ? ` (${clashesTotal} clashes flagged)` : ""}. Modify slots or use Text Editor, then click Publish & Alert.`,
       });
       setTextSetDrawerOpen(false);
     } catch (err) {
@@ -1873,7 +1877,18 @@ export default function OcsMatrixPage() {
                                             key={`r2-${col.col_key}`}
                                             className="border-b border-r border-white/20 px-2.5 py-1 text-left font-bold"
                                           >
-                                            {col.room_no}
+                                            <div>{col.room_no}</div>
+                                            {col.break_slots && col.break_slots.length > 0 && (
+                                              <div
+                                                className="mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-mono font-normal text-[9.5px] leading-tight"
+                                                title={col.break_slots
+                                                  .map((bs) => `${bs.label}: ${bs.window} (${bs.duration_minutes}m)`)
+                                                  .join(" · ")}
+                                              >
+                                                {col.break_slots[0].label.replace(" Break", "")}: {col.break_slots[0].window}
+                                                {col.break_slots.length > 1 ? ` +${col.break_slots.length - 1}` : ""}
+                                              </div>
+                                            )}
                                           </th>
                                         ))}
                                     </tr>

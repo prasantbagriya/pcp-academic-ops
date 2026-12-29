@@ -260,7 +260,16 @@
                                     <tr>
                                         <th class="th-room">Room No.</th>
                                         @foreach ($colsChunk as $col)
-                                            <th class="th-room">{{ $col['room_no'] }}</th>
+                                            <th class="th-room">
+                                                {{ $col['room_no'] }}
+                                                @if(!empty($col['break_slots']))
+                                                    @foreach ($col['break_slots'] as $bs)
+                                                        <div style="margin-top:2px;font-size:6.2px;font-weight:normal;background:#fef3c7;color:#78350f;padding:1px 3px;border-radius:2px;">
+                                                            {{ str_replace(' Break', '', $bs['label'] ?? 'Break') }}: {{ $bs['window'] ?? '' }}
+                                                        </div>
+                                                    @endforeach
+                                                @endif
+                                            </th>
                                         @endforeach
                                     </tr>
                                     <tr>

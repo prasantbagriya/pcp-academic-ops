@@ -284,12 +284,30 @@ final class RoomBreakSlotsAndDeepReportTest extends TestCase
         $this->assertSame(750, $lunchInfo['start']); // 12:30
         $this->assertSame(790, $lunchInfo['end']);   // 13:10
 
-        // 3. OCS matrix attaches break_slots & room_break_slots
+        // 3. OCS matrix attaches break_slots & room_break_slots (both Grid AND PDF Division View + Master PDF)
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->divParc->id,
+            'schedule_date' => $date,
+            'campus_id' => $this->parc->id,
+            'building_id' => $this->b5->id,
+            'room_id' => $this->r305->id,
+            'faculty_id' => $this->fac->id,
+            'batch_display' => 'N-Alpha EM',
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '09:00',
+            'end_time' => '10:20',
+        ])->assertCreated();
+
         $matrix = $this->getJson("/api/v1/ocs/matrix?division_id={$this->divParc->id}&date={$date}")
             ->assertOk();
         $col305 = collect($matrix->json('data.columns'))->firstWhere('room_id', $this->r305->id);
         $this->assertSame('12:30–13:10', $col305['lunch_break_window']);
         $this->assertNotEmpty($matrix->json('data.room_break_slots'));
+        $pdfCol305 = collect($matrix->json('data.pdf_divisions.0.morning.columns'))->firstWhere('room_id', $this->r305->id);
+        $this->assertSame('12:30–13:10', $pdfCol305['lunch_break_window']);
+        $this->assertNotEmpty($pdfCol305['break_slots']);
+        $masterPdf = $this->get("/api/v1/ocs/master-pdf?division_id={$this->divParc->id}&date={$date}")->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $masterPdf->getContent());
 
         // 4. Reports overview includes enriched room_utilization + deep-down room_breaks_report
         $overview = $this->getJson("/api/v1/reports/overview?scope=ALL&date_from={$date}&date_to={$date}")
@@ -302,7 +320,7 @@ final class RoomBreakSlotsAndDeepReportTest extends TestCase
         $this->assertSame(1, $deepReport['summary']['rooms_with_breaks']);
         $this->assertSame(1, $deepReport['summary']['total_break_overlaps']);
         $deep305 = collect($deepReport['rooms'])->firstWhere('room_no', '305');
-        $this->assertTrue($deep305['sessions'][0]['break_overlap']);
+        $this->assertTrue(collect($deep305['sessions'])->firstWhere('time', '12:00–13:00')['break_overlap']);
 
         // 5. CSV export for room_breaks returns valid CSV containing room 305
         $csv = $this->get("/api/v1/reports/export-csv?report_type=room_breaks&scope=ALL&date_from={$date}&date_to={$date}")

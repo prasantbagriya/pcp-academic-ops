@@ -1610,6 +1610,15 @@ final class OcsMatrixController extends Controller
     ): array {
         $resolvedDate = $dateYmd ?? $slots->first()?->schedule_date?->toDateString();
         $globalPolicy ??= ($resolvedDate !== null ? OperationalPolicy::forDate($resolvedDate) : OperationalPolicy::current());
+        $pdfRoomIds = $slots->pluck('room_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        $pdfRoomBreaksMap = ($resolvedDate !== null && $pdfRoomIds !== [])
+            ? $this->roomBreakService->effectiveBreaksByRoomIds($pdfRoomIds, $resolvedDate)
+            : [];
         $grouped = [];
 
         foreach ($matchingDivisions as $div) {
@@ -1692,7 +1701,7 @@ final class OcsMatrixController extends Controller
                 return 'C'.($s->campus_id ?? 0).'::'.($s->building_id ?? 0).'::'.$batchKey;
             };
 
-            $serializeShift = function (Collection $shiftSlots) use ($resolveColKey): ?array {
+            $serializeShift = function (Collection $shiftSlots) use ($resolveColKey, $pdfRoomBreaksMap): ?array {
                 if ($shiftSlots->isEmpty()) {
                     return null;
                 }
@@ -1736,9 +1745,14 @@ final class OcsMatrixController extends Controller
                     }
                 }
 
-                $columns = array_map(function (array $c): array {
+                $columns = array_map(function (array $c) use ($pdfRoomBreaksMap): array {
                     $c['batch_display'] = $c['_batches'] !== [] ? implode(' / ', $c['_batches']) : '—';
                     $c['short_class_label'] = $c['_classes'] !== [] ? implode(' / ', $c['_classes']) : '—';
+                    $rid = (int) ($c['room_id'] ?? 0);
+                    $rBreaks = $rid > 0 ? ($pdfRoomBreaksMap[$rid] ?? []) : [];
+                    $c['break_slots'] = $rBreaks;
+                    $rLunch = collect($rBreaks)->firstWhere('break_kind', 'LUNCH_BREAK');
+                    $c['lunch_break_window'] = is_array($rLunch) ? ($rLunch['window'] ?? null) : null;
                     unset($c['_batches'], $c['_classes']);
 
                     return $c;
