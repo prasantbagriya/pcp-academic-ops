@@ -1407,41 +1407,64 @@ export default function SettingsPage() {
                       />
                       <span className="space-y-0.5">
                         <span className="font-bold text-[#010440] block">
-                          Show Default Lunch Break Banner in UI &amp; Grids ({lunchStart}–{lunchEnd})
+                          Show Default Lunch Break Banner in UI &amp; Grids
+                          {lunchBreakEnabled ? ` (${lunchStart}–${lunchEnd})` : ""}
                         </span>
                         <span className="text-[11px] text-slate-600 block">
-                          OFF karne par automatic <span className="font-mono">LUNCH BREAK</span> row OCS Matrix, Division PDF aur Teacher Grids se hide ho jayegi (alag se add kiye gaye explicit Lunch / Room Break slots phir bhi dikhenge).
+                          OFF karne par automatic <span className="font-mono">LUNCH BREAK</span> row OCS Matrix, Division PDF aur Teacher Grids se hide ho jayegi (har wing ka alag lunch time ya explicit Lunch / Room Break slots phir bhi dikhenge).
                         </span>
                       </span>
                     </label>
 
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <label className="space-y-1 block">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Lunch Window Start
-                        </span>
-                        <input
-                          type="time"
-                          value={lunchStart}
-                          onChange={(e) => setLunchStart(e.target.value)}
-                          required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
-                        />
-                      </label>
+                    {lunchBreakEnabled ? (
+                      <div className="grid grid-cols-2 gap-3 text-xs">
+                        <label className="space-y-1 block">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                            Lunch Window Start
+                          </span>
+                          <input
+                            type="time"
+                            value={lunchStart}
+                            onChange={(e) => setLunchStart(e.target.value)}
+                            required
+                            className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+                          />
+                        </label>
 
-                      <label className="space-y-1 block">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Lunch Window End
+                        <label className="space-y-1 block">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                            Lunch Window End
+                          </span>
+                          <input
+                            type="time"
+                            value={lunchEnd}
+                            onChange={(e) => setLunchEnd(e.target.value)}
+                            required
+                            className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+                          />
+                        </label>
+                      </div>
+                    ) : (
+                      <div className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          Global lunch banner <strong>OFF</strong> hai — har wing ka alag lunch time neeche{" "}
+                          <strong>Per-Wing Lunch, Period &amp; Break Rules</strong> me set karein.
                         </span>
-                        <input
-                          type="time"
-                          value={lunchEnd}
-                          onChange={(e) => setLunchEnd(e.target.value)}
-                          required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
-                        />
-                      </label>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById("wing-lunch-rules") as HTMLDetailsElement | null;
+                            if (el) {
+                              el.open = true;
+                              el.scrollIntoView({ behavior: "smooth", block: "center" });
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-[4px] bg-white border border-[#3B4FBF]/40 text-[#3B4FBF] font-semibold hover:bg-indigo-50 btn-tactile"
+                        >
+                          Open Per-Wing Rules
+                        </button>
+                      </div>
+                    )}
 
                     <div className="p-2.5 rounded-[4px] border border-indigo-200 bg-indigo-50/50 text-[11px] text-[#010440] space-y-1">
                       <div className="font-bold text-[#3B4FBF]">Active Wing Transfer &amp; Lunch Rules</div>
