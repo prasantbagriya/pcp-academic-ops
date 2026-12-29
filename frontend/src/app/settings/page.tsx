@@ -500,6 +500,11 @@ export default function SettingsPage() {
       });
       setWingSlotMsg({ type: "ok", text: res.message || "Wing lunch break updated." });
       await reloadWingConfig(activeWingCfg.campus_id);
+      if (isSuperAdmin) {
+        const polRefresh = await apiRequest<{ success: boolean; data: OperationalPolicySettings }>("/admin/settings");
+        setPolicy(polRefresh.data);
+        setWingPolicies(polRefresh.data.wing_policies || []);
+      }
     } catch (err) {
       setWingSlotMsg({
         type: "err",
@@ -2373,17 +2378,29 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-semibold inline-flex items-center gap-1.5">
+              <details id="wing-lunch-rules" className="card-clean rounded-md bg-white overflow-hidden group">
+                <summary className="px-4 py-2.5 bg-[#F6F8FA] border-b border-transparent group-open:border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden min-h-[42px]">
+                  <div className="text-xs font-semibold inline-flex items-center gap-2 flex-wrap">
                     <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                    Per-Wing Lunch, Period &amp; Break Rules
+                    <span>Per-Wing Lunch, Period &amp; Break Rules ({wingPolicies.length})</span>
+                    <span className="text-[10px] font-semibold px-2 py-1 sm:py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#3B4FBF]">
+                      <span className="group-open:hidden">Show Table</span>
+                      <span className="hidden group-open:inline">Hide Table</span>
+                    </span>
+                    <span className="text-[10px] font-medium text-slate-600">
+                      {wingPolicies.filter((w) => w.is_wing_override).length} custom override(s)
+                    </span>
+                  </div>
+                  <div
+                    className="inline-flex items-center gap-1.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <InfoHint
                       title="Per-Wing Overrides"
-                      text={`Leave any field blank to inherit Global defaults (${lunchStart}–${lunchEnd}, ${midBreakMax}m break, ${defaultPeriodMinutes || 80}m period).`}
+                      text={`Leave any field blank to inherit Global defaults (${lunchStart}–${lunchEnd}, ${lunchBreakEnabled ? "Show" : "Hide"}, ${midBreakMax}m break, ${defaultPeriodMinutes || 80}m period).`}
                     />
                   </div>
-                </div>
+                </summary>
                 <div className="divide-y divide-[#CCD3D9]/60">
                   {wingPolicies.map((w) => (
                     <div
@@ -2563,7 +2580,7 @@ export default function SettingsPage() {
                     </div>
                   ))}
                 </div>
-              </div>
+              </details>
 
               {/* Forward-only effective date bar so rule changes never alter past data */}
               <div className="bg-slate-50 border border-slate-200 rounded-[4px] p-3 space-y-2.5">
