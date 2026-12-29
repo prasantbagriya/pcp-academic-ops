@@ -42,10 +42,10 @@ final class SchedulePublicationService
     ): SchedulePublication {
         $this->clashService->recomputeForDate($scheduleDate);
 
-        $policy = OperationalPolicy::current();
-        $dailyPublishTime = $policy->daily_publish_time ?: '18:00';
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
+        $policy = OperationalPolicy::forDate($todayIst);
+        $dailyPublishTime = $policy->daily_publish_time ?: '18:00';
 
         if (! $isAutoDispatched && ($policy->require_room_to_publish ?? true)) {
             $missingRooms = $this->slotsMissingRequiredRoom($scheduleDate, $campusId);
@@ -401,7 +401,7 @@ final class SchedulePublicationService
     public function recommendedStageForDate(string $scheduleDate, ?int $campusId = null): array
     {
         $nowIst = now('Asia/Kolkata');
-        $policy = OperationalPolicy::current();
+        $policy = OperationalPolicy::forDate($nowIst->toDateString());
         $dailyTime = $policy->daily_publish_time ?: '18:00';
         $cutoffPassed = $nowIst->format('H:i') >= $dailyTime;
         $isEvening = $nowIst->hour > 17 || ($nowIst->hour === 17 && $nowIst->minute >= 30);

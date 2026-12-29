@@ -390,9 +390,15 @@ final class TaskTypeOption extends Model
         return self::defaultColorFor($code);
     }
 
-    public static function countsTowardDutyHoursFor(TaskType|string|null $type): bool
+    public static function countsTowardDutyHoursFor(TaskType|string|null $type, ?string $dateYmd = null): bool
     {
         $code = self::normalizeCode($type);
+        if ($dateYmd !== null) {
+            $snapEntry = OperationalPolicy::taskTypesSnapshotForDate($dateYmd)[$code] ?? null;
+            if ($snapEntry !== null && array_key_exists('counts_toward_duty_hours', $snapEntry)) {
+                return (bool) $snapEntry['counts_toward_duty_hours'];
+            }
+        }
         $entry = self::catalog()[$code] ?? null;
         if ($entry !== null) {
             return (bool) $entry['counts_toward_duty_hours'];
@@ -423,9 +429,15 @@ final class TaskTypeOption extends Model
         return in_array($code, ['OFFLINE_CLASS', 'DOUBT_CLEARING', 'SMDP'], true);
     }
 
-    public static function priorityRankFor(TaskType|string|null $type): int
+    public static function priorityRankFor(TaskType|string|null $type, ?string $dateYmd = null): int
     {
         $code = self::normalizeCode($type);
+        if ($dateYmd !== null) {
+            $snapEntry = OperationalPolicy::taskTypesSnapshotForDate($dateYmd)[$code] ?? null;
+            if ($snapEntry !== null && array_key_exists('priority_rank', $snapEntry)) {
+                return (int) $snapEntry['priority_rank'];
+            }
+        }
         $entry = self::catalog()[$code] ?? null;
         if ($entry !== null) {
             return (int) $entry['priority_rank'];
@@ -487,8 +499,21 @@ final class TaskTypeOption extends Model
     /**
      * @return list<string>
      */
-    public static function dutyHourCountingCodes(): array
+    public static function dutyHourCountingCodes(?string $dateYmd = null): array
     {
+        if ($dateYmd !== null) {
+            $snap = OperationalPolicy::taskTypesSnapshotForDate($dateYmd);
+            if ($snap !== null) {
+                $codes = [];
+                foreach ($snap as $code => $entry) {
+                    if ((bool) ($entry['counts_toward_duty_hours'] ?? false)) {
+                        $codes[] = (string) $code;
+                    }
+                }
+
+                return $codes;
+            }
+        }
         $codes = [];
         foreach (self::catalog() as $code => $entry) {
             if ($entry['counts_toward_duty_hours']) {

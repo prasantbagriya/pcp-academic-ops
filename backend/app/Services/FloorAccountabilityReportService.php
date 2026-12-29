@@ -199,6 +199,18 @@ final class FloorAccountabilityReportService
         ])->values()->all();
 
         $policy = OperationalPolicy::forDate($periodEnd->toDateString());
+        $windowByDate = [];
+        $cursorWin = $periodStart->copy();
+        while ($cursorWin->lessThanOrEqualTo($periodEnd)) {
+            $wd = $cursorWin->toDateString();
+            $windowByDate[$wd] = (int) (OperationalPolicy::forDate($wd)->floor_submission_window_minutes ?? 30);
+            $cursorWin->addDay();
+        }
+        $uniqueWindows = array_values(array_unique($windowByDate));
+        $windowChangedInRange = count($uniqueWindows) > 1;
+        $windowRangeLabel = $windowChangedInRange
+            ? min($uniqueWindows).'–'.max($uniqueWindows).'m (date-effective)'
+            : (($uniqueWindows[0] ?? (int) ($policy->floor_submission_window_minutes ?? 30)).'m');
 
         $userLeavesMap = Schema::hasTable('faculty_leaves')
             ? DateFilter::range(
@@ -264,6 +276,9 @@ final class FloorAccountabilityReportService
                 'viewer_mode' => 'FLOOR_INCHARGE_ANONYMOUS',
                 'teacher_identities_redacted' => true,
                 'floor_submission_window_minutes' => (int) ($policy->floor_submission_window_minutes ?? 30),
+                'floor_window_changed_in_range' => $windowChangedInRange,
+                'floor_submission_window_range' => $windowRangeLabel,
+                'floor_submission_window_by_date' => $windowByDate,
                 'week_start' => $periodStart->toDateString(),
                 'week_end' => $periodEnd->toDateString(),
                 'week_label' => $periodStart->format('d M').' – '.$periodEnd->format('d M Y'),
@@ -486,6 +501,9 @@ final class FloorAccountabilityReportService
             'viewer_mode' => $isBuildingViewer ? 'BUILDING_INCHARGE_OVERSIGHT' : 'ADMIN_ALL_FLOORS',
             'teacher_identities_redacted' => true,
             'floor_submission_window_minutes' => (int) ($policy->floor_submission_window_minutes ?? 30),
+            'floor_window_changed_in_range' => $windowChangedInRange,
+            'floor_submission_window_range' => $windowRangeLabel,
+            'floor_submission_window_by_date' => $windowByDate,
             'week_start' => $periodStart->toDateString(),
             'week_end' => $periodEnd->toDateString(),
             'week_label' => $periodStart->format('d M').' – '.$periodEnd->format('d M Y'),
@@ -794,6 +812,7 @@ final class FloorAccountabilityReportService
             $dailyRows[] = [
                 'date' => $dStr,
                 'day_name' => $cursor->format('D'),
+                'window_minutes' => (int) (OperationalPolicy::forDate($dStr)->floor_submission_window_minutes ?? 30),
                 'assigned_slots' => $isUserOnApprovedLeave ? 0 : $dayAssigned,
                 'submitted_complete' => $daySubmittedComplete,
                 'not_submitted' => $isUserOnApprovedLeave ? 0 : $dayNotSubmitted,

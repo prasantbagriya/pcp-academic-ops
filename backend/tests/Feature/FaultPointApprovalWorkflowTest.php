@@ -14,6 +14,7 @@ use App\Models\MonitoringLog;
 use App\Models\PenaltyRule;
 use App\Models\User;
 use App\Services\PenaltyLedgerService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
@@ -160,6 +161,8 @@ final class FaultPointApprovalWorkflowTest extends TestCase
     public function test_custom_auto_late_minute_thresholds_are_dynamic_and_validated(): void
     {
         PenaltyRule::ensureDefaults();
+        Carbon::setTestNow(Carbon::create(2026, 12, 16, 10, 0, 0, 'Asia/Kolkata'));
+        try {
 
         $wingA = Campus::query()->create(['code' => 'PARC', 'name' => 'Palwas Road', 'short_name' => 'PARC', 'sort_order' => 1]);
         $ah = User::query()->create(['name' => 'Academic Head', 'email' => 'ah.late@example.com', 'password' => Hash::make('Pcp@2026')]);
@@ -255,6 +258,9 @@ final class FaultPointApprovalWorkflowTest extends TestCase
         $this->assertNotNull($e3);
         $this->assertSame('LATE_20M', $e3->rule_code);
         $this->assertSame(6, $e3->total_points);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_auto_late_and_active_fault_entries_generate_linked_notice_without_duplicate_points(): void

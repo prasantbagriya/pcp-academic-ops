@@ -52,7 +52,7 @@ final class DutyHoursCalculatorService
         $lowDutyList = [];
 
         $taskBreakdownMinutes = [];
-        foreach (TaskTypeOption::dutyHourCountingCodes() as $code) {
+        foreach (TaskTypeOption::dutyHourCountingCodes($scheduleDate) as $code) {
             $taskBreakdownMinutes[$code] = 0;
         }
         $totalGapMinutes = 0;
@@ -74,7 +74,7 @@ final class DutyHoursCalculatorService
                 continue;
             }
 
-            $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type));
+            $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $scheduleDate));
             $effective = $this->breakService->analyzeDayTasks($tasks, $policy, $scheduleDate);
 
             $campusCodes = $tasks->pluck('campus.code')->filter()->unique()->values()->all();
@@ -159,7 +159,7 @@ final class DutyHoursCalculatorService
         foreach ($campuses as $campus) {
             $scheduledTasks = $allTasks->where('campus_id', $campus->id);
             $creditedTasks = $allTasks->where('credit_campus_id', $campus->id)
-                ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type));
+                ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $scheduleDate));
 
             $campusSummary[] = [
                 'campus_id' => $campus->id,

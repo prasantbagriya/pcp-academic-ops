@@ -137,11 +137,58 @@ final class PenaltyRule extends Model
 
     /**
      * Resolve the active automated late-arrival rule matching $lateMins using admin-configured ranges.
+     * When `$dateYmd` is provided, resolves against the forward-only rule snapshot effective on that date.
      */
-    public static function resolveAutoLateRuleForMinutes(int $lateMins): ?self
+    public static function resolveAutoLateRuleForMinutes(int $lateMins, ?string $dateYmd = null): ?self
     {
         if ($lateMins <= 0 || ! Schema::hasTable('penalty_rules')) {
             return null;
+        }
+
+        if ($dateYmd !== null) {
+            $snap = OperationalPolicy::penaltyRulesSnapshotForDate($dateYmd);
+            if ($snap !== null) {
+                $candidates = array_values(array_filter(
+                    $snap,
+                    static fn (array $r): bool => (bool) ($r['is_automated'] ?? false)
+                        && (bool) ($r['is_active'] ?? false)
+                        && isset($r['min_late_minutes']) && $r['min_late_minutes'] !== null,
+                ));
+                usort($candidates, static function (array $a, array $b): int {
+                    $cmp = ((int) $b['min_late_minutes']) <=> ((int) $a['min_late_minutes']);
+                    if ($cmp !== 0) {
+                        return $cmp;
+                    }
+
+                    return ((int) ($a['sort_order'] ?? 50)) <=> ((int) ($b['sort_order'] ?? 50));
+                });
+
+                foreach ($candidates as $r) {
+                    $min = (int) $r['min_late_minutes'];
+                    $max = array_key_exists('max_late_minutes', $r) && $r['max_late_minutes'] !== null
+                        ? (int) $r['max_late_minutes']
+                        : null;
+                    if ($lateMins >= $min && ($max === null || $lateMins <= $max)) {
+                        $model = self::query()->find((int) ($r['id'] ?? 0))
+                            ?? self::query()->where('code', (string) ($r['code'] ?? ''))->first()
+                            ?? new self();
+                        $model->forceFill([
+                            'code' => (string) ($r['code'] ?? $model->code),
+                            'name' => (string) ($r['name'] ?? $model->name),
+                            'category' => (string) ($r['category'] ?? $model->category ?? 'PUNCTUALITY'),
+                            'default_points' => (int) ($r['default_points'] ?? $model->default_points ?? 1),
+                            'is_automated' => true,
+                            'min_late_minutes' => $min,
+                            'max_late_minutes' => $max,
+                            'is_active' => true,
+                        ]);
+
+                        return $model;
+                    }
+                }
+
+                return null;
+            }
         }
 
         if (! self::hasMinuteRangeColumns()) {

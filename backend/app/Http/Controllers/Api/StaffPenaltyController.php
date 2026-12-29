@@ -105,7 +105,7 @@ final class StaffPenaltyController extends Controller
         }
         $billingMonth = $rawMonth;
         $wingCampusId = $user->wingRestrictedCampusId();
-        $cfg = $this->penaltyService->policyConfig();
+        $cfg = $this->penaltyService->policyConfig($billingMonth);
 
         if (! Schema::hasTable('staff_penalty_entries')) {
             return response()->json([

@@ -158,6 +158,7 @@ export default function SettingsPage() {
   const [wingLunchStart, setWingLunchStart] = useState("13:15");
   const [wingLunchEnd, setWingLunchEnd] = useState("14:00");
   const [wingPeriodMinutes, setWingPeriodMinutes] = useState("");
+  const [wingEffectiveFrom, setWingEffectiveFrom] = useState(() => getTodayIstYmd());
   const [newSlotLabel, setNewSlotLabel] = useState("");
   const [newSlotStart, setNewSlotStart] = useState("08:00");
   const [newSlotEnd, setNewSlotEnd] = useState("09:20");
@@ -475,6 +476,7 @@ export default function SettingsPage() {
         method: "PUT",
         body: JSON.stringify({
           campus_id: activeWingCfg.campus_id,
+          effective_from: wingEffectiveFrom || getTodayIstYmd(),
           lunch_window_start: useGlobalDefault ? null : wingLunchStart,
           lunch_window_end: useGlobalDefault ? null : wingLunchEnd,
           default_period_minutes: useGlobalDefault
@@ -780,7 +782,7 @@ export default function SettingsPage() {
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                           <label className="space-y-1">
                             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Lunch Start</span>
                             <input
@@ -812,10 +814,24 @@ export default function SettingsPage() {
                               className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono font-bold tabular-nums"
                             />
                           </label>
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Effective From</span>
+                            <input
+                              type="date"
+                              min={getTodayIstYmd()}
+                              value={wingEffectiveFrom}
+                              onChange={(e) => setWingEffectiveFrom(e.target.value || getTodayIstYmd())}
+                              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                            />
+                          </label>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                        <span className="text-[11px] text-[#4B71BF]">
+                          Past dates locked — applies forward from <span className="font-mono font-semibold text-[#010440]">{wingEffectiveFrom}</span>.
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
                         {activeWingCfg.is_wing_override && (
                           <button
                             type="button"
@@ -832,8 +848,11 @@ export default function SettingsPage() {
                           onClick={() => void handleSaveWingLunch(false)}
                           className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                         >
-                          Save {activeWingCfg.code} Rules
+                          {wingEffectiveFrom > getTodayIstYmd()
+                            ? `Schedule ${activeWingCfg.code} (${wingEffectiveFrom})`
+                            : `Save ${activeWingCfg.code} Rules`}
                         </button>
+                        </div>
                       </div>
                     </div>
                   </div>

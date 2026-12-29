@@ -1108,6 +1108,7 @@ final class GovernanceController extends Controller
             'description' => ['nullable', 'string', 'max:255'],
         ]);
 
+        OperationalPolicy::ensureBaselineSnapshot($request->user()->id);
         $rule = PenaltyRule::query()->create([
             'code' => strtoupper(trim($data['code'])),
             'name' => trim($data['name']),
@@ -1118,6 +1119,7 @@ final class GovernanceController extends Controller
             'is_active' => true,
             'sort_order' => 50,
         ]);
+        OperationalPolicy::recordPenaltyRulesSnapshot($request->user()->id, "Added penalty rule {$rule->code}");
 
         return response()->json([
             'success' => true,
@@ -1162,7 +1164,9 @@ final class GovernanceController extends Controller
             unset($data['min_late_minutes'], $data['max_late_minutes']);
         }
 
+        OperationalPolicy::ensureBaselineSnapshot($request->user()->id);
         $penaltyRule->fill($data)->save();
+        OperationalPolicy::recordPenaltyRulesSnapshot($request->user()->id, "Updated penalty rule {$penaltyRule->code}");
 
         return response()->json([
             'success' => true,

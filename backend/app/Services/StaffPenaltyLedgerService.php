@@ -175,7 +175,10 @@ final class StaffPenaltyLedgerService
         $userIds = $staffUsers->pluck('id')->all();
         $results = [];
 
-        DB::transaction(function () use ($staffUsers, $userIds, $billingMonth, $prevMonth, $enabled, $threshold, $clStep, $carryEnabled, $actor, &$results): void {
+        $hasLedgerRuleCols = Schema::hasColumn('staff_penalty_monthly_ledgers', 'cl_step')
+            && Schema::hasColumn('staff_penalty_monthly_ledgers', 'cl_deduction_enabled')
+            && Schema::hasColumn('staff_penalty_monthly_ledgers', 'carry_forward_enabled');
+        DB::transaction(function () use ($staffUsers, $userIds, $billingMonth, $prevMonth, $enabled, $threshold, $clStep, $carryEnabled, $hasLedgerRuleCols, $actor, &$results): void {
             $existingByUser = StaffPenaltyMonthlyLedger::query()
                 ->whereIn('recipient_user_id', $userIds)
                 ->where('billing_month', $billingMonth)
@@ -230,6 +233,11 @@ final class StaffPenaltyLedgerService
                     'closing_carry_forward_points' => $closingCarry,
                     'generated_by_user_id' => $actor->id,
                 ];
+                if ($hasLedgerRuleCols) {
+                    $payload['cl_deduction_enabled'] = $enabled;
+                    $payload['cl_step'] = $clStep;
+                    $payload['carry_forward_enabled'] = $carryEnabled;
+                }
 
                 if ($existing !== null) {
                     $existing->update($payload);
@@ -286,7 +294,7 @@ final class StaffPenaltyLedgerService
         $gross = $opening + $monthPts;
         $halfUnits = $enabled ? intdiv($gross, $threshold) : 0;
 
-        $ledger->update([
+        $updatePayload = [
             'opening_carry_forward_points' => $opening,
             'month_fault_points' => $monthPts,
             'gross_points' => $gross,
@@ -294,7 +302,13 @@ final class StaffPenaltyLedgerService
             'half_cl_units' => $halfUnits,
             'cl_deducted' => $enabled ? round($halfUnits * $clStep, 2) : 0.0,
             'closing_carry_forward_points' => $carryEnabled ? ($gross % $threshold) : 0,
-        ]);
+        ];
+        if (Schema::hasColumn('staff_penalty_monthly_ledgers', 'cl_step')) {
+            $updatePayload['cl_deduction_enabled'] = $enabled;
+            $updatePayload['cl_step'] = $clStep;
+            $updatePayload['carry_forward_enabled'] = $carryEnabled;
+        }
+        $ledger->update($updatePayload);
     }
 
     /**
@@ -392,6 +406,16 @@ final class StaffPenaltyLedgerService
             $closing = (int) $ledger->closing_carry_forward_points;
             $ruleThreshold = (int) $ledger->points_per_half_cl;
             $caStatus = strtoupper((string) ($ledger->ca_status ?: 'DRAFT'));
+            // Use ledger-frozen rule settings so future same-month edits never rewrite issued/approved PDFs.
+            if ($ledger->getAttribute('cl_step') !== null) {
+                $clStep = max(0.25, (float) $ledger->getAttribute('cl_step'));
+            }
+            if ($ledger->getAttribute('carry_forward_enabled') !== null) {
+                $carryEnabled = (bool) $ledger->getAttribute('carry_forward_enabled');
+            }
+            if ($ledger->getAttribute('cl_deduction_enabled') !== null) {
+                $enabled = (bool) $ledger->getAttribute('cl_deduction_enabled');
+            }
         } else {
             $opening = $carryEnabled
                 ? (int) (StaffPenaltyMonthlyLedger::query()

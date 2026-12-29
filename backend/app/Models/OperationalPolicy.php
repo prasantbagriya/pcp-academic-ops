@@ -315,6 +315,97 @@ final class OperationalPolicy extends Model
     }
 
     /**
+     * Return PenaltyRule snapshot map effective on `$dateYmd`, if snapshotted.
+     *
+     * @return array<string, array<string, mixed>>|null
+     */
+    public static function penaltyRulesSnapshotForDate(string $dateYmd): ?array
+    {
+        $normalized = preg_match('/^\d{4}-\d{2}-\d{2}/', trim($dateYmd), $m) === 1
+            ? $m[0]
+            : now('Asia/Kolkata')->toDateString();
+
+        $snapshot = self::resolveSnapshotRecordForDate($normalized);
+        if ($snapshot === null || ! is_array($snapshot->penalty_rules_json) || $snapshot->penalty_rules_json === []) {
+            return null;
+        }
+
+        return $snapshot->penalty_rules_json;
+    }
+
+    /**
+     * Return TaskTypeOption snapshot map effective on `$dateYmd`, if snapshotted.
+     *
+     * @return array<string, array<string, mixed>>|null
+     */
+    public static function taskTypesSnapshotForDate(string $dateYmd): ?array
+    {
+        $normalized = preg_match('/^\d{4}-\d{2}-\d{2}/', trim($dateYmd), $m) === 1
+            ? $m[0]
+            : now('Asia/Kolkata')->toDateString();
+
+        $snapshot = self::resolveSnapshotRecordForDate($normalized);
+        if ($snapshot === null || ! is_array($snapshot->task_types_json) || $snapshot->task_types_json === []) {
+            return null;
+        }
+
+        return $snapshot->task_types_json;
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public static function captureCurrentPenaltyRulesMap(): array
+    {
+        if (! Schema::hasTable('penalty_rules')) {
+            return [];
+        }
+        $hasRangeCols = Schema::hasColumn('penalty_rules', 'min_late_minutes')
+            && Schema::hasColumn('penalty_rules', 'max_late_minutes');
+        $map = [];
+        foreach (PenaltyRule::query()->orderBy('sort_order')->orderBy('id')->get() as $r) {
+            $map[(string) $r->code] = [
+                'id' => (int) $r->id,
+                'code' => (string) $r->code,
+                'name' => (string) $r->name,
+                'category' => (string) $r->category,
+                'default_points' => (int) $r->default_points,
+                'is_automated' => (bool) $r->is_automated,
+                'min_late_minutes' => $hasRangeCols && $r->min_late_minutes !== null ? (int) $r->min_late_minutes : null,
+                'max_late_minutes' => $hasRangeCols && $r->max_late_minutes !== null ? (int) $r->max_late_minutes : null,
+                'is_active' => (bool) $r->is_active,
+                'sort_order' => (int) ($r->sort_order ?? 50),
+            ];
+        }
+
+        return $map;
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public static function captureCurrentTaskTypesMap(): array
+    {
+        if (! Schema::hasTable('task_types')) {
+            return [];
+        }
+        $map = [];
+        foreach (TaskTypeOption::query()->orderBy('sort_order')->orderBy('id')->get() as $t) {
+            $map[(string) $t->code] = [
+                'code' => (string) $t->code,
+                'name' => (string) $t->name,
+                'counts_toward_duty_hours' => (bool) $t->counts_toward_duty_hours,
+                'occupies_room' => (bool) $t->occupies_room,
+                'is_batch_conflict_eligible' => (bool) $t->is_batch_conflict_eligible,
+                'priority_rank' => (int) ($t->priority_rank ?? 70),
+                'is_active' => (bool) $t->is_active,
+            ];
+        }
+
+        return $map;
+    }
+
+    /**
      * Capture the pre-change policy row as the `2000-01-01` baseline before the first versioned edit
      * (ensuring prior dates stay frozen even on freshly migrated / test DBs).
      */
@@ -327,18 +418,27 @@ final class OperationalPolicy extends Model
             return;
         }
         $current = self::current();
-        OperationalPolicySnapshot::query()->create([
+        $payload = [
             'effective_from' => '2000-01-01',
             'policy_json' => $current->captureRuleSnapshot(),
             'wing_policies_json' => self::captureCurrentWingPoliciesMap(),
             'created_by_user_id' => $actorId,
             'note' => 'Baseline policy snapshot preserved prior to forward-only change.',
-        ]);
+        ];
+        if (Schema::hasColumn('operational_policy_snapshots', 'penalty_rules_json')) {
+            $payload['penalty_rules_json'] = self::captureCurrentPenaltyRulesMap();
+        }
+        if (Schema::hasColumn('operational_policy_snapshots', 'task_types_json')) {
+            $payload['task_types_json'] = self::captureCurrentTaskTypesMap();
+        }
+        OperationalPolicySnapshot::query()->create($payload);
     }
 
     /**
      * @param  array<string, mixed>  $policyJson
      * @param  array<string, array<string, mixed>>  $wingMap
+     * @param  array<string, array<string, mixed>>|null  $penaltyRulesJson
+     * @param  array<string, array<string, mixed>>|null  $taskTypesJson
      */
     public static function recordSnapshot(
         string $effectiveFrom,
@@ -346,19 +446,82 @@ final class OperationalPolicy extends Model
         array $wingMap,
         ?int $actorId = null,
         ?string $note = null,
+        ?array $penaltyRulesJson = null,
+        ?array $taskTypesJson = null,
     ): ?OperationalPolicySnapshot {
         if (! Schema::hasTable('operational_policy_snapshots')) {
             return null;
         }
 
+        $prior = self::resolveSnapshotRecordForDate($effectiveFrom);
+        $attrs = [
+            'policy_json' => $policyJson,
+            'wing_policies_json' => $wingMap,
+            'created_by_user_id' => $actorId,
+            'note' => $note,
+        ];
+        if (Schema::hasColumn('operational_policy_snapshots', 'penalty_rules_json')) {
+            $attrs['penalty_rules_json'] = $penaltyRulesJson
+                ?? (is_array($prior?->penalty_rules_json) && $prior->penalty_rules_json !== []
+                    ? $prior->penalty_rules_json
+                    : self::captureCurrentPenaltyRulesMap());
+        }
+        if (Schema::hasColumn('operational_policy_snapshots', 'task_types_json')) {
+            $attrs['task_types_json'] = $taskTypesJson
+                ?? (is_array($prior?->task_types_json) && $prior->task_types_json !== []
+                    ? $prior->task_types_json
+                    : self::captureCurrentTaskTypesMap());
+        }
+
         return OperationalPolicySnapshot::query()->updateOrCreate(
             ['effective_from' => $effectiveFrom],
-            [
-                'policy_json' => $policyJson,
-                'wing_policies_json' => $wingMap,
-                'created_by_user_id' => $actorId,
-                'note' => $note,
-            ],
+            $attrs,
+        );
+    }
+
+    /**
+     * Record a snapshot capturing updated PenaltyRule catalog starting today IST without disturbing policy/wing fields.
+     */
+    public static function recordPenaltyRulesSnapshot(?int $actorId = null, ?string $note = null): ?OperationalPolicySnapshot
+    {
+        if (! Schema::hasTable('operational_policy_snapshots')) {
+            return null;
+        }
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $prior = self::resolveSnapshotRecordForDate($todayIst);
+
+        return self::recordSnapshot(
+            effectiveFrom: $todayIst,
+            policyJson: self::forDate($todayIst)->captureRuleSnapshot(),
+            wingMap: is_array($prior?->wing_policies_json) && $prior->wing_policies_json !== []
+                ? $prior->wing_policies_json
+                : self::captureCurrentWingPoliciesMap(),
+            actorId: $actorId,
+            note: $note ?: 'Penalty rule catalog updated forward-only.',
+            penaltyRulesJson: self::captureCurrentPenaltyRulesMap(),
+        );
+    }
+
+    /**
+     * Record a snapshot capturing updated TaskTypeOption catalog starting today IST without disturbing policy/wing fields.
+     */
+    public static function recordTaskTypesSnapshot(?int $actorId = null, ?string $note = null): ?OperationalPolicySnapshot
+    {
+        if (! Schema::hasTable('operational_policy_snapshots')) {
+            return null;
+        }
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $prior = self::resolveSnapshotRecordForDate($todayIst);
+
+        return self::recordSnapshot(
+            effectiveFrom: $todayIst,
+            policyJson: self::forDate($todayIst)->captureRuleSnapshot(),
+            wingMap: is_array($prior?->wing_policies_json) && $prior->wing_policies_json !== []
+                ? $prior->wing_policies_json
+                : self::captureCurrentWingPoliciesMap(),
+            actorId: $actorId,
+            note: $note ?: 'Task type catalog updated forward-only.',
+            taskTypesJson: self::captureCurrentTaskTypesMap(),
         );
     }
 
@@ -388,6 +551,7 @@ final class OperationalPolicy extends Model
                 'scheduler_submission_cutoff' => $s->policy_json['scheduler_submission_cutoff'] ?? null,
                 'note' => $s->note,
                 'created_by_name' => $s->createdBy?->name,
+                'wing_overrides_count' => is_array($s->wing_policies_json) ? count($s->wing_policies_json) : 0,
             ])
             ->values()
             ->all();

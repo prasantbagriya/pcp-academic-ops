@@ -58,7 +58,7 @@ final class PenaltyLedgerService
                     return $activeExisting;
                 }
 
-                $rule = PenaltyRule::resolveAutoLateRuleForMinutes($lateMins);
+                $rule = PenaltyRule::resolveAutoLateRuleForMinutes($lateMins, $entryDate);
                 if ($rule === null) {
                     if ($activeExisting !== null) {
                         $waiveReason = 'Auto-reversed after on-time verification, approved resolution, or updated late-minute range.';
@@ -847,7 +847,10 @@ final class PenaltyLedgerService
 
         $facultyIds = $faculties->pluck('id')->all();
         $results = [];
-        DB::transaction(function () use ($faculties, $facultyIds, $billingMonth, $prevMonth, $clDeductionEnabled, $threshold, $clStep, $carryEnabled, $hasCaCols, $preserveApproved, $actor, $dispatchNotices, &$results): void {
+        $hasLedgerRuleCols = Schema::hasColumn('faculty_penalty_monthly_ledgers', 'cl_step')
+            && Schema::hasColumn('faculty_penalty_monthly_ledgers', 'cl_deduction_enabled')
+            && Schema::hasColumn('faculty_penalty_monthly_ledgers', 'carry_forward_enabled');
+        DB::transaction(function () use ($faculties, $facultyIds, $billingMonth, $prevMonth, $clDeductionEnabled, $threshold, $clStep, $carryEnabled, $hasCaCols, $hasLedgerRuleCols, $preserveApproved, $actor, $dispatchNotices, &$results): void {
             $existingByFaculty = FacultyPenaltyMonthlyLedger::query()
                 ->whereIn('faculty_id', $facultyIds)
                 ->where('billing_month', $billingMonth)
@@ -910,6 +913,11 @@ final class PenaltyLedgerService
                     'cc_accounts' => true,
                     'generated_by_user_id' => $actor->id,
                 ];
+                if ($hasLedgerRuleCols) {
+                    $payload['cl_deduction_enabled'] = $clDeductionEnabled;
+                    $payload['cl_step'] = $clStep;
+                    $payload['carry_forward_enabled'] = $carryEnabled;
+                }
                 if ($hasCaCols && $existing === null) {
                     $payload['ca_status'] = 'DRAFT';
                 }
@@ -1475,6 +1483,16 @@ final class PenaltyLedgerService
             $closingCarry = (int) $ledger->closing_carry_forward_points;
             $ruleThreshold = (int) $ledger->points_per_half_cl;
             $caStatus = strtoupper((string) ($ledger->ca_status ?? 'DRAFT'));
+            // Use ledger-frozen rule settings so future same-month edits never rewrite issued/approved PDFs.
+            if ($ledger->getAttribute('cl_step') !== null) {
+                $clStep = max(0.25, (float) $ledger->getAttribute('cl_step'));
+            }
+            if ($ledger->getAttribute('carry_forward_enabled') !== null) {
+                $carryEnabled = (bool) $ledger->getAttribute('carry_forward_enabled');
+            }
+            if ($ledger->getAttribute('cl_deduction_enabled') !== null) {
+                $clDeductionEnabled = (bool) $ledger->getAttribute('cl_deduction_enabled');
+            }
         } else {
             $openingCarry = $carryEnabled
                 ? (int) (FacultyPenaltyMonthlyLedger::query()
@@ -1729,14 +1747,20 @@ final class PenaltyLedgerService
 
         $gross = $openingCarry + $monthPoints;
         $halfClUnits = $clDeductionEnabled ? intdiv($gross, $threshold) : 0;
-        $ledger->update([
+        $updatePayload = [
             'month_fault_points' => $monthPoints,
             'gross_points' => $gross,
             'points_per_half_cl' => $threshold,
             'half_cl_units' => $halfClUnits,
             'cl_deducted' => $clDeductionEnabled ? round($halfClUnits * $clStep, 2) : 0.0,
             'closing_carry_forward_points' => $carryEnabled ? ($gross % $threshold) : 0,
-        ]);
+        ];
+        if (Schema::hasColumn('faculty_penalty_monthly_ledgers', 'cl_step')) {
+            $updatePayload['cl_deduction_enabled'] = $clDeductionEnabled;
+            $updatePayload['cl_step'] = $clStep;
+            $updatePayload['carry_forward_enabled'] = $carryEnabled;
+        }
+        $ledger->update($updatePayload);
     }
 
     public static function canManagePenalties(User $user): bool

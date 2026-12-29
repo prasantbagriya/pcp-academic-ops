@@ -65,7 +65,7 @@ final class MetaController extends Controller
             ? array_values(array_unique([$wingCampusId, ...$coveringCampusIds]))
             : null;
 
-        $globalPolicy = OperationalPolicy::current();
+        $globalPolicy = OperationalPolicy::forDate($todayIst);
         $visibleCampusIds = (! $user->isSuperAdmin() && ! $user->isSupportOwner() && ! $user->isGlobalVisibility())
             ? array_values(array_unique(array_merge($user->visibleCampusIds(), $coveringCampusIds)))
             : [];

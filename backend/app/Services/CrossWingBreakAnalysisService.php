@@ -30,8 +30,9 @@ final class CrossWingBreakAnalysisService
             }
         }
 
+        $resolvedDate = $dayTasks->first()?->schedule_date?->toDateString();
         $dutyTasks = $dayTasks
-            ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))
+            ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $resolvedDate))
             ->sortBy('start_time')
             ->values();
 
@@ -248,8 +249,9 @@ final class CrossWingBreakAnalysisService
         $lunchStart = $resolvedLunch['start'];
         $lunchEnd = $resolvedLunch['end'];
         $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
+        $resolvedDate = $dayTasks->first()?->schedule_date?->toDateString();
         $dutyTasks = $dayTasks
-            ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))
+            ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $resolvedDate))
             ->sortBy('start_time')
             ->values();
 
@@ -306,7 +308,7 @@ final class CrossWingBreakAnalysisService
                 'start' => $s,
                 'end' => $e,
                 'type' => $task->task_type,
-                'priority' => TaskTypeOption::priorityRankFor($task->task_type),
+                'priority' => TaskTypeOption::priorityRankFor($task->task_type, $resolvedDate),
                 'wing' => $wingCode,
             ];
             $wingsOrdered[] = $wingCode;
@@ -871,7 +873,8 @@ final class CrossWingBreakAnalysisService
             if (! $task instanceof FacultyDprTask) {
                 continue;
             }
-            if (self::isBreakSlot($task->task_type) || ! TaskTypeOption::countsTowardDutyHoursFor($task->task_type)) {
+            $tDate = $task->schedule_date?->toDateString();
+            if (self::isBreakSlot($task->task_type) || ! TaskTypeOption::countsTowardDutyHoursFor($task->task_type, $tDate)) {
                 continue;
             }
 

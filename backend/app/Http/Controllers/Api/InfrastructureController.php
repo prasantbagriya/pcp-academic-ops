@@ -14,11 +14,13 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
+use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\RoomType;
 use App\Models\TaskTypeOption;
 use App\Models\User;
 use App\Services\AdminActionOtpService;
+use App\Support\DateFilter;
 use App\Support\ListPagination;
 use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
@@ -1648,6 +1650,7 @@ final class InfrastructureController extends Controller
             ? $validated['code']
             : $oldCode;
 
+        OperationalPolicy::ensureBaselineSnapshot($request->user()->id);
         DB::transaction(function () use ($request, $taskTypeOption, $validated, $oldValues, $oldCode, $nextCode): void {
             $taskTypeOption->update([
                 'code' => $nextCode,
@@ -1682,8 +1685,11 @@ final class InfrastructureController extends Controller
             ]);
 
             if ($nextCode !== $oldCode) {
-                OcsSlot::query()->where('task_type', $oldCode)->update(['task_type' => $nextCode]);
-                FacultyDprTask::query()->where('task_type', $oldCode)->update(['task_type' => $nextCode]);
+                $todayIst = now('Asia/Kolkata')->toDateString();
+                DateFilter::gte(OcsSlot::query()->where('task_type', $oldCode), 'schedule_date', $todayIst)
+                    ->update(['task_type' => $nextCode]);
+                DateFilter::gte(FacultyDprTask::query()->where('task_type', $oldCode), 'schedule_date', $todayIst)
+                    ->update(['task_type' => $nextCode]);
             }
 
             AuditTrail::query()->create([
@@ -1696,6 +1702,7 @@ final class InfrastructureController extends Controller
                 'created_at' => now(),
             ]);
         });
+        OperationalPolicy::recordTaskTypesSnapshot($request->user()->id, "Updated task type {$nextCode}");
 
         $fresh = $taskTypeOption->fresh();
         $slotsCount = OcsSlot::query()->where('task_type', $fresh->code)->count();

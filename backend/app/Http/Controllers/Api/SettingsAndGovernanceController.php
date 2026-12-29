@@ -388,11 +388,16 @@ final class SettingsAndGovernanceController extends Controller
             ]);
         });
 
+        $upcomingScheduled = OperationalPolicy::upcomingScheduledSnapshots();
+        $futureHint = (! $isFutureScheduled && $upcomingScheduled !== [])
+            ? ' Note: '.count($upcomingScheduled).' future scheduled change(s) remain queued starting '.$upcomingScheduled[0]['effective_from'].'.'
+            : '';
+
         return response()->json([
             'success' => true,
             'message' => $isFutureScheduled
                 ? "Policy change scheduled effective {$effectiveFrom}. Today & past dates stay unchanged."
-                : "Policy & wing settings saved effective {$effectiveFrom}. Past dates stay locked to previous rules.",
+                : "Policy & wing settings saved effective {$effectiveFrom}. Past dates stay locked to previous rules.{$futureHint}",
             'data' => $this->serializePolicyResponse($policy->fresh('updatedBy:id,name')),
         ]);
     }
@@ -683,7 +688,11 @@ final class SettingsAndGovernanceController extends Controller
         }
 
         $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
-        $globalPolicy = OperationalPolicy::current();
+        $requestedDate = trim((string) $request->query('date', ''));
+        $policyDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $requestedDate) === 1
+            ? $requestedDate
+            : now('Asia/Kolkata')->toDateString();
+        $globalPolicy = OperationalPolicy::forDate($policyDate);
         $hasSlotsTable = Schema::hasTable('wing_time_slots');
         $hasSlotEffCols = $hasSlotsTable && Schema::hasColumn('wing_time_slots', 'effective_from');
         $hasReplTable = Schema::hasTable('wing_time_slot_replacements');
@@ -1107,6 +1116,50 @@ final class SettingsAndGovernanceController extends Controller
         $oldValues = $wingTimeSlot->toArray();
         $slotId = $wingTimeSlot->id;
         $windowText = "{$wingTimeSlot->start_time}–{$wingTimeSlot->end_time}";
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $yesterdayIst = Carbon::createFromFormat('Y-m-d', $todayIst, 'Asia/Kolkata')->subDay()->toDateString();
+        $startVariants = [substr((string) $wingTimeSlot->start_time, 0, 5), substr((string) $wingTimeSlot->start_time, 0, 5).':00'];
+        $endVariants = [substr((string) $wingTimeSlot->end_time, 0, 5), substr((string) $wingTimeSlot->end_time, 0, 5).':00'];
+        $usedInPast = DateFilter::lte(
+            OcsSlot::query()
+                ->where('campus_id', $wingTimeSlot->campus_id)
+                ->whereIn('start_time', $startVariants)
+                ->whereIn('end_time', $endVariants),
+            'schedule_date',
+            $yesterdayIst,
+        )->exists() || DateFilter::lte(
+            FacultyDprTask::query()
+                ->where('campus_id', $wingTimeSlot->campus_id)
+                ->whereIn('start_time', $startVariants)
+                ->whereIn('end_time', $endVariants),
+            'schedule_date',
+            $yesterdayIst,
+        )->exists();
+
+        if ($usedInPast) {
+            $softUpdates = ['is_active' => false];
+            if (Schema::hasColumn('wing_time_slots', 'effective_to')) {
+                $softUpdates['effective_to'] = $yesterdayIst;
+            }
+            $wingTimeSlot->update($softUpdates);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'WingTimeSlot',
+                'entity_id' => $slotId,
+                'action' => 'ARCHIVE_WING_TIME_SLOT',
+                'old_values' => $oldValues,
+                'new_values' => $wingTimeSlot->fresh()->toArray(),
+                'reason' => 'Soft-closed because slot is referenced by past schedule/DPR records.',
+                'created_at' => now(),
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Wing time slot {$windowText} closed from today (past records preserved).",
+            ]);
+        }
+
         $wingTimeSlot->delete();
 
         AuditTrail::query()->create([
@@ -1128,8 +1181,10 @@ final class SettingsAndGovernanceController extends Controller
     {
         $user = $request->user();
         $wingCampusId = $user->wingRestrictedCampusId();
+        $todayIst = now('Asia/Kolkata')->toDateString();
         $validated = $request->validate([
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'effective_from' => ['nullable', 'date_format:Y-m-d', "after_or_equal:{$todayIst}"],
             'lunch_window_start' => ['nullable', 'date_format:H:i'],
             'lunch_window_end' => ['nullable', 'date_format:H:i'],
             'lunch_break_enabled' => ['nullable', 'boolean'],
@@ -1159,6 +1214,9 @@ final class SettingsAndGovernanceController extends Controller
             ], 422);
         }
 
+        $effectiveFrom = ! empty($validated['effective_from']) ? (string) $validated['effective_from'] : $todayIst;
+        $isFutureScheduled = $effectiveFrom > $todayIst;
+
         $campus = Campus::query()->findOrFail($campusId);
         $hasPeriodCol = Schema::hasColumn('campuses', 'default_period_minutes');
         $oldValues = $campus->only($hasPeriodCol ? ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled', 'default_period_minutes'] : ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled']);
@@ -1177,47 +1235,60 @@ final class SettingsAndGovernanceController extends Controller
                 : null;
         }
         OperationalPolicy::ensureBaselineSnapshot($user->id);
-        $campus->update($updates);
-        $todayIst = now('Asia/Kolkata')->toDateString();
+
+        $wingMap = OperationalPolicy::captureCurrentWingPoliciesMap();
+        $cidKey = (string) $campus->id;
+        $wingMap[$cidKey] = array_merge($wingMap[$cidKey] ?? [], $updates);
+
+        if (! $isFutureScheduled) {
+            $campus->update($updates);
+        }
+
         OperationalPolicy::recordSnapshot(
-            effectiveFrom: $todayIst,
-            policyJson: OperationalPolicy::forDate($todayIst)->captureRuleSnapshot(),
-            wingMap: OperationalPolicy::captureCurrentWingPoliciesMap(),
+            effectiveFrom: $effectiveFrom,
+            policyJson: OperationalPolicy::forDate($effectiveFrom)->captureRuleSnapshot(),
+            wingMap: $wingMap,
             actorId: $user->id,
-            note: "Wing lunch/period override updated for {$campus->code}",
+            note: ($isFutureScheduled ? 'Scheduled wing' : 'Wing')." lunch/period override updated for {$campus->code} effective {$effectiveFrom}",
         );
 
         AuditTrail::query()->create([
             'actor_user_id' => $user->id,
             'entity_type' => 'Campus',
             'entity_id' => $campus->id,
-            'action' => 'UPDATE_WING_LUNCH',
+            'action' => $isFutureScheduled ? 'SCHEDULE_WING_LUNCH' : 'UPDATE_WING_LUNCH',
             'old_values' => $oldValues,
-            'new_values' => $campus->only($hasPeriodCol ? ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled', 'default_period_minutes'] : ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled']),
+            'new_values' => array_merge($updates, ['effective_from' => $effectiveFrom]),
             'created_at' => now(),
         ]);
 
-        $eff = $campus->fresh()->effectiveBreakPolicy(OperationalPolicy::current());
+        $effToday = $campus->fresh()->effectiveBreakPolicy(OperationalPolicy::forDate($todayIst), $todayIst);
+        $eff = $isFutureScheduled
+            ? $campus->fresh()->effectiveBreakPolicy(OperationalPolicy::forDate($effectiveFrom), $effectiveFrom)
+            : $effToday;
 
         return response()->json([
             'success' => true,
-            'message' => ! $eff['lunch_break_enabled']
-                ? "{$campus->code} automatic wing lunch banner turned OFF (explicit LUNCH_BREAK slots still apply)."
-                : ($ws
-                    ? "{$campus->code} wing config updated (lunch {$ws}–{$we}, period {$eff['default_period_minutes']} min)."
-                    : "{$campus->code} wing config reset to Global Policy (lunch {$eff['lunch_window_start']}–{$eff['lunch_window_end']}, period {$eff['default_period_minutes']} min)."),
+            'message' => $isFutureScheduled
+                ? "{$campus->code} wing config scheduled effective {$effectiveFrom} (today & past dates unchanged)."
+                : (! $eff['lunch_break_enabled']
+                    ? "{$campus->code} automatic wing lunch banner turned OFF from {$effectiveFrom} (explicit LUNCH_BREAK slots still apply)."
+                    : ($ws
+                        ? "{$campus->code} wing config updated effective {$effectiveFrom} (lunch {$ws}–{$we}, period {$eff['default_period_minutes']} min)."
+                        : "{$campus->code} wing config reset to Global Policy effective {$effectiveFrom} (lunch {$eff['lunch_window_start']}–{$eff['lunch_window_end']}, period {$eff['default_period_minutes']} min).")),
             'data' => [
                 'campus_id' => $campus->id,
                 'code' => $campus->code,
-                'lunch_window_start' => $campus->lunch_window_start,
-                'lunch_window_end' => $campus->lunch_window_end,
-                'lunch_break_enabled' => $campus->lunch_break_enabled,
-                'default_period_minutes' => $campus->default_period_minutes,
-                'effective_lunch_window_start' => $eff['lunch_window_start'],
-                'effective_lunch_window_end' => $eff['lunch_window_end'],
-                'effective_lunch_break_enabled' => $eff['lunch_break_enabled'],
-                'effective_default_period_minutes' => $eff['default_period_minutes'],
-                'is_wing_override' => $eff['is_wing_override'],
+                'effective_from' => $effectiveFrom,
+                'lunch_window_start' => $campus->fresh()->lunch_window_start,
+                'lunch_window_end' => $campus->fresh()->lunch_window_end,
+                'lunch_break_enabled' => $campus->fresh()->lunch_break_enabled,
+                'default_period_minutes' => $campus->fresh()->default_period_minutes,
+                'effective_lunch_window_start' => $effToday['lunch_window_start'],
+                'effective_lunch_window_end' => $effToday['lunch_window_end'],
+                'effective_lunch_break_enabled' => $effToday['lunch_break_enabled'],
+                'effective_default_period_minutes' => $effToday['default_period_minutes'],
+                'is_wing_override' => $effToday['is_wing_override'],
             ],
         ]);
     }

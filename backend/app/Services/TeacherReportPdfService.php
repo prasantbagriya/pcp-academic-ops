@@ -358,7 +358,8 @@ final class TeacherReportPdfService
         $campus = $notice->effectiveCampus();
         $wingProfile = $campus?->effectiveNoticeProfile();
         $timeline = $notice->timelineSummary();
-        $policy = OperationalPolicy::current();
+        $noticeDateYmd = $notice->notice_date?->toDateString() ?? now('Asia/Kolkata')->toDateString();
+        $policy = OperationalPolicy::forDate($noticeDateYmd);
         $noticeDateStr = $notice->notice_date?->format('d/m/Y') ?? now('Asia/Kolkata')->format('d/m/Y');
 
         return Pdf::loadView('pdf.formal_notice', [

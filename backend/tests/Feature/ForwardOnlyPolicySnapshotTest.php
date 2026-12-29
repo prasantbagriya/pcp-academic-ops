@@ -259,4 +259,168 @@ final class ForwardOnlyPolicySnapshotTest extends TestCase
         $this->assertSame('21:30', (string) OperationalPolicy::forDate('2026-12-30')->eod_on_time_cutoff);
         $this->assertSame('17:15', (string) OperationalPolicy::forDate('2026-12-30')->scheduler_submission_cutoff);
     }
+
+    public function test_deep_forward_only_protection_for_wing_lunch_ledgers_penalty_rules_task_types_and_slots(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 29, 10, 0, 0, 'Asia/Kolkata'));
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+
+        // Seed baseline policy + wing override
+        OperationalPolicy::current()->forceFill([
+            'floor_submission_window_minutes' => 120,
+            'cl_deduction_enabled' => true,
+            'penalty_points_per_half_cl' => 9,
+            'penalty_cl_step' => 0.50,
+            'penalty_carry_forward_enabled' => true,
+            'staff_cl_deduction_enabled' => true,
+            'staff_penalty_points_per_half_cl' => 9,
+            'staff_penalty_cl_step' => 0.50,
+            'staff_penalty_carry_forward_enabled' => true,
+        ])->save();
+
+        $this->parc->update([
+            'lunch_window_start' => '13:00',
+            'lunch_window_end' => '13:40',
+            'default_period_minutes' => 80,
+        ]);
+
+        // 1. Scheduled wing lunch override (tomorrow 2026-12-30) leaves live Campus & today untouched
+        $this->putJson('/api/v1/ocs/wing-lunch', [
+            'campus_id' => $this->parc->id,
+            'effective_from' => '2026-12-30',
+            'lunch_window_start' => '13:30',
+            'lunch_window_end' => '14:15',
+            'default_period_minutes' => 90,
+        ])->assertOk()
+            ->assertJsonPath('data.effective_lunch_window_start', '13:00')
+            ->assertJsonPath('data.effective_default_period_minutes', 80);
+
+        $this->assertSame('13:00', $this->parc->fresh()->lunch_window_start);
+        $this->assertSame('13:00', $this->parc->fresh()->effectiveBreakPolicy(OperationalPolicy::forDate('2026-12-29'), '2026-12-29')['lunch_window_start']);
+        $this->assertSame('13:30', $this->parc->fresh()->effectiveBreakPolicy(OperationalPolicy::forDate('2026-12-30'), '2026-12-30')['lunch_window_start']);
+        $this->assertSame(90, $this->parc->fresh()->effectiveDefaultPeriodMinutes(OperationalPolicy::forDate('2026-12-30'), '2026-12-30'));
+
+        // 2. Teacher & Staff monthly ledgers freeze cl_deduction_enabled, cl_step, carry_forward_enabled
+        \App\Models\FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'rule_code' => 'DPR_PENDING',
+            'rule_name' => 'DPR Not Filled',
+            'entry_date' => '2026-12-10',
+            'billing_month' => '2026-12',
+            'quantity' => 10,
+            'points' => 1,
+            'total_points' => 10,
+            'source' => 'MANUAL',
+            'status' => 'ACTIVE',
+            'reason' => 'Test ledger freeze',
+            'recorded_by_user_id' => $this->superAdmin->id,
+        ]);
+
+        $tLedgerSvc = app(\App\Services\PenaltyLedgerService::class);
+        $tLedgerSvc->generateMonthlyLedgers('2026-12', $this->superAdmin, $this->parc->id, false);
+        $tLedger = \App\Models\FacultyPenaltyMonthlyLedger::query()
+            ->where('faculty_id', $this->faculty->id)
+            ->where('billing_month', '2026-12')
+            ->firstOrFail();
+        $this->assertSame(0.5, (float) $tLedger->cl_step);
+        $this->assertTrue((bool) $tLedger->carry_forward_enabled);
+
+        $staffSvc = app(StaffPenaltyLedgerService::class);
+        $staffSvc->recordManualFault($this->floorUser, $this->superAdmin, '2026-12-10', 10, 'Staff test freeze', null, 1, 'Missed check');
+        $staffSvc->generateMonthlyLedgers('2026-12', $this->superAdmin, $this->parc->id);
+        $sLedger = \App\Models\StaffPenaltyMonthlyLedger::query()
+            ->where('recipient_user_id', $this->floorUser->id)
+            ->where('billing_month', '2026-12')
+            ->firstOrFail();
+        $this->assertSame(0.5, (float) $sLedger->cl_step);
+        $this->assertTrue((bool) $sLedger->carry_forward_enabled);
+
+        // Mutate policy same month: cl_step 0.5 -> 1.0, carry_forward -> false, cl_deduction_enabled -> false
+        $this->putJson('/api/v1/admin/settings', $this->basePolicyPayload([
+            'effective_from' => '2026-12-29',
+            'cl_deduction_enabled' => false,
+            'penalty_cl_step' => 1.0,
+            'penalty_carry_forward_enabled' => false,
+            'staff_cl_deduction_enabled' => false,
+            'staff_penalty_cl_step' => 1.0,
+            'staff_penalty_carry_forward_enabled' => false,
+        ]))->assertOk();
+
+        // Already-generated ledger PDF data MUST retain frozen 0.5 step & carry_forward=true!
+        $tPdf = $tLedgerSvc->buildNoticePdfData($this->faculty, '2026-12', $tLedger->fresh());
+        $this->assertSame(0.5, (float) $tPdf['cl_step']);
+        $this->assertTrue((bool) $tPdf['carry_forward_enabled']);
+
+        $sPdf = $staffSvc->buildNoticePdfData($this->floorUser, '2026-12', $sLedger->fresh());
+        $this->assertSame(0.5, (float) $sPdf['cl_step']);
+        $this->assertTrue((bool) $sPdf['carry_forward_enabled']);
+        $this->assertTrue((bool) $sPdf['cl_deduction_enabled']);
+
+        // 3. Updating PenaltyRule default_points today does NOT alter yesterday's auto-late resolution
+        \App\Models\PenaltyRule::ensureDefaults();
+        $r5 = \App\Models\PenaltyRule::query()->where('code', 'LATE_5M')->firstOrFail();
+        $origPts = (int) $r5->default_points;
+        $this->putJson("/api/v1/governance/penalty-rules/{$r5->id}", [
+            'default_points' => $origPts + 4,
+        ])->assertOk();
+
+        $this->assertSame($origPts, (int) \App\Models\PenaltyRule::resolveAutoLateRuleForMinutes(7, '2026-12-28')?->default_points);
+        $this->assertSame($origPts + 4, (int) \App\Models\PenaltyRule::resolveAutoLateRuleForMinutes(7, '2026-12-29')?->default_points);
+
+        // 4. Updating TaskTypeOption counts_toward_duty_hours today keeps yesterday's duty hours untouched
+        \App\Models\TaskTypeOption::ensureDefaults();
+        $dcType = \App\Models\TaskTypeOption::query()->where('code', 'DOUBT_CLEARING')->firstOrFail();
+        $this->putJson("/api/v1/ocs/task-types/{$dcType->id}", [
+            'counts_toward_duty_hours' => false,
+        ])->assertOk();
+
+        $this->assertTrue(\App\Models\TaskTypeOption::countsTowardDutyHoursFor('DOUBT_CLEARING', '2026-12-28'));
+        $this->assertFalse(\App\Models\TaskTypeOption::countsTowardDutyHoursFor('DOUBT_CLEARING', '2026-12-29'));
+
+        // 5. Deleting a WingTimeSlot referenced in past schedules soft-closes instead of hard-deleting
+        $slot = \App\Models\WingTimeSlot::query()->create([
+            'campus_id' => $this->parc->id,
+            'label' => 'Morning Slot 1',
+            'start_time' => '08:00',
+            'end_time' => '09:20',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-20',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'Past Batch',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+        $this->deleteJson("/api/v1/ocs/wing-time-slots/{$slot->id}")->assertOk();
+        $archivedSlot = \App\Models\WingTimeSlot::query()->find($slot->id);
+        $this->assertNotNull($archivedSlot);
+        $this->assertFalse((bool) $archivedSlot->is_active);
+        $this->assertSame('2026-12-28', $archivedSlot->effective_to?->toDateString());
+
+        // 6. FloorAccountabilityReportService exposes per-day window_minutes across changed range
+        $this->putJson('/api/v1/admin/settings', $this->basePolicyPayload([
+            'effective_from' => '2026-12-29',
+            'floor_submission_window_minutes' => 1440,
+        ]))->assertOk();
+        $acc = app(\App\Services\FloorAccountabilityReportService::class)->buildWeeklyReport(
+            viewer: $this->superAdmin,
+            dateFrom: '2026-12-28',
+            dateTo: '2026-12-29',
+            campusFilterId: $this->parc->id,
+        );
+        $this->assertTrue((bool) $acc['floor_window_changed_in_range']);
+        $this->assertSame(120, $acc['floor_submission_window_by_date']['2026-12-28']);
+        $this->assertSame(1440, $acc['floor_submission_window_by_date']['2026-12-29']);
+    }
 }

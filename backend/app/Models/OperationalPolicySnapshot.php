@@ -13,6 +13,8 @@ final class OperationalPolicySnapshot extends Model
         'effective_from',
         'policy_json',
         'wing_policies_json',
+        'penalty_rules_json',
+        'task_types_json',
         'created_by_user_id',
         'note',
     ];
@@ -23,6 +25,8 @@ final class OperationalPolicySnapshot extends Model
             'effective_from' => 'date',
             'policy_json' => 'array',
             'wing_policies_json' => 'array',
+            'penalty_rules_json' => 'array',
+            'task_types_json' => 'array',
         ];
     }
 
