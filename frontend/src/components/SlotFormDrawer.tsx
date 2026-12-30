@@ -263,16 +263,10 @@ export function SlotFormDrawer(props: SlotFormDrawerProps) {
         editingSlot
           ? `Edit Slot #${editingSlot.id}`
           : editingDprTask
-            ? `Edit DPR Slot #${editingDprTask.id}`
+            ? `Edit Slot #${editingDprTask.id}`
             : "Add Slot"
       }
-      subtitle={
-        editingDprTask
-          ? `Manual DPR · ${scheduleDate}`
-          : activeDiv
-            ? `${activeDiv.name} · ${scheduleDate}`
-            : scheduleDate
-      }
+      subtitle={activeDiv ? `${activeDiv.name} · ${scheduleDate}` : scheduleDate}
       widthClass="max-w-2xl"
     >
       {open && meta && (
@@ -829,7 +823,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
             </div>
           </div>
         )}
-        {activeDrawerDivision && !editingDprTask && (
+        {activeDrawerDivision && (
           <div>
             <label className="block text-xs font-semibold text-[#010440] mb-1">
               OCS Division / Wing
@@ -1600,11 +1594,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     ? "Save Room Break"
                     : isLunchBreak
                       ? "Save Lunch Break"
-                      : editingDprTask
-                        ? "Update DPR Slot"
-                        : canUseOcsApi
-                          ? "Save & Sync DPR"
-                          : "Save DPR Slot"}
+                      : canUseOcsApi
+                        ? "Save & Sync DPR"
+                        : "Save DPR Slot"}
               </button>
             </div>
           </div>
