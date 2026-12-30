@@ -1025,62 +1025,6 @@ export default function FacultyDprPage() {
                       type="button"
                       disabled={downloadingPdf !== null}
                       onClick={() => {
-                        setDownloadingPdf("daily");
-                        void downloadTeacherReportPdf(
-                          date,
-                          dpr.faculty.faculty_code,
-                          dpr.faculty.id,
-                          undefined,
-                          undefined,
-                          "timetable_daily"
-                        )
-                          .catch((err) =>
-                            setFormMsg(
-                              err instanceof Error
-                                ? err.message
-                                : "Failed to download Rectangular Daily Timetable PDF."
-                            )
-                          )
-                          .finally(() => setDownloadingPdf(null));
-                      }}
-                      title="Download 1-page printable Rectangular Daily Timetable PDF"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      {downloadingPdf === "daily" ? "Preparing..." : "Daily Rect PDF"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={downloadingPdf !== null}
-                      onClick={() => {
-                        setDownloadingPdf("weekly");
-                        void downloadTeacherReportPdf(
-                          date,
-                          dpr.faculty.faculty_code,
-                          dpr.faculty.id,
-                          undefined,
-                          undefined,
-                          "timetable_weekly"
-                        )
-                          .catch((err) =>
-                            setFormMsg(
-                              err instanceof Error
-                                ? err.message
-                                : "Failed to download Rectangular Weekly Grid PDF."
-                            )
-                          )
-                          .finally(() => setDownloadingPdf(null));
-                      }}
-                      title="Download printable A4 Portrait Rectangular Weekly Timetable PDF"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      {downloadingPdf === "weekly" ? "Preparing..." : "Weekly Rect PDF"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={downloadingPdf !== null}
-                      onClick={() => {
                         setDownloadingPdf("full");
                         void downloadTeacherReportPdf(
                           date,
@@ -1941,15 +1885,44 @@ export default function FacultyDprPage() {
                           )
                             .catch((err) =>
                               setFormMsg(
-                                err instanceof Error ? err.message : "Failed to download Daily DPR PDF."
+                                err instanceof Error
+                                  ? err.message
+                                  : "Failed to download Rectangular Daily Timetable PDF."
                               )
                             )
                             .finally(() => setDownloadingPdf(null));
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold btn-tactile disabled:opacity-60"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        {downloadingPdf === "daily" ? "Preparing..." : "Daily DPR PDF"}
+                        {downloadingPdf === "daily" ? "Preparing..." : "Daily Rect PDF"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf !== null}
+                        onClick={() => {
+                          setDownloadingPdf("weekly");
+                          void downloadTeacherReportPdf(
+                            date,
+                            dpr.faculty.faculty_code,
+                            dpr.faculty.id,
+                            undefined,
+                            undefined,
+                            "timetable_weekly"
+                          )
+                            .catch((err) =>
+                              setFormMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Failed to download Rectangular Weekly Grid PDF."
+                              )
+                            )
+                            .finally(() => setDownloadingPdf(null));
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-white hover:border-[#3B4FBF] text-[#010440] text-[11px] font-bold btn-tactile disabled:opacity-60"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {downloadingPdf === "weekly" ? "Preparing..." : "Weekly Rect PDF"}
                       </button>
                       <button
                         type="button"
