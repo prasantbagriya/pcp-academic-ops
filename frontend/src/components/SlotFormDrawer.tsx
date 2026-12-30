@@ -98,8 +98,12 @@ function resolveInitialFormValues(
 ) {
   const { editingSlot, editingDprTask } = props;
   if (editingSlot) {
+    const fallbackDiv =
+      !editingSlot.ocs_division_id && editingSlot.campus_id
+        ? meta.ocs_divisions.find((d) => d.campus_id === editingSlot.campus_id)?.id || 0
+        : 0;
     return {
-      divisionId: editingSlot.ocs_division_id || 0,
+      divisionId: editingSlot.ocs_division_id || fallbackDiv,
       buildingId: editingSlot.building_id,
       roomId: editingSlot.room_id || 0,
       facultyId: editingSlot.faculty_id ? String(editingSlot.faculty_id) : "",
@@ -405,7 +409,10 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const allowNoRoom = isBreakSlot || formTaskType !== "OFFLINE_CLASS" || !canUseOcsApi;
 
   const multiDatePreview = useMemo(() => {
-    const safeFrom = multiFrom && multiFrom >= todayIst ? multiFrom : todayIst;
+    if (!multiFrom) {
+      return { dates: [], truncated: false, rangeTooWide: false };
+    }
+    const safeFrom = multiFrom >= todayIst ? multiFrom : todayIst;
     return computeMatchingDates(safeFrom, multiTo, multiWeekdays);
   }, [multiFrom, multiTo, multiWeekdays, todayIst]);
 
@@ -419,7 +426,10 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const activeCampusId = activeDrawerDivision?.campus_id || meta.campuses[0]?.id || 0;
 
   useEffect(() => {
-    if (!activeTargetDate || activeCampusId <= 0) return;
+    if (!activeTargetDate || activeCampusId <= 0) {
+      const clearTimer = setTimeout(() => setCalendarDayLock(null), 0);
+      return () => clearTimeout(clearTimer);
+    }
     let cancelled = false;
     apiRequest<{ success: boolean; data: AcademicCalendarDayItem[] }>(
       `/governance/calendar-days?date_from=${encodeURIComponent(activeTargetDate)}&date_to=${encodeURIComponent(activeTargetDate)}&campus_id=${activeCampusId}`
@@ -452,7 +462,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           time_slots: Array<WingTimeSlotItem & { effective_from?: string | null; effective_to?: string | null }>;
         }>;
       };
-    }>(`/wing-config?campus_id=${activeCampusId}&date=${encodeURIComponent(activeTargetDate)}`)
+    }>(`/ocs/wing-config?campus_id=${activeCampusId}&date=${encodeURIComponent(activeTargetDate)}`)
       .then((res) => {
         if (cancelled) return;
         const row = res.data?.campuses?.find((c) => c.campus_id === activeCampusId);
@@ -462,6 +472,16 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           return true;
         });
         setDatedWingSlots(filtered);
+        if (isCreateMode && !isBreakSlot && filtered.length > 0) {
+          setFormStartTime((prevSt) => {
+            const keep = filtered.some((w) => w.start_time === prevSt);
+            return keep ? prevSt : filtered[0].start_time;
+          });
+          setFormEndTime((prevEn) => {
+            const keep = filtered.some((w) => w.end_time === prevEn);
+            return keep ? prevEn : filtered[0].end_time;
+          });
+        }
       })
       .catch(() => {
         if (!cancelled) setDatedWingSlots(null);
@@ -469,7 +489,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     return () => {
       cancelled = true;
     };
-  }, [activeCampusId, activeTargetDate, scheduleDate]);
+  }, [activeCampusId, activeTargetDate, scheduleDate, isCreateMode, isBreakSlot]);
 
   const taskTypeOptions = useMemo(() => {
     const active = (meta.task_types || []).filter((t) => {
@@ -753,6 +773,14 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   async function saveSlot(e: React.FormEvent) {
     e.preventDefault();
     if (!activeCampusId || saving) return;
+    if (calendarDayLock && (!canPlanFutureDates || planMode === "single")) {
+      setSlotFormErr(`Schedule is locked on ${activeTargetDate} (${calendarDayLock.day_type}: ${calendarDayLock.title}).`);
+      return;
+    }
+    if (!allowNoRoom && !isUnifiedRoomBreakManager && formRoomId <= 0) {
+      setSlotFormErr("Select a classroom/room before saving this offline class.");
+      return;
+    }
     if (formEndTime <= formStartTime) {
       setSlotFormErr("End time must be strictly after Start time.");
       return;
@@ -927,7 +955,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
             created: res.data.created || [],
             skipped: res.data.skipped || [],
           });
-          await onSaved(res.message);
+          if (res.data.created_count > 0) {
+            await onSaved(res.message);
+          }
         } else {
           onClose();
           await onSaved(res.message);
@@ -1108,7 +1138,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 {calendarDayLock.day_type} (Schedule Locked): {calendarDayLock.title}
               </strong>
               <div className="text-[11px] text-amber-900 mt-0.5">
-                New slots are blocked on {activeTargetDate} (existing records are preserved). To add a slot, turn OFF Lock Schedule in Academic Calendar or add a Working Override.
+                {isCreateMode ? "New slots are blocked" : "Slot changes are blocked"} on {activeTargetDate} (existing records are preserved). To proceed, turn OFF Lock Schedule in Academic Calendar or add a Working Override.
               </div>
             </div>
           </div>
@@ -1127,6 +1157,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   onClick={() => {
                     setPlanMode("single");
                     setBulkResult(null);
+                    setFormPlannedLectureId(0);
+                    setFormTopicName("");
                   }}
                   className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     planMode === "single"
@@ -1143,6 +1175,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                       effectiveDate && effectiveDate >= todayIst ? effectiveDate : todayIst;
                     setPlanMode("multi");
                     setBulkResult(null);
+                    setFormPlannedLectureId(0);
+                    setFormTopicName("");
                     setMultiFrom(startFrom);
                     setMultiTo((prev) =>
                       prev && prev >= startFrom ? prev : shiftDateYmd(startFrom, 6)
@@ -1164,12 +1198,18 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 <input
                   type="date"
                   value={effectiveDate}
-                  onChange={(e) => setEffectiveDate(e.target.value)}
+                  min={todayIst}
+                  onChange={(e) => {
+                    setBulkResult(null);
+                    setEffectiveDate(e.target.value);
+                  }}
                   className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
                 />
                 {effectiveDate !== scheduleDate && (
                   <span className="text-[11px] text-[#3B4FBF] font-semibold">
-                    Future/alternate date (saved as DRAFT; visible in Faculty DPR immediately)
+                    {effectiveDate < todayIst
+                      ? "Past date selected — choose today or an upcoming date"
+                      : "Future/alternate date (saved as DRAFT; visible in Faculty DPR immediately)"}
                   </span>
                 )}
               </div>
@@ -1253,6 +1293,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 const nextId = Number(e.target.value);
                 const nextDiv = meta.ocs_divisions.find((d) => d.id === nextId);
                 setFormDivisionId(nextId);
+                setFormPlannedLectureId(0);
+                setFormTopicName("");
+                setBulkResult(null);
                 setRbBuildingFilterId(0);
                 setRbSelectedRoomIds([]);
                 if (nextDiv) {
@@ -1671,6 +1714,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               onChange={(e) => {
                 const nextFacId = e.target.value;
                 setFormFacultyId(nextFacId);
+                setFormPlannedLectureId(0);
+                setFormTopicName("");
+                setBulkResult(null);
                 if (!isBreakSlot) {
                   const f = meta.faculty.find((item) => String(item.id) === nextFacId);
                   setFormSubject(f?.subject ? f.subject : "");
@@ -1731,7 +1777,11 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 <input
                   type="text"
                   value={formSubject}
-                  onChange={(e) => setFormSubject(e.target.value)}
+                  onChange={(e) => {
+                  setFormSubject(e.target.value);
+                  setFormPlannedLectureId(0);
+                  setBulkResult(null);
+                }}
                   placeholder="Physics"
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
                 />
@@ -1785,6 +1835,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 onChange={(e) => {
                   const nextId = Number(e.target.value);
                   setFormBatchId(nextId);
+                  setFormPlannedLectureId(0);
+                  setBulkResult(null);
                   if (nextId > 0) {
                     const picked = divisionBatches.find((b) => b.id === nextId);
                     if (picked) {
@@ -1814,6 +1866,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   onChange={(e) => {
                     setFormBatchId(-1);
                     setFormBatch(e.target.value);
+                    setFormPlannedLectureId(0);
+                    setBulkResult(null);
                   }}
                   placeholder="Enter batch or duty label (e.g. N-Striker Beta EM / Doubt Clearing)"
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
@@ -1868,6 +1922,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                                 setFormBatch(dp.batch_display);
                               }
                               if (dp.subject) setFormSubject(dp.subject);
+                              setFormPlannedLectureId(0);
+                              setBulkResult(null);
                             }}
                             className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-semibold btn-tactile ${
                               isCurrent
@@ -2107,6 +2163,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 type="submit"
                 disabled={
                   saving ||
+                  Boolean(calendarDayLock && (!canPlanFutureDates || planMode === "single")) ||
+                  (!allowNoRoom && !isUnifiedRoomBreakManager && formRoomId <= 0) ||
                   (canPlanFutureDates && planMode === "multi" && (multiDatePreview.dates.length === 0 || multiDatePreview.rangeTooWide)) ||
                   (!isUnifiedRoomBreakManager &&
                     !(canPlanFutureDates && planMode === "multi") &&

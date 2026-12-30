@@ -10,9 +10,12 @@ use App\Models\User;
 use App\Models\UserPasskey;
 use App\Services\AuthSecurityStateService;
 use App\Services\WebAuthnService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -83,10 +86,18 @@ final class PasskeyController extends Controller
 
         $validated = $request->validate([
             'device_name' => ['nullable', 'string', 'max:120'],
+            'current_password' => ['required', 'string', 'max:128'],
         ]);
 
         /** @var User $user */
         $user = $request->user();
+        if (! Hash::check((string) $validated['current_password'], (string) $user->password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Current password is incorrect. Confirm your password to register a passkey.',
+            ], 422);
+        }
+
         $activeCount = UserPasskey::query()
             ->where('user_id', $user->id)
             ->where('is_active', true)
@@ -205,42 +216,71 @@ final class PasskeyController extends Controller
         }
 
         $credHash = (string) $verify['credential_id_hash'];
-        if (UserPasskey::query()->where('credential_id_hash', $credHash)->exists()) {
+        $deviceName = trim((string) ($validated['device_name'] ?? $state['device_name'] ?? '')) ?: 'My Device';
+
+        try {
+            $txResult = DB::transaction(function () use ($user, $credHash, $verify, $deviceName, $request): array {
+                User::query()->whereKey($user->id)->lockForUpdate()->first();
+                $activeCount = UserPasskey::query()
+                    ->where('user_id', $user->id)
+                    ->where('is_active', true)
+                    ->count();
+                if ($activeCount >= self::MAX_ACTIVE_PER_USER) {
+                    return ['error' => response()->json([
+                        'success' => false,
+                        'message' => 'Maximum limit of 10 active passkeys reached. Remove an old device first.',
+                    ], 422)];
+                }
+
+                if (UserPasskey::query()->where('credential_id_hash', $credHash)->exists()) {
+                    return ['error' => response()->json([
+                        'success' => false,
+                        'message' => 'This passkey is already registered.',
+                    ], 409)];
+                }
+
+                $created = UserPasskey::query()->create([
+                    'user_id' => $user->id,
+                    'credential_id' => (string) $verify['credential_id'],
+                    'credential_id_hash' => $credHash,
+                    'public_key_pem' => (string) $verify['public_key_pem'],
+                    'cose_algorithm' => (int) $verify['cose_algorithm'],
+                    'sign_count' => (int) $verify['sign_count'],
+                    'aaguid' => $verify['aaguid'] ?? null,
+                    'transports' => $verify['transports'] ?? [],
+                    'device_name' => $deviceName,
+                    'user_agent' => substr((string) $request->userAgent(), 0, 255),
+                    'is_active' => true,
+                ]);
+
+                AuditTrail::query()->create([
+                    'actor_user_id' => $user->id,
+                    'entity_type' => 'UserPasskey',
+                    'entity_id' => $created->id,
+                    'action' => 'PASSKEY_REGISTERED',
+                    'old_values' => null,
+                    'new_values' => [
+                        'device_name' => $created->device_name,
+                        'algorithm' => $created->cose_algorithm === WebAuthnService::ALG_ES256 ? 'ES256' : 'RS256',
+                    ],
+                    'reason' => 'User registered a biometric/passkey credential',
+                    'created_at' => now(),
+                ]);
+
+                return ['passkey' => $created];
+            });
+        } catch (UniqueConstraintViolationException) {
             return response()->json([
                 'success' => false,
                 'message' => 'This passkey is already registered.',
             ], 409);
         }
 
-        $deviceName = trim((string) ($validated['device_name'] ?? $state['device_name'] ?? '')) ?: 'My Device';
-
-        $passkey = UserPasskey::query()->create([
-            'user_id' => $user->id,
-            'credential_id' => (string) $verify['credential_id'],
-            'credential_id_hash' => $credHash,
-            'public_key_pem' => (string) $verify['public_key_pem'],
-            'cose_algorithm' => (int) $verify['cose_algorithm'],
-            'sign_count' => (int) $verify['sign_count'],
-            'aaguid' => $verify['aaguid'] ?? null,
-            'transports' => $verify['transports'] ?? [],
-            'device_name' => $deviceName,
-            'user_agent' => substr((string) $request->userAgent(), 0, 255),
-            'is_active' => true,
-        ]);
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $user->id,
-            'entity_type' => 'UserPasskey',
-            'entity_id' => $passkey->id,
-            'action' => 'PASSKEY_REGISTERED',
-            'old_values' => null,
-            'new_values' => [
-                'device_name' => $passkey->device_name,
-                'algorithm' => $passkey->cose_algorithm === WebAuthnService::ALG_ES256 ? 'ES256' : 'RS256',
-            ],
-            'reason' => 'User registered a biometric/passkey credential',
-            'created_at' => now(),
-        ]);
+        if (isset($txResult['error'])) {
+            return $txResult['error'];
+        }
+        /** @var UserPasskey $passkey */
+        $passkey = $txResult['passkey'];
 
         return response()->json([
             'success' => true,
@@ -258,19 +298,30 @@ final class PasskeyController extends Controller
         ], 201);
     }
 
-    public function destroy(Request $request, UserPasskey $passkey): JsonResponse
+    public function destroy(Request $request, int $passkey): JsonResponse
     {
-        /** @var User $user */
-        $user = $request->user();
-        if ((int) $passkey->user_id !== (int) $user->id) {
+        if (! Schema::hasTable('user_passkeys')) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: you can only remove your own passkeys.',
-            ], 403);
+                'message' => 'Passkey database table is not migrated yet.',
+            ], 503);
         }
 
-        if ($passkey->is_active) {
-            $passkey->update([
+        /** @var User $user */
+        $user = $request->user();
+        $row = UserPasskey::query()
+            ->where('id', $passkey)
+            ->where('user_id', $user->id)
+            ->first();
+        if ($row === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Passkey not found.',
+            ], 404);
+        }
+
+        if ($row->is_active) {
+            $row->update([
                 'is_active' => false,
                 'revoked_at' => now(),
                 'revoked_reason' => 'USER_REVOKED',
@@ -279,11 +330,11 @@ final class PasskeyController extends Controller
             AuditTrail::query()->create([
                 'actor_user_id' => $user->id,
                 'entity_type' => 'UserPasskey',
-                'entity_id' => $passkey->id,
+                'entity_id' => $row->id,
                 'action' => 'PASSKEY_REVOKED',
                 'old_values' => ['is_active' => true],
                 'new_values' => ['is_active' => false, 'revoked_reason' => 'USER_REVOKED'],
-                'reason' => "User removed passkey \"{$passkey->device_name}\"",
+                'reason' => "User removed passkey \"{$row->device_name}\"",
                 'created_at' => now(),
             ]);
         }
@@ -363,7 +414,9 @@ final class PasskeyController extends Controller
             ], 422);
         }
 
-        $rawCredId = WebAuthnService::b64uDecode((string) ($validated['credential']['rawId'] ?? $validated['credential']['id']));
+        $rawIdInput = trim((string) ($validated['credential']['rawId'] ?? ''));
+        $credIdStr = $rawIdInput !== '' ? $rawIdInput : (string) $validated['credential']['id'];
+        $rawCredId = WebAuthnService::b64uDecode($credIdStr);
         if ($rawCredId === '') {
             return response()->json([
                 'success' => false,
@@ -372,104 +425,116 @@ final class PasskeyController extends Controller
         }
 
         $credHash = hash('sha256', $rawCredId);
-        $passkey = UserPasskey::query()
-            ->with(['user.campus', 'user.faculty.homeCampus'])
-            ->where('credential_id_hash', $credHash)
-            ->where('is_active', true)
-            ->whereNull('revoked_at')
-            ->first();
-
-        if ($passkey === null || $passkey->user === null) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No active passkey found for this device. Please sign in with your password.',
-            ], 401);
-        }
-
-        $user = $passkey->user;
         $hasSecurityCols = Schema::hasColumn('users', 'locked_until');
-        $activeLockUntil = $this->securityState->activeLoginLockUntil($user, $request, $hasSecurityCols);
-        if ($activeLockUntil !== null) {
-            $minsLeft = max(1, (int) ceil(now()->diffInSeconds($activeLockUntil) / 60));
 
-            return response()->json([
-                'success' => false,
-                'code' => 'ACCOUNT_LOCKED',
-                'message' => "Account temporarily locked. Try again in {$minsLeft} minute(s) or reset your password.",
-                'data' => [
-                    'locked_until' => $activeLockUntil->toIso8601String(),
-                    'retry_after_minutes' => $minsLeft,
-                ],
-            ], 423);
-        }
+        $tx = DB::transaction(function () use ($credHash, $validated, $state, $request, $hasSecurityCols): array {
+            $passkey = UserPasskey::query()
+                ->with(['user.campus', 'user.faculty.homeCampus'])
+                ->where('credential_id_hash', $credHash)
+                ->where('is_active', true)
+                ->whereNull('revoked_at')
+                ->lockForUpdate()
+                ->first();
 
-        if (! $user->is_active) {
-            $user->tokens()->delete();
-            UserPasskey::revokeAllForUser($user->id, 'ACCOUNT_DEACTIVATED');
-
-            return response()->json([
-                'success' => false,
-                'message' => 'This account is deactivated. Please contact Super Admin.',
-            ], 403);
-        }
-
-        $verify = $this->webAuthn->verifyAssertion(
-            passkey: $passkey,
-            credential: $validated['credential'],
-            expectedChallengeB64u: (string) $state['challenge'],
-            expectedRpId: (string) $state['rp_id'],
-            allowedOrigins: $this->webAuthn->allowedOrigins($request),
-        );
-
-        if (! $verify['ok']) {
-            if (($verify['code'] ?? '') === 'CLONE_DETECTED') {
-                Log::warning('webauthn_clone_detected', [
-                    'user_id' => $user->id,
-                    'passkey_id' => $passkey->id,
-                ]);
-                $passkey->update([
-                    'is_active' => false,
-                    'revoked_at' => now(),
-                    'revoked_reason' => 'CLONE_DETECTED',
-                ]);
-                AuditTrail::query()->create([
-                    'actor_user_id' => $user->id,
-                    'entity_type' => 'UserPasskey',
-                    'entity_id' => $passkey->id,
-                    'action' => 'PASSKEY_CLONE_DETECTED',
-                    'old_values' => ['sign_count' => $passkey->sign_count],
-                    'new_values' => ['is_active' => false],
-                    'reason' => 'Signature counter rollback detected; passkey revoked automatically.',
-                    'created_at' => now(),
-                ]);
+            if ($passkey === null || $passkey->user === null) {
+                return ['error' => response()->json([
+                    'success' => false,
+                    'message' => 'No active passkey found for this device. Please sign in with your password.',
+                ], 401)];
             }
 
-            return response()->json([
-                'success' => false,
-                'message' => $verify['error'] ?? 'Passkey sign-in failed.',
-            ], 401);
+            $user = $passkey->user;
+
+            // Verify cryptographic assertion FIRST before exposing account lock/deactivation state or mutating records.
+            $verify = $this->webAuthn->verifyAssertion(
+                passkey: $passkey,
+                credential: $validated['credential'],
+                expectedChallengeB64u: (string) $state['challenge'],
+                expectedRpId: (string) $state['rp_id'],
+                allowedOrigins: $this->webAuthn->allowedOrigins($request),
+            );
+
+            if (! $verify['ok']) {
+                if (($verify['code'] ?? '') === 'CLONE_DETECTED') {
+                    Log::warning('webauthn_clone_detected', [
+                        'user_id' => $user->id,
+                        'passkey_id' => $passkey->id,
+                    ]);
+                    $passkey->update([
+                        'is_active' => false,
+                        'revoked_at' => now(),
+                        'revoked_reason' => 'CLONE_DETECTED',
+                    ]);
+                    AuditTrail::query()->create([
+                        'actor_user_id' => $user->id,
+                        'entity_type' => 'UserPasskey',
+                        'entity_id' => $passkey->id,
+                        'action' => 'PASSKEY_CLONE_DETECTED',
+                        'old_values' => ['sign_count' => $passkey->sign_count],
+                        'new_values' => ['is_active' => false],
+                        'reason' => 'Signature counter rollback detected; passkey revoked automatically.',
+                        'created_at' => now(),
+                    ]);
+                }
+
+                return ['error' => response()->json([
+                    'success' => false,
+                    'message' => $verify['error'] ?? 'Passkey sign-in failed.',
+                ], 401)];
+            }
+
+            $activeLockUntil = $this->securityState->activeLoginLockUntil($user, $request, $hasSecurityCols);
+            if ($activeLockUntil !== null) {
+                $minsLeft = max(1, (int) ceil(now()->diffInSeconds($activeLockUntil) / 60));
+
+                return ['error' => response()->json([
+                    'success' => false,
+                    'code' => 'ACCOUNT_LOCKED',
+                    'message' => "Account temporarily locked. Try again in {$minsLeft} minute(s) or reset your password.",
+                    'data' => [
+                        'locked_until' => $activeLockUntil->toIso8601String(),
+                        'retry_after_minutes' => $minsLeft,
+                    ],
+                ], 423)];
+            }
+
+            if (! $user->is_active) {
+                $user->tokens()->delete();
+                UserPasskey::revokeAllForUser($user->id, 'ACCOUNT_DEACTIVATED');
+
+                return ['error' => response()->json([
+                    'success' => false,
+                    'message' => 'This account is deactivated. Please contact Super Admin.',
+                ], 403)];
+            }
+
+            $passkey->update([
+                'sign_count' => (int) $verify['sign_count'],
+                'last_used_at' => now(),
+            ]);
+
+            $this->securityState->clearLoginLockoutState($user, $request, $hasSecurityCols);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'UserPasskey',
+                'entity_id' => $passkey->id,
+                'action' => 'PASSKEY_LOGIN',
+                'old_values' => null,
+                'new_values' => ['device_name' => $passkey->device_name],
+                'reason' => 'Signed in via verified biometric/passkey assertion',
+                'created_at' => now(),
+            ]);
+
+            return ['user' => $user];
+        });
+
+        if (isset($tx['error'])) {
+            return $tx['error'];
         }
-
-        $passkey->update([
-            'sign_count' => (int) $verify['sign_count'],
-            'last_used_at' => now(),
-        ]);
-
-        $this->securityState->clearLoginLockoutState($user, $request, $hasSecurityCols);
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $user->id,
-            'entity_type' => 'UserPasskey',
-            'entity_id' => $passkey->id,
-            'action' => 'PASSKEY_LOGIN',
-            'old_values' => null,
-            'new_values' => ['device_name' => $passkey->device_name],
-            'reason' => 'Signed in via verified biometric/passkey assertion',
-            'created_at' => now(),
-        ]);
 
         $deviceName = (string) ($validated['device_name'] ?? 'pcp-passkey-client');
 
-        return app(AuthController::class)->completeLoginSession($request, $user, $deviceName);
+        return app(AuthController::class)->completeLoginSession($request, $tx['user'], $deviceName, true);
     }
 }

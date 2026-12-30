@@ -44,6 +44,8 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
   const [webAuthnReady, setWebAuthnReady] = useState(false);
   const [platformBio, setPlatformBio] = useState(false);
   const [deviceName, setDeviceName] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PasskeyItem | null>(null);
@@ -68,9 +70,15 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
         if (cancelled) return;
         setServerEnabled(data.enabled);
         setPasskeys(data.passkeys || []);
+        setLoadError(null);
       })
-      .catch(() => {
-        // keep silent if table unavailable on legacy environment
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : "Could not load registered passkeys."
+        );
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -93,11 +101,16 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
 
   async function handleAddPasskey(e: React.FormEvent) {
     e.preventDefault();
+    if (!confirmPassword) {
+      setMsg({ type: "err", text: "Enter your current password to register a new passkey." });
+      return;
+    }
     setBusy(true);
     setMsg(null);
     try {
-      const created = await registerPasskey(deviceName);
+      const created = await registerPasskey(deviceName, confirmPassword);
       setPasskeys((prev) => [created, ...prev]);
+      setConfirmPassword("");
       setMsg({
         type: "ok",
         text: `Passkey "${created.device_name}" registered. You can now sign in with your fingerprint, Face ID, or device PIN.`,
@@ -246,7 +259,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
           This browser does not support WebAuthn passkeys. Open PCP Academic Ops in Chrome, Edge, or Safari over HTTPS to enable Fingerprint / Face ID login.
         </div>
       ) : (
-        <form onSubmit={handleAddPasskey} className="flex flex-col sm:flex-row gap-2 text-xs">
+        <form onSubmit={handleAddPasskey} className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
           <input
             type="text"
             maxLength={120}
@@ -254,11 +267,21 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
             onChange={(e) => setDeviceName(e.target.value)}
             placeholder="Device name (e.g. My Android Phone)"
             aria-label="Passkey device name"
-            className="flex-1 px-3 py-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
+            className="px-3 py-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
+          />
+          <input
+            type="password"
+            autoComplete="current-password"
+            maxLength={128}
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Current password (required)"
+            aria-label="Current password to register passkey"
+            className="px-3 py-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
           />
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || !confirmPassword || Boolean(loadError)}
             className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60 whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -278,6 +301,33 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
       <div className="space-y-2">
         {loading ? (
           <div className="text-xs text-slate-500 py-2">Loading registered passkeys...</div>
+        ) : loadError ? (
+          <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                setLoadError(null);
+                void listPasskeys()
+                  .then((data) => {
+                    setServerEnabled(data.enabled);
+                    setPasskeys(data.passkeys || []);
+                  })
+                  .catch((err) =>
+                    setLoadError(
+                      err instanceof ApiError || err instanceof Error
+                        ? err.message
+                        : "Could not load registered passkeys."
+                    )
+                  )
+                  .finally(() => setLoading(false));
+              }}
+              className="px-2 py-1 rounded border border-rose-300 bg-white text-[11px] font-semibold text-rose-800 whitespace-nowrap"
+            >
+              Retry
+            </button>
+          </div>
         ) : passkeys.length === 0 ? (
           <div className="p-3 rounded-md bg-[#F6F8FA] border border-dashed border-slate-300 text-xs text-slate-500 text-center">
             No passkeys registered yet. Your password login continues to work normally.

@@ -431,6 +431,7 @@ final class OcsMatrixController extends Controller
                 'emp_code' => $s->faculty?->emp_code,
                 'subject' => $s->subject,
                 'topic_name' => $s->topic_name,
+                'planned_dsp_lecture_id' => $s->planned_dsp_lecture_id,
                 'task_type' => $s->task_type,
                 'is_self_study' => (bool) $s->is_self_study,
                 'task_label' => TaskTypeOption::labelFor($s->task_type),
@@ -737,11 +738,17 @@ final class OcsMatrixController extends Controller
                 return $facultyErr;
             }
         }
+        if (! empty($data['substitute_faculty_id'])) {
+            $execCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
+            if ($subErr = $this->validateFacultyAssignmentEligibility((int) $data['substitute_faculty_id'], (int) $data['campus_id'], $execCampusId)) {
+                return $subErr;
+            }
+        }
 
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskTypeOption::normalizeCode($data['task_type']);
-        if (! empty($data['faculty_id']) && $taskType !== 'LUNCH_BREAK') {
+        if (! empty($data['faculty_id']) && ! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
             $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $data['schedule_date'], $startTime, $endTime);
             if ($activeLeave !== null) {
                 return response()->json([
@@ -757,7 +764,13 @@ final class OcsMatrixController extends Controller
             }
         }
 
-        if (! empty($data['substitute_faculty_id']) && $taskType !== 'LUNCH_BREAK') {
+        if (! empty($data['substitute_faculty_id']) && ! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
+            if (! empty($data['faculty_id']) && (int) $data['substitute_faculty_id'] === (int) $data['faculty_id']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Substitute faculty must be different from the assigned faculty.',
+                ], 422);
+            }
             $subLeave = $this->leaveService->activeFacultyLeave((int) $data['substitute_faculty_id'], $data['schedule_date'], $startTime, $endTime);
             if ($subLeave !== null) {
                 return response()->json([
@@ -782,10 +795,12 @@ final class OcsMatrixController extends Controller
         $viewerWingId = $request->user()->wingRestrictedCampusId();
         $allowClash = (bool) ($data['allow_clash'] ?? false);
 
-        $resolvedPlanned = $this->resolveValidatedPlannedLecture(
-            isset($data['planned_dsp_lecture_id']) ? (int) $data['planned_dsp_lecture_id'] : null,
-            (int) $data['campus_id'],
-        );
+        $resolvedPlanned = in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
+            ? ['id' => null, 'topic_label' => null]
+            : $this->resolveValidatedPlannedLecture(
+                isset($data['planned_dsp_lecture_id']) ? (int) $data['planned_dsp_lecture_id'] : null,
+                (int) $data['campus_id'],
+            );
         if (isset($resolvedPlanned['error'])) {
             return $resolvedPlanned['error'];
         }
@@ -964,22 +979,34 @@ final class OcsMatrixController extends Controller
         }
 
         $incomingFacId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
+        $incomingSubId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
         if ($incomingFacId !== null) {
             $execCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
             if ($facultyErr = $this->validateFacultyAssignmentEligibility($incomingFacId, (int) $data['campus_id'], $execCampusId)) {
                 return $facultyErr;
             }
         }
+        if ($incomingSubId !== null) {
+            $execCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
+            if ($subErr = $this->validateFacultyAssignmentEligibility($incomingSubId, (int) $data['campus_id'], $execCampusId)) {
+                return $subErr;
+            }
+            if ($incomingFacId !== null && $incomingSubId === $incomingFacId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Substitute faculty must be different from the assigned faculty.',
+                ], 422);
+            }
+        }
 
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskTypeOption::normalizeCode($data['task_type']);
-        $incomingSubId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
         $keepingAbsentOriginal = $incomingFacId !== null
             && $incomingFacId === $ocsSlot->faculty_id
             && $incomingSubId !== null
             && $incomingSubId !== $incomingFacId;
-        if ($incomingFacId !== null && $taskType !== 'LUNCH_BREAK' && ! $keepingAbsentOriginal) {
+        if ($incomingFacId !== null && ! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true) && ! $keepingAbsentOriginal) {
             $activeLeave = $this->leaveService->activeFacultyLeave($incomingFacId, $data['schedule_date'], $startTime, $endTime);
             if ($activeLeave !== null) {
                 return response()->json([
@@ -995,7 +1022,7 @@ final class OcsMatrixController extends Controller
             }
         }
 
-        if ($incomingSubId !== null && $taskType !== 'LUNCH_BREAK') {
+        if ($incomingSubId !== null && ! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
             $subLeave = $this->leaveService->activeFacultyLeave($incomingSubId, $data['schedule_date'], $startTime, $endTime);
             if ($subLeave !== null) {
                 return response()->json([
@@ -1108,21 +1135,32 @@ final class OcsMatrixController extends Controller
                 }
 
                 $wasPublished = $oldSlot->status === ScheduleStatus::PUBLISHED || $oldSlot->published_at !== null || $lockedSlot->status === ScheduleStatus::PUBLISHED || $lockedSlot->published_at !== null;
-                $updPlannedLectureId = array_key_exists('planned_dsp_lecture_id', $data)
-                    ? ($data['planned_dsp_lecture_id'] ? (int) $data['planned_dsp_lecture_id'] : null)
-                    : $lockedSlot->planned_dsp_lecture_id;
-                $updTopicName = array_key_exists('topic_name', $data)
-                    ? (trim((string) ($data['topic_name'] ?? '')) !== '' ? trim((string) $data['topic_name']) : null)
-                    : $lockedSlot->topic_name;
-                if ($updPlannedLectureId !== null && (array_key_exists('planned_dsp_lecture_id', $data) || $updTopicName === null)) {
+                $isBreakType = in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true);
+                $campusChanged = (int) $data['campus_id'] !== (int) $lockedSlot->campus_id;
+                $explicitlyPassedLec = array_key_exists('planned_dsp_lecture_id', $data);
+                $updPlannedLectureId = $isBreakType
+                    ? null
+                    : ($explicitlyPassedLec
+                        ? ($data['planned_dsp_lecture_id'] ? (int) $data['planned_dsp_lecture_id'] : null)
+                        : ($campusChanged ? null : $lockedSlot->planned_dsp_lecture_id));
+                $explicitlyPassedTopic = array_key_exists('topic_name', $data);
+                $updTopicName = $isBreakType
+                    ? null
+                    : ($explicitlyPassedTopic
+                        ? (trim((string) ($data['topic_name'] ?? '')) !== '' ? trim((string) $data['topic_name']) : null)
+                        : $lockedSlot->topic_name);
+                if ($updPlannedLectureId !== null && ($explicitlyPassedLec || $campusChanged || ($updTopicName === null && ! $explicitlyPassedTopic))) {
                     $lecCheck = $this->resolveValidatedPlannedLecture($updPlannedLectureId, (int) $data['campus_id']);
                     if (isset($lecCheck['error'])) {
                         return $lecCheck['error'];
                     }
-                    if ($updTopicName === null) {
+                    if ($updTopicName === null && ! $explicitlyPassedTopic) {
+                        $updTopicName = $lecCheck['topic_label'];
+                    } elseif ($updTopicName === null && $explicitlyPassedLec && (int) $updPlannedLectureId !== (int) $lockedSlot->planned_dsp_lecture_id) {
                         $updTopicName = $lecCheck['topic_label'];
                     }
                 }
+                $previousSlotDate = $lockedSlot->schedule_date->toDateString();
                 $lockedSlot->update([
                     'ocs_division_id' => $resolvedMeta['ocs_division_id'] ?? $lockedSlot->ocs_division_id,
                     'schedule_date' => $data['schedule_date'],
@@ -1155,6 +1193,9 @@ final class OcsMatrixController extends Controller
                 ]);
 
                 $dprTask = $this->syncService->syncSlot($lockedSlot->fresh());
+                if ($data['schedule_date'] !== $previousSlotDate) {
+                    $this->clashService->recomputeForDate($previousSlotDate);
+                }
                 $freshSlot = $lockedSlot->fresh(['faculty.user', 'substituteFaculty', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
                 $newLocation = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
@@ -1445,9 +1486,22 @@ final class OcsMatrixController extends Controller
         $divisionId = isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null;
         $campusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
         $buildingCode = $data['building_code'] ?? null;
+        $dayCount = (int) ($data['days'] ?? 7);
 
-        if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode, $data['target_week_start'])) {
-            return $denied;
+        $srcBaseCheck = Carbon::createFromFormat('Y-m-d', $data['source_week_start']);
+        $tgtBaseCheck = Carbon::createFromFormat('Y-m-d', $data['target_week_start']);
+        if (! $srcBaseCheck || ! $tgtBaseCheck || (int) abs($srcBaseCheck->diffInDays($tgtBaseCheck, false)) < $dayCount) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Source and target week ranges cannot overlap. Choose a non-overlapping target week.',
+            ], 422);
+        }
+
+        for ($offset = 0; $offset < $dayCount; $offset++) {
+            $tDateCheck = $tgtBaseCheck->copy()->addDays($offset)->toDateString();
+            if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode, $tDateCheck)) {
+                return $denied;
+            }
         }
 
         $wingCampusId = $request->user()->wingRestrictedCampusId();
@@ -1460,7 +1514,7 @@ final class OcsMatrixController extends Controller
             buildingCode: $buildingCode,
             mode: $data['mode'] ?? 'REPLACE_SCOPE',
             forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
-            days: (int) ($data['days'] ?? 7),
+            days: $dayCount,
         );
 
         return response()->json([
@@ -1481,6 +1535,8 @@ final class OcsMatrixController extends Controller
         }
         TaskTypeOption::ensureDefaults();
 
+        $taskTypeNorm = TaskTypeOption::normalizeCode((string) $request->input('task_type', ''));
+        $isBreakBulk = in_array($taskTypeNorm, ['LUNCH_BREAK', 'ROOM_BREAK'], true);
         $data = $request->validate([
             'dates' => ['nullable', 'array', 'min:1', 'max:31'],
             'dates.*' => ['date_format:Y-m-d'],
@@ -1490,7 +1546,7 @@ final class OcsMatrixController extends Controller
             'weekdays.*' => ['integer', 'min:1', 'max:7'],
             'ocs_division_id' => ['nullable', 'integer', 'exists:ocs_divisions,id'],
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
-            'building_id' => ['required', 'integer', 'exists:buildings,id'],
+            'building_id' => [$taskTypeNorm === 'LUNCH_BREAK' ? 'nullable' : 'required', 'integer', 'exists:buildings,id'],
             'room_id' => ['nullable', 'integer', 'exists:rooms,id'],
             'batch_id' => ['nullable', 'integer', 'exists:batches,id'],
             'batch_display' => ['nullable', 'string', 'max:128'],
@@ -1509,55 +1565,90 @@ final class OcsMatrixController extends Controller
             'allow_clash' => ['nullable', 'boolean'],
         ]);
 
-        $targetDates = $this->expandPlanningDates($data);
-        if (isset($targetDates['error'])) {
-            return $targetDates['error'];
-        }
-        $dates = $targetDates['dates'];
-
-        if ($denied = $this->enforceWingScope($request->user(), (int) $data['campus_id'], isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null)) {
-            return $denied;
-        }
-        if (! $this->validateLocationHierarchy($data)) {
+        if ($taskTypeNorm === 'ROOM_BREAK') {
             return response()->json([
                 'success' => false,
-                'message' => 'Building/Room does not belong to the specified Campus.',
+                'message' => 'Use Room Breaks manager to configure classroom breaks.',
             ], 422);
         }
+
+        $targetPairs = $this->expandPlanningDates($data);
+        if (isset($targetPairs['error'])) {
+            return $targetPairs['error'];
+        }
+        $dateLecturePairs = $targetPairs['pairs'];
+        $dates = array_column($dateLecturePairs, 'date');
+
+        $execCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
+        foreach ($dates as $checkDate) {
+            if ($denied = $this->enforceWingScope($request->user(), (int) $data['campus_id'], isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null, null, $checkDate)) {
+                return $denied;
+            }
+            if ($execCampusId !== (int) $data['campus_id']) {
+                if ($deniedExec = $this->enforceWingScope($request->user(), $execCampusId, null, null, $checkDate)) {
+                    return $deniedExec;
+                }
+            }
+        }
+        if ($taskTypeNorm !== 'LUNCH_BREAK' || ! empty($data['building_id'])) {
+            if (! $this->validateLocationHierarchy($data)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Building/Room does not belong to the specified Campus.',
+                ], 422);
+            }
+        }
         if (! empty($data['faculty_id'])) {
-            $execCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
             if ($facultyErr = $this->validateFacultyAssignmentEligibility((int) $data['faculty_id'], (int) $data['campus_id'], $execCampusId)) {
                 return $facultyErr;
             }
         }
+        if (! empty($data['substitute_faculty_id'])) {
+            if ($subErr = $this->validateFacultyAssignmentEligibility((int) $data['substitute_faculty_id'], (int) $data['campus_id'], $execCampusId)) {
+                return $subErr;
+            }
+            if (! empty($data['faculty_id']) && (int) $data['substitute_faculty_id'] === (int) $data['faculty_id']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Substitute faculty must be different from the assigned faculty.',
+                ], 422);
+            }
+        }
 
-        $plannedIds = array_values($data['planned_lecture_ids'] ?? []);
         $plannedLookup = [];
-        foreach ($plannedIds as $rawId) {
-            $lid = $rawId ? (int) $rawId : null;
-            if ($lid === null || isset($plannedLookup[$lid])) {
-                continue;
+        if (! $isBreakBulk) {
+            foreach ($dateLecturePairs as $pair) {
+                $lid = $pair['lecture_id'];
+                if ($lid === null || isset($plannedLookup[$lid])) {
+                    continue;
+                }
+                $check = $this->resolveValidatedPlannedLecture($lid, (int) $data['campus_id']);
+                if (isset($check['error'])) {
+                    return $check['error'];
+                }
+                $plannedLookup[$lid] = $check;
             }
-            $check = $this->resolveValidatedPlannedLecture($lid, (int) $data['campus_id']);
-            if (isset($check['error'])) {
-                return $check['error'];
-            }
-            $plannedLookup[$lid] = $check;
         }
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
-        $taskType = TaskTypeOption::normalizeCode($data['task_type']);
+        $taskType = $taskTypeNorm;
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
         $resolvedMeta = $this->resolveBatchAndSubject($data);
         $allowClash = (bool) ($data['allow_clash'] ?? false);
         $calendarService = app(\App\Services\AcademicCalendarService::class);
+        $defaultBldId = ! empty($data['building_id'])
+            ? (int) $data['building_id']
+            : (int) (Building::query()->where('campus_id', (int) $data['campus_id'])->orderBy('id')->value('id') ?? 0);
 
         $created = [];
         $skipped = [];
         $lecIdx = 0;
         $todayIst = now('Asia/Kolkata')->toDateString();
+        $orderedLecIds = array_values(array_map(static fn ($v): ?int => $v ? (int) $v : null, $data['planned_lecture_ids'] ?? []));
+        $isExplicitDatesMode = ! empty($data['dates']) && is_array($data['dates']);
 
-        foreach ($dates as $targetDate) {
+        foreach ($dateLecturePairs as $pair) {
+            $targetDate = $pair['date'];
             if ($targetDate < $todayIst) {
                 $skipped[] = ['date' => $targetDate, 'reason_code' => 'PAST_DATE', 'reason' => 'Past date skipped (planning only assigns today or upcoming dates)'];
 
@@ -1570,103 +1661,139 @@ final class OcsMatrixController extends Controller
                 continue;
             }
 
-            if (! empty($data['faculty_id']) && $taskType !== 'LUNCH_BREAK') {
-                $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $targetDate, $startTime, $endTime);
-                if ($activeLeave !== null) {
-                    $skipped[] = ['date' => $targetDate, 'reason_code' => 'FACULTY_ON_LEAVE', 'reason' => "Teacher on {$activeLeave->leave_type} leave"];
-
-                    continue;
+            $outcome = Cache::lock("ocs_slot_write_{$targetDate}", 10)->block(5, function () use (
+                $request,
+                $data,
+                $targetDate,
+                $pair,
+                $isExplicitDatesMode,
+                $orderedLecIds,
+                &$lecIdx,
+                $isBreakBulk,
+                $plannedLookup,
+                $startTime,
+                $endTime,
+                $duration,
+                $taskType,
+                $resolvedMeta,
+                $allowClash,
+                $defaultBldId,
+                $execCampusId,
+            ): array {
+                if (! empty($data['faculty_id']) && ! $isBreakBulk) {
+                    $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $targetDate, $startTime, $endTime);
+                    if ($activeLeave !== null) {
+                        return ['skip' => ['date' => $targetDate, 'reason_code' => 'FACULTY_ON_LEAVE', 'reason' => "Teacher on {$activeLeave->leave_type} leave"]];
+                    }
                 }
-            }
-            if (! empty($data['substitute_faculty_id']) && $taskType !== 'LUNCH_BREAK') {
-                $subLeave = $this->leaveService->activeFacultyLeave((int) $data['substitute_faculty_id'], $targetDate, $startTime, $endTime);
-                if ($subLeave !== null) {
-                    $skipped[] = ['date' => $targetDate, 'reason_code' => 'SUBSTITUTE_ON_LEAVE', 'reason' => "Substitute on {$subLeave->leave_type} leave"];
-
-                    continue;
+                if (! empty($data['substitute_faculty_id']) && ! $isBreakBulk) {
+                    $subLeave = $this->leaveService->activeFacultyLeave((int) $data['substitute_faculty_id'], $targetDate, $startTime, $endTime);
+                    if ($subLeave !== null) {
+                        return ['skip' => ['date' => $targetDate, 'reason_code' => 'SUBSTITUTE_ON_LEAVE', 'reason' => "Substitute on {$subLeave->leave_type} leave"]];
+                    }
                 }
-            }
 
-            $clash = $this->clashService->detectForCandidate(
-                scheduleDate: $targetDate,
-                facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
-                campusId: (int) $data['campus_id'],
-                buildingId: (int) $data['building_id'],
-                roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
-                startTime: $startTime,
-                endTime: $endTime,
-                taskType: $taskType,
-                batchId: $resolvedMeta['batch_id'],
-                batchDisplay: $resolvedMeta['batch_display'],
-            );
-            if (! empty($clash['faculty_clashes'])) {
-                $skipped[] = ['date' => $targetDate, 'reason_code' => 'FACULTY_CLASH', 'reason' => 'Teacher time overlap'];
+                $clash = $this->clashService->detectForCandidate(
+                    scheduleDate: $targetDate,
+                    facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
+                    campusId: (int) $data['campus_id'],
+                    buildingId: $defaultBldId > 0 ? $defaultBldId : null,
+                    roomId: $taskType === 'LUNCH_BREAK' ? null : (isset($data['room_id']) ? (int) $data['room_id'] : null),
+                    startTime: $startTime,
+                    endTime: $endTime,
+                    taskType: $taskType,
+                    batchId: $resolvedMeta['batch_id'],
+                    batchDisplay: $resolvedMeta['batch_display'],
+                );
+                if (! empty($clash['faculty_clashes'])) {
+                    return ['skip' => ['date' => $targetDate, 'reason_code' => 'FACULTY_CLASH', 'reason' => 'Teacher time overlap']];
+                }
+                if ($clash['has_clash'] && ! $allowClash) {
+                    return ['skip' => ['date' => $targetDate, 'reason_code' => 'CLASH', 'reason' => 'Room or batch clash']];
+                }
 
-                continue;
-            }
-            if ($clash['has_clash'] && ! $allowClash) {
-                $skipped[] = ['date' => $targetDate, 'reason_code' => 'CLASH', 'reason' => 'Room or batch clash'];
+                $rawLecId = $isBreakBulk
+                    ? null
+                    : ($isExplicitDatesMode ? ($orderedLecIds[$lecIdx] ?? null) : $pair['lecture_id']);
+                $resolvedPlanned = $rawLecId !== null ? ($plannedLookup[$rawLecId] ?? ['id' => null, 'topic_label' => null]) : ['id' => null, 'topic_label' => null];
+                $topicName = $isBreakBulk
+                    ? null
+                    : (isset($data['topic_name']) && trim((string) $data['topic_name']) !== ''
+                        ? trim((string) $data['topic_name'])
+                        : ($resolvedPlanned['topic_label'] ?? null));
+                $dateObj = Carbon::createFromFormat('Y-m-d', $targetDate);
 
-                continue;
-            }
+                $slot = DB::transaction(function () use ($request, $data, $targetDate, $dateObj, $resolvedMeta, $startTime, $endTime, $duration, $taskType, $resolvedPlanned, $topicName, $clash, $allowClash, $defaultBldId, $execCampusId): OcsSlot {
+                    $createdSlot = OcsSlot::query()->create([
+                        'ocs_division_id' => $resolvedMeta['ocs_division_id'],
+                        'schedule_date' => $targetDate,
+                        'weekday' => $dateObj ? $dateObj->dayOfWeekIso : 1,
+                        'campus_id' => (int) $data['campus_id'],
+                        'building_id' => $defaultBldId > 0 ? $defaultBldId : null,
+                        'room_id' => $taskType === 'LUNCH_BREAK' ? null : ($data['room_id'] ?? null),
+                        'batch_id' => $resolvedMeta['batch_id'],
+                        'batch_display' => $resolvedMeta['batch_display'],
+                        'short_class_label' => $resolvedMeta['short_class_label'],
+                        'faculty_id' => $data['faculty_id'] ?? null,
+                        'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
+                        'subject' => $resolvedMeta['subject'],
+                        'topic_name' => $topicName,
+                        'planned_dsp_lecture_id' => $resolvedPlanned['id'],
+                        'task_type' => $taskType,
+                        'is_self_study' => filter_var($data['is_self_study'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                        'execution_campus_id' => $execCampusId,
+                        'start_time' => $startTime,
+                        'end_time' => $endTime,
+                        'duration_minutes' => $duration,
+                        'day_rule' => 'DAILY',
+                        'status' => ScheduleStatus::DRAFT->value,
+                        'has_unpublished_changes' => true,
+                        'last_change_note' => 'Planned future slot',
+                        'source' => 'OCS_GRID',
+                        'is_clash_ignored' => $clash['has_clash'] && $allowClash,
+                        'clash_summary' => $clash['has_clash'] ? $clash : null,
+                    ]);
+                    $this->syncService->syncSlot($createdSlot);
 
-            $rawLecId = isset($plannedIds[$lecIdx]) && $plannedIds[$lecIdx] ? (int) $plannedIds[$lecIdx] : null;
-            $resolvedPlanned = $rawLecId !== null ? ($plannedLookup[$rawLecId] ?? ['id' => null, 'topic_label' => null]) : ['id' => null, 'topic_label' => null];
-            $topicName = isset($data['topic_name']) && trim((string) $data['topic_name']) !== ''
-                ? trim((string) $data['topic_name'])
-                : ($resolvedPlanned['topic_label'] ?? null);
-            $dateObj = Carbon::createFromFormat('Y-m-d', $targetDate);
+                    AuditTrail::query()->create([
+                        'actor_user_id' => $request->user()->id,
+                        'entity_type' => 'OcsSlot',
+                        'entity_id' => $createdSlot->id,
+                        'action' => 'CREATE_BULK_PLANNED_SLOT',
+                        'new_values' => [
+                            'schedule_date' => $targetDate,
+                            'campus_id' => (int) $data['campus_id'],
+                            'execution_campus_id' => $execCampusId,
+                            'faculty_id' => $data['faculty_id'] ?? null,
+                            'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
+                            'room_id' => $taskType === 'LUNCH_BREAK' ? null : ($data['room_id'] ?? null),
+                            'batch_display' => $resolvedMeta['batch_display'],
+                            'task_type' => $taskType,
+                            'start_time' => $startTime,
+                            'end_time' => $endTime,
+                            'allow_clash' => $allowClash,
+                            'planned_dsp_lecture_id' => $resolvedPlanned['id'],
+                        ],
+                    ]);
 
-            $slot = DB::transaction(function () use ($request, $data, $targetDate, $dateObj, $resolvedMeta, $startTime, $endTime, $duration, $taskType, $resolvedPlanned, $topicName, $clash, $allowClash): OcsSlot {
-                $createdSlot = OcsSlot::query()->create([
-                    'ocs_division_id' => $resolvedMeta['ocs_division_id'],
-                    'schedule_date' => $targetDate,
-                    'weekday' => $dateObj ? $dateObj->dayOfWeekIso : 1,
-                    'campus_id' => (int) $data['campus_id'],
-                    'building_id' => (int) $data['building_id'],
-                    'room_id' => $data['room_id'] ?? null,
-                    'batch_id' => $resolvedMeta['batch_id'],
-                    'batch_display' => $resolvedMeta['batch_display'],
-                    'short_class_label' => $resolvedMeta['short_class_label'],
-                    'faculty_id' => $data['faculty_id'] ?? null,
-                    'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
-                    'subject' => $resolvedMeta['subject'],
-                    'topic_name' => $topicName,
+                    return $createdSlot;
+                });
+
+                $lecIdx++;
+
+                return ['created' => [
+                    'date' => $targetDate,
+                    'slot_id' => $slot->id,
                     'planned_dsp_lecture_id' => $resolvedPlanned['id'],
-                    'task_type' => $taskType,
-                    'is_self_study' => filter_var($data['is_self_study'] ?? false, FILTER_VALIDATE_BOOLEAN),
-                    'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
-                    'start_time' => $startTime,
-                    'end_time' => $endTime,
-                    'duration_minutes' => $duration,
-                    'day_rule' => 'DAILY',
-                    'status' => ScheduleStatus::DRAFT->value,
-                    'has_unpublished_changes' => true,
-                    'last_change_note' => 'Planned future slot',
-                    'source' => 'OCS_GRID',
-                    'is_clash_ignored' => $clash['has_clash'] && $allowClash,
-                    'clash_summary' => $clash['has_clash'] ? $clash : null,
-                ]);
-                $this->syncService->syncSlot($createdSlot);
-
-                AuditTrail::query()->create([
-                    'actor_user_id' => $request->user()->id,
-                    'entity_type' => 'OcsSlot',
-                    'entity_id' => $createdSlot->id,
-                    'action' => 'CREATE_BULK_PLANNED_SLOT',
-                    'new_values' => ['schedule_date' => $targetDate, 'planned_dsp_lecture_id' => $resolvedPlanned['id']],
-                ]);
-
-                return $createdSlot;
+                    'topic_name' => $topicName,
+                ]];
             });
 
-            $created[] = [
-                'date' => $targetDate,
-                'slot_id' => $slot->id,
-                'planned_dsp_lecture_id' => $resolvedPlanned['id'],
-                'topic_name' => $topicName,
-            ];
-            $lecIdx++;
+            if (isset($outcome['skip'])) {
+                $skipped[] = $outcome['skip'];
+            } else {
+                $created[] = $outcome['created'];
+            }
         }
 
         return response()->json([
@@ -1678,7 +1805,7 @@ final class OcsMatrixController extends Controller
                 'created' => $created,
                 'skipped' => $skipped,
             ],
-        ], 201);
+        ], count($created) > 0 ? 201 : 200);
     }
 
     public function dspPlanLectures(Request $request, DspPlan $plan): JsonResponse
@@ -1726,15 +1853,26 @@ final class OcsMatrixController extends Controller
 
     /**
      * @param  array<string, mixed>  $data
-     * @return array{dates?: list<string>, error?: JsonResponse}
+     * @return array{pairs?: list<array{date: string, lecture_id: ?int}>, error?: JsonResponse}
      */
     private function expandPlanningDates(array $data): array
     {
+        $rawLecIds = array_values($data['planned_lecture_ids'] ?? []);
         if (! empty($data['dates']) && is_array($data['dates'])) {
-            $dates = array_values(array_unique(array_filter(array_map('strval', $data['dates']))));
-            sort($dates);
+            $pairsByDate = [];
+            foreach (array_values($data['dates']) as $idx => $rawDate) {
+                $d = trim((string) $rawDate);
+                if ($d === '' || isset($pairsByDate[$d])) {
+                    continue;
+                }
+                $pairsByDate[$d] = [
+                    'date' => $d,
+                    'lecture_id' => isset($rawLecIds[$idx]) && $rawLecIds[$idx] ? (int) $rawLecIds[$idx] : null,
+                ];
+            }
+            ksort($pairsByDate);
 
-            return ['dates' => array_slice($dates, 0, 31)];
+            return ['pairs' => array_slice(array_values($pairsByDate), 0, 31)];
         }
 
         if (empty($data['date_from']) || empty($data['date_to'])) {
@@ -1752,9 +1890,14 @@ final class OcsMatrixController extends Controller
             : [1, 2, 3, 4, 5, 6];
 
         $out = [];
+        $i = 0;
         for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
             if (in_array($d->dayOfWeekIso, $weekdays, true)) {
-                $out[] = $d->toDateString();
+                $out[] = [
+                    'date' => $d->toDateString(),
+                    'lecture_id' => isset($rawLecIds[$i]) && $rawLecIds[$i] ? (int) $rawLecIds[$i] : null,
+                ];
+                $i++;
             }
             if (count($out) >= 31) {
                 break;
@@ -1765,7 +1908,7 @@ final class OcsMatrixController extends Controller
             return ['error' => response()->json(['success' => false, 'message' => 'No dates match the selected range and weekdays.'], 422)];
         }
 
-        return ['dates' => $out];
+        return ['pairs' => $out];
     }
 
     /**
@@ -1777,18 +1920,21 @@ final class OcsMatrixController extends Controller
             return ['id' => null, 'topic_label' => null];
         }
 
-        $lecture = DspLecture::query()->with('plan:id,campus_id')->find($lectureId);
+        $lecture = DspLecture::query()->with('plan:id,campus_id,status,is_master_plan')->find($lectureId);
         if ($lecture === null || $lecture->plan === null) {
             return ['error' => response()->json(['success' => false, 'message' => 'Selected lecture plan entry was not found.'], 422)];
         }
         if ((int) $lecture->plan->campus_id !== $campusId) {
             return ['error' => response()->json(['success' => false, 'message' => 'Forbidden: selected lecture belongs to a different wing.'], 403)];
         }
+        if ((string) ($lecture->plan->status ?? 'ACTIVE') !== 'ACTIVE' || ! empty($lecture->plan->is_master_plan)) {
+            return ['error' => response()->json(['success' => false, 'message' => 'Selected lecture must belong to an active batch DSP plan.'], 422)];
+        }
 
         $label = trim((string) ($lecture->lecture_name ?: $lecture->topic_name));
         $topicLabel = $label !== '' ? "L{$lecture->lecture_no}: {$label}" : "Lecture {$lecture->lecture_no}";
 
-        return ['id' => (int) $lecture->id, 'topic_label' => substr($topicLabel, 0, 200)];
+        return ['id' => (int) $lecture->id, 'topic_label' => mb_substr($topicLabel, 0, 200)];
     }
 
     public function applyTextSet(ApplyOcsTextSetRequest $request): JsonResponse

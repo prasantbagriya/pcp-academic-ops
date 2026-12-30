@@ -107,7 +107,7 @@ export async function listPasskeys(): Promise<{ enabled: boolean; passkeys: Pass
   return res.data;
 }
 
-export async function registerPasskey(deviceName?: string): Promise<PasskeyItem> {
+export async function registerPasskey(deviceName?: string, currentPassword = ""): Promise<PasskeyItem> {
   if (!isWebAuthnSupported()) {
     throw new Error("Passkeys / biometric login is not supported in this browser.");
   }
@@ -118,7 +118,7 @@ export async function registerPasskey(deviceName?: string): Promise<PasskeyItem>
     data: { challenge_id: string; options: RawCreationOptions };
   }>("/auth/passkeys/register/options", {
     method: "POST",
-    body: JSON.stringify({ device_name: label }),
+    body: JSON.stringify({ device_name: label, current_password: currentPassword }),
   });
 
   const raw = optRes.data.options;
@@ -185,8 +185,12 @@ export async function removePasskey(id: number): Promise<void> {
 }
 
 export async function authenticateWithPasskey(): Promise<{
-  user: AuthUser;
+  user?: AuthUser;
   auth_mode?: string;
+  requires_2fa?: boolean;
+  challenge_token?: string;
+  masked_email?: string;
+  debug_otp?: string | null;
 }> {
   if (!isWebAuthnSupported()) {
     throw new Error("Passkeys / biometric login is not supported in this browser.");
@@ -221,7 +225,14 @@ export async function authenticateWithPasskey(): Promise<{
   const response = asserted.response as AuthenticatorAssertionResponse;
   const verifyRes = await apiRequest<{
     success: boolean;
-    data: { user: AuthUser; auth_mode?: string };
+    data: {
+      user?: AuthUser;
+      auth_mode?: string;
+      requires_2fa?: boolean;
+      challenge_token?: string;
+      masked_email?: string;
+      debug_otp?: string | null;
+    };
   }>("/auth/passkeys/login/verify", {
     method: "POST",
     body: JSON.stringify({

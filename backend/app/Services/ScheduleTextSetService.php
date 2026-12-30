@@ -122,6 +122,13 @@ final class ScheduleTextSetService
         string $mode = 'REPLACE_SCOPE',
         bool $forceReplaceLogged = false,
     ): array {
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        if ($targetDate < $todayIst) {
+            throw ValidationException::withMessages([
+                'target_date' => ["Cannot clone schedule into past date {$targetDate}. Choose {$todayIst} or later."],
+            ]);
+        }
+
         $sourceSlots = $this->scopeQuery($sourceDate, $divisionId, $campusId, $buildingCode)
             ->orderBy('start_time')
             ->orderBy('slot_order')
@@ -134,45 +141,57 @@ final class ScheduleTextSetService
             ]);
         }
 
-        $targetQuery = $this->scopeQuery($targetDate, $divisionId, $campusId, $buildingCode);
-        /** @var Collection<int, OcsSlot> $existingTargetSlots */
-        $existingTargetSlots = $targetQuery->get();
-
-        if ($mode === 'REPLACE_SCOPE' && ! $forceReplaceLogged) {
-            $this->assertNoLoggedTasks($existingTargetSlots, 'Replace target date draft');
-        }
-
-        $this->assertTargetDateNotLocked(
-            $targetDate,
-            $divisionId,
-            $campusId,
-            $buildingCode,
-            $sourceSlots->pluck('campus_id')->map(fn ($id): int => (int) $id)->all(),
-        );
-
-        $targetCarbon = Carbon::createFromFormat('Y-m-d', $targetDate);
-        $weekday = $targetCarbon ? $targetCarbon->dayOfWeekIso : 1;
-
-        $summary = DB::transaction(function () use (
+        return \Illuminate\Support\Facades\Cache::lock("ocs_slot_write_{$targetDate}", 10)->block(5, function () use (
             $sourceSlots,
-            $existingTargetSlots,
-            $targetDate,
-            $weekday,
-            $mode,
-            $actorUserId,
             $sourceDate,
+            $targetDate,
+            $actorUserId,
             $divisionId,
             $campusId,
             $buildingCode,
+            $mode,
+            $forceReplaceLogged,
         ): array {
-            $removed = 0;
-            $existingKeys = [];
+            $targetQuery = $this->scopeQuery($targetDate, $divisionId, $campusId, $buildingCode);
+            /** @var Collection<int, OcsSlot> $existingTargetSlots */
+            $existingTargetSlots = $targetQuery->get();
 
-            if ($mode === 'REPLACE_SCOPE') {
-                foreach ($existingTargetSlots as $oldSlot) {
-                    $this->syncService->deleteSlotAndResync($oldSlot);
-                    $removed++;
-                }
+            if ($mode === 'REPLACE_SCOPE' && ! $forceReplaceLogged) {
+                $this->assertNoLoggedTasks($existingTargetSlots, 'Replace target date draft');
+            }
+
+            $this->assertTargetDateNotLocked(
+                $targetDate,
+                $divisionId,
+                $campusId,
+                $buildingCode,
+                $sourceSlots->pluck('campus_id')->map(fn ($id): int => (int) $id)->all(),
+            );
+
+            $targetCarbon = Carbon::createFromFormat('Y-m-d', $targetDate);
+            $weekday = $targetCarbon ? $targetCarbon->dayOfWeekIso : 1;
+
+            return DB::transaction(function () use (
+                $sourceSlots,
+                $existingTargetSlots,
+                $targetDate,
+                $weekday,
+                $mode,
+                $actorUserId,
+                $sourceDate,
+                $divisionId,
+                $campusId,
+                $buildingCode,
+                $forceReplaceLogged,
+            ): array {
+                $removed = 0;
+                $existingKeys = [];
+
+                if ($mode === 'REPLACE_SCOPE') {
+                    foreach ($existingTargetSlots as $oldSlot) {
+                        $this->syncService->deleteSlotWithoutRecompute($oldSlot);
+                        $removed++;
+                    }
             } else {
                 foreach ($existingTargetSlots as $existing) {
                     $existingKeys[$this->slotSignature(
@@ -222,6 +241,7 @@ final class ScheduleTextSetService
                     'faculty_id' => $src->faculty_id,
                     'subject' => $src->subject,
                     'task_type' => TaskTypeOption::normalizeCode($src->task_type),
+                    'is_self_study' => (bool) $src->is_self_study,
                     'execution_campus_id' => $src->execution_campus_id ?? $src->campus_id,
                     'start_time' => $src->start_time,
                     'end_time' => $src->end_time,
@@ -272,6 +292,7 @@ final class ScheduleTextSetService
                     'campus_id' => $campusId,
                     'building_code' => $buildingCode,
                     'mode' => $mode,
+                    'force_replace_logged' => $forceReplaceLogged,
                     'created_count' => $created,
                     'skipped_count' => $skipped,
                     'removed_count' => $removed,
@@ -291,9 +312,8 @@ final class ScheduleTextSetService
                 'room_breaks_copied' => $roomBreaksCopied,
                 'clash_summary' => $clashSummary,
             ];
+            });
         });
-
-        return $summary;
     }
 
     /**
@@ -319,6 +339,11 @@ final class ScheduleTextSetService
         if (! $srcBase || ! $tgtBase) {
             throw ValidationException::withMessages([
                 'source_week_start' => ['Invalid week start date format. Use YYYY-MM-DD.'],
+            ]);
+        }
+        if ((int) abs($srcBase->diffInDays($tgtBase, false)) < $dayCount) {
+            throw ValidationException::withMessages([
+                'target_week_start' => ['Source and target week ranges cannot overlap. Choose a non-overlapping target week.'],
             ]);
         }
 
@@ -445,6 +470,7 @@ final class ScheduleTextSetService
                 'campus_id' => $campusId,
                 'building_code' => $buildingCode,
                 'mode' => $mode,
+                'force_replace_logged' => $forceReplaceLogged,
                 'created_count' => $totalCreated,
                 'skipped_count' => $totalSkipped,
                 'removed_count' => $totalRemoved,

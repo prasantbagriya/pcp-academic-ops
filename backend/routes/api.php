@@ -40,8 +40,8 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/auth/forgot-password/verify-email-reset', [AuthController::class, 'verifyEmailResetOtp'])->middleware('throttle:otp');
     Route::post('/auth/forgot-password/phone-lookup', [AuthController::class, 'phoneLookup'])->middleware('throttle:phone-lookup');
     Route::post('/auth/forgot-password/firebase-phone-reset', [AuthController::class, 'resetPasswordWithFirebasePhone'])->middleware('throttle:otp');
-    Route::post('/auth/passkeys/login/options', [PasskeyController::class, 'loginOptions'])->middleware('throttle:login');
-    Route::post('/auth/passkeys/login/verify', [PasskeyController::class, 'loginVerify'])->middleware('throttle:login');
+    Route::post('/auth/passkeys/login/options', [PasskeyController::class, 'loginOptions'])->middleware('throttle:passkey-login');
+    Route::post('/auth/passkeys/login/verify', [PasskeyController::class, 'loginVerify'])->middleware('throttle:passkey-login');
 
     Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
@@ -119,8 +119,9 @@ Route::prefix('v1')->group(function (): void {
         });
 
         // Per-Wing Time Slots & Lunch Config (Wing Admin for own wing, Super Admin for any wing)
+        Route::get('/ocs/wing-config', [SettingsAndGovernanceController::class, 'wingConfig'])
+            ->middleware('perm:ocs_scheduler,user_access_management,faculty_dpr');
         Route::middleware('perm:ocs_scheduler,user_access_management')->prefix('ocs')->group(function (): void {
-            Route::get('/wing-config', [SettingsAndGovernanceController::class, 'wingConfig']);
             Route::post('/wing-time-slots', [SettingsAndGovernanceController::class, 'storeWingTimeSlot']);
             Route::put('/wing-time-slots/{wingTimeSlot}', [SettingsAndGovernanceController::class, 'updateWingTimeSlot']);
             Route::post('/wing-time-slots/{wingTimeSlot}/replace', [SettingsAndGovernanceController::class, 'replaceWingTimeSlot']);

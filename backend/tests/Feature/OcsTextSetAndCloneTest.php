@@ -111,6 +111,7 @@ final class OcsTextSetAndCloneTest extends TestCase
 
     public function test_admin_can_export_copy_clone_edit_in_text_editor_and_publish(): void
     {
+        $this->travelTo(\Carbon\Carbon::create(2026, 12, 9, 10, 0, 0, 'Asia/Kolkata'));
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
 
         // 1. Seed initial slot on 2026-12-09

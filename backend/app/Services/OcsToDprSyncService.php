@@ -73,6 +73,11 @@ final class OcsToDprSyncService
         return $dprTask->fresh();
     }
 
+    public function deleteSlotWithoutRecompute(OcsSlot $slot): void
+    {
+        $slot->delete();
+    }
+
     public function deleteSlotAndResync(OcsSlot $slot): void
     {
         $scheduleDate = $slot->schedule_date->toDateString();

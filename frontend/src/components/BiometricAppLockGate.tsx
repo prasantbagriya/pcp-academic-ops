@@ -15,16 +15,21 @@ const RELOCK_BACKGROUND_MS = 15_000;
 export function BiometricAppLockGate({ children }: { children: React.ReactNode }) {
   const [locked, setLocked] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const backgroundedAtRef = useRef<number | null>(null);
+  const promptingRef = useRef(false);
   const promptedOnceRef = useRef(false);
 
   const attemptUnlock = useCallback(async () => {
+    if (promptingRef.current) return;
+    promptingRef.current = true;
     setUnlocking(true);
     setError(null);
     try {
       const ok = await promptNativeBiometricUnlock("Confirm your identity to open PCP Academic Ops");
       if (ok) {
+        backgroundedAtRef.current = null;
         setLocked(false);
       } else {
         setError("Biometric unlock is unavailable on this device.");
@@ -32,17 +37,25 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
     } catch {
       setError("Verification cancelled or failed. Tap Unlock to try again.");
     } finally {
+      backgroundedAtRef.current = null;
+      promptingRef.current = false;
       setUnlocking(false);
     }
   }, []);
 
   const handleSignOutFallback = useCallback(async () => {
+    setSigningOut(true);
     try {
-      await apiRequest("/auth/logout", { method: "POST", skipAuthRedirect: true });
+      await apiRequest("/auth/logout", {
+        method: "POST",
+        skipAuthRedirect: true,
+        timeoutMs: 3000,
+      });
     } catch {
       // ignore network errors on forced sign out
     } finally {
       clearAuthSession();
+      setSigningOut(false);
       setLocked(false);
       if (typeof window !== "undefined") {
         window.location.replace("/login");
@@ -68,9 +81,14 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
       void attemptUnlock();
     }
 
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        backgroundedAtRef.current = Date.now();
+    const handleBackground = () => {
+      if (promptingRef.current) return;
+      backgroundedAtRef.current = Date.now();
+    };
+
+    const handleForeground = () => {
+      if (promptingRef.current) {
+        backgroundedAtRef.current = null;
         return;
       }
       const hiddenAt = backgroundedAtRef.current;
@@ -78,6 +96,14 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
       if (hiddenAt && Date.now() - hiddenAt >= RELOCK_BACKGROUND_MS && shouldLockNow()) {
         setLocked(true);
         void attemptUnlock();
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        handleBackground();
+      } else {
+        handleForeground();
       }
     };
 
@@ -89,14 +115,9 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
       void capApp
         .addListener("appStateChange", (state) => {
           if (!state.isActive) {
-            backgroundedAtRef.current = Date.now();
-            return;
-          }
-          const hiddenAt = backgroundedAtRef.current;
-          backgroundedAtRef.current = null;
-          if (hiddenAt && Date.now() - hiddenAt >= RELOCK_BACKGROUND_MS && shouldLockNow()) {
-            setLocked(true);
-            void attemptUnlock();
+            handleBackground();
+          } else {
+            handleForeground();
           }
         })
         .then((handle) => {
@@ -113,7 +134,12 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
 
   return (
     <>
-      {children}
+      <div
+        aria-hidden={locked ? true : undefined}
+        inert={locked || undefined}
+      >
+        {children}
+      </div>
       {locked && (
         <div
           role="dialog"
@@ -138,7 +164,7 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
             )}
             <button
               type="button"
-              disabled={unlocking}
+              disabled={unlocking || signingOut}
               onClick={() => void attemptUnlock()}
               className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[#99A637] hover:bg-[#8a962f] text-[#010440] text-sm font-bold border-0 disabled:opacity-60"
             >
@@ -147,11 +173,12 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
             </button>
             <button
               type="button"
+              disabled={signingOut}
               onClick={() => void handleSignOutFallback()}
-              className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#CCD3D9] hover:text-white bg-transparent border-0"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#CCD3D9] hover:text-white bg-transparent border-0 disabled:opacity-60"
             >
               <LogOut className="w-3.5 h-3.5" />
-              Sign out &amp; use password
+              {signingOut ? "Signing out..." : "Sign out & use password"}
             </button>
           </div>
         </div>

@@ -691,7 +691,11 @@ final class DspTrackingEngineService
                 ->whereIn('id', $explicitLectureIds)
                 ->get();
             foreach ($explicitLectures as $el) {
-                if ($el->plan !== null) {
+                if (
+                    $el->plan !== null
+                    && (string) ($el->plan->status ?? 'ACTIVE') === 'ACTIVE'
+                    && (! $hasMasterCol || ! $el->plan->is_master_plan)
+                ) {
                     $explicitLecturesById[(int) $el->id] = $el;
                 }
             }
@@ -861,6 +865,23 @@ final class DspTrackingEngineService
             return null;
         }
 
+        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
+        $hasPlannedLecCol = Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id');
+        if ($hasPlannedLecCol && $task->planned_dsp_lecture_id !== null) {
+            $explicitLec = \App\Models\DspLecture::query()
+                ->with('plan.lectures')
+                ->find((int) $task->planned_dsp_lecture_id);
+            if (
+                $explicitLec?->plan !== null
+                && (int) $explicitLec->plan->campus_id === (int) $task->campus_id
+                && (string) ($explicitLec->plan->status ?? 'ACTIVE') === 'ACTIVE'
+                && (! $hasMasterCol || ! $explicitLec->plan->is_master_plan)
+                && $explicitLec->plan->lectures->isNotEmpty()
+            ) {
+                return $explicitLec->plan;
+            }
+        }
+
         $batch = trim((string) ($task->batch_display ?? ''));
         $normBatch = self::normalizeBatchKey($batch);
         $taskBatchId = $task->batch_id !== null ? (int) $task->batch_id : null;
@@ -868,7 +889,6 @@ final class DspTrackingEngineService
             return null;
         }
 
-        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
         $candidates = DspPlan::query()
             ->with('lectures')
             ->where('campus_id', $task->campus_id)
@@ -953,6 +973,15 @@ final class DspTrackingEngineService
             is_array($checkin['dsp_lecture_ids'] ?? null) ? $checkin['dsp_lecture_ids'] : [],
         ), static fn (int $id): bool => isset($lecById[$id]))));
 
+        if ($selectedIds === []) {
+            if (
+                Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id')
+                && $task->planned_dsp_lecture_id !== null
+                && isset($lecById[(int) $task->planned_dsp_lecture_id])
+            ) {
+                $selectedIds = [(int) $task->planned_dsp_lecture_id];
+            }
+        }
         if ($selectedIds === []) {
             $fallbackNo = $checkin['dsp_completed_lecture_no'] ?? $eodLog->dsp_completed_lecture_no ?? $eodLog->dsp_target_lecture_no;
             if ($fallbackNo !== null) {

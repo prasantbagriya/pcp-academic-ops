@@ -28,20 +28,52 @@ final class ProvisionPlayReviewAccountCommand extends Command
     private const DEMO_SOURCE = 'PLAY_REVIEW_DEMO';
 
     protected $signature = 'pcp:provision-play-review-account
-                            {--phone= : 10-digit mobile number (defaults to PLAY_REVIEW_DEMO_PHONE env or 9000000099)}
+                            {--phone= : 10-digit mobile number (defaults to PLAY_REVIEW_DEMO_PHONE config or 9000000099)}
                             {--email=play.reviewer@coachingsinsikar.com : Email address for the demo TEACHER account}
                             {--name=Play Store Reviewer : Display name for the demo TEACHER account}
-                            {--password= : Password (min 12 chars; defaults to PLAY_REVIEW_DEMO_PASSWORD env or generated random)}
+                            {--password= : Explicit password (min policy length; only applied when creating or with --rotate-password)}
                             {--date= : Starting schedule date YYYY-MM-DD in Asia/Kolkata (defaults to today)}
                             {--days=7 : Number of consecutive days to seed sample published DPR tasks (1-30)}
-                            {--rotate-password : Reset password even when the demo account already exists}';
+                            {--rotate-password : Reset password and revoke existing sessions/passkeys}
+                            {--deactivate : Safely deactivate the demo reviewer account and revoke its sessions/passkeys}
+                            {--force : Required in production environment}';
 
     protected $description = 'Safely provision/refresh an isolated non-2FA TEACHER demo account and sample published DPR tasks for Google Play / App Store review.';
 
     public function handle(): int
     {
-        $rawPhone = trim((string) ($this->option('phone') ?: env('PLAY_REVIEW_DEMO_PHONE', '9000000099')));
-        $phone = preg_replace('/\D+/', '', $rawPhone) ?? '';
+        if (app()->environment('production') && ! $this->option('force')) {
+            $this->error('Refusing to run in production without --force.');
+
+            return self::FAILURE;
+        }
+
+        if ($this->option('deactivate')) {
+            $demoFaculty = Faculty::query()->with('user')->where('faculty_code', self::DEMO_FACULTY_CODE)->first();
+            if ($demoFaculty?->user === null) {
+                $this->warn('No Play Store reviewer demo account found to deactivate.');
+
+                return self::SUCCESS;
+            }
+            if ($demoFaculty->user->role !== UserRole::TEACHER || $demoFaculty->user->isSuperAdmin() || $demoFaculty->user->isSupportOwner()) {
+                $this->error('Refusing to deactivate a non-TEACHER or privileged account.');
+
+                return self::FAILURE;
+            }
+            $demoFaculty->user->forceFill(['is_active' => false])->save();
+            $demoFaculty->user->tokens()->delete();
+            \App\Models\UserPasskey::revokeAllForUser($demoFaculty->user->id, 'ACCOUNT_DEACTIVATED');
+            if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $demoFaculty->user->id)->delete();
+            }
+            $this->info('Play Store reviewer demo account deactivated and sessions/passkeys revoked.');
+
+            return self::SUCCESS;
+        }
+
+        $rawPhone = trim((string) ($this->option('phone') ?: config('services.play_review.phone', '9000000099')));
+        $phoneDigits = preg_replace('/\D+/', '', $rawPhone) ?? '';
+        $phone = strlen($phoneDigits) >= 10 ? substr($phoneDigits, -10) : $phoneDigits;
         if (strlen($phone) !== 10) {
             $this->error('Phone number must be exactly 10 digits (e.g. --phone=9000000099).');
 
@@ -60,9 +92,12 @@ final class ProvisionPlayReviewAccountCommand extends Command
             $name = 'Play Store Reviewer';
         }
 
-        $explicitPassword = trim((string) ($this->option('password') ?: env('PLAY_REVIEW_DEMO_PASSWORD', '')));
-        if ($explicitPassword !== '' && strlen($explicitPassword) < 12) {
-            $this->error('Demo account password must be at least 12 characters long.');
+        $minPasswordLen = max(8, (int) config('auth.min_password_length', 12));
+        $cliPassword = trim((string) $this->option('password'));
+        $configPassword = trim((string) config('services.play_review.password', ''));
+        $explicitPassword = $cliPassword !== '' ? $cliPassword : $configPassword;
+        if ($explicitPassword !== '' && strlen($explicitPassword) < $minPasswordLen) {
+            $this->error("Demo account password must be at least {$minPasswordLen} characters long.");
 
             return self::FAILURE;
         }
@@ -70,9 +105,17 @@ final class ProvisionPlayReviewAccountCommand extends Command
         $days = max(1, min(30, (int) $this->option('days')));
         $rawDate = trim((string) $this->option('date'));
         try {
-            $startDate = $rawDate !== ''
-                ? Carbon::createFromFormat('Y-m-d', $rawDate, 'Asia/Kolkata')->startOfDay()
-                : Carbon::now('Asia/Kolkata')->startOfDay();
+            if ($rawDate !== '') {
+                $parsed = Carbon::createFromFormat('Y-m-d', $rawDate, 'Asia/Kolkata');
+                if ($parsed === false || $parsed->toDateString() !== $rawDate) {
+                    $this->error('Invalid --date calendar value. Use a real YYYY-MM-DD date.');
+
+                    return self::FAILURE;
+                }
+                $startDate = $parsed->startOfDay();
+            } else {
+                $startDate = Carbon::now('Asia/Kolkata')->startOfDay();
+            }
         } catch (\Throwable) {
             $this->error('Invalid --date format. Use YYYY-MM-DD.');
 
@@ -86,23 +129,30 @@ final class ProvisionPlayReviewAccountCommand extends Command
 
         $existingDemoUser = $existingDemoFaculty?->user;
 
-        // Safety guard: never modify or collide with real staff / admin accounts.
-        $conflictingUsers = User::query()
-            ->where(function ($q) use ($phone, $email): void {
-                $q->where('phone', $phone)
-                    ->orWhereRaw('LOWER(email) = ?', [$email]);
-            })
+        // Safety guard: never modify or collide with real staff / admin accounts (including formatted +91/0 phones).
+        $existingEmailConflict = User::query()
+            ->whereRaw('LOWER(email) = ?', [$email])
             ->when($existingDemoUser !== null, fn ($q) => $q->where('id', '!=', $existingDemoUser->id))
-            ->get();
+            ->exists();
+        $existingPhoneConflict = User::query()
+            ->when($existingDemoUser !== null, fn ($q) => $q->where('id', '!=', $existingDemoUser->id))
+            ->whereNotNull('phone')
+            ->get(['id', 'phone'])
+            ->contains(static function (User $u) use ($phone): bool {
+                $digits = preg_replace('/\D+/', '', (string) $u->phone) ?? '';
+                $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
 
-        if ($conflictingUsers->isNotEmpty()) {
+                return $last10 === $phone;
+            });
+
+        if ($existingEmailConflict || $existingPhoneConflict) {
             $this->error('Refusing to overwrite an existing non-demo account matching that phone or email. Choose a unique --phone / --email.');
 
             return self::FAILURE;
         }
 
-        if ($existingDemoUser !== null && ($existingDemoUser->isSuperAdmin() || $existingDemoUser->isSupportOwner())) {
-            $this->error('Refusing to alter a privileged account.');
+        if ($existingDemoUser !== null && ($existingDemoUser->isSuperAdmin() || $existingDemoUser->isSupportOwner() || $existingDemoUser->role !== UserRole::TEACHER)) {
+            $this->error('Refusing to alter a non-TEACHER or privileged account.');
 
             return self::FAILURE;
         }
@@ -134,6 +184,7 @@ final class ProvisionPlayReviewAccountCommand extends Command
             $phone,
             $email,
             $name,
+            $cliPassword,
             $explicitPassword,
             $rotatePassword,
             $campus,
@@ -143,6 +194,7 @@ final class ProvisionPlayReviewAccountCommand extends Command
             &$passwordToDisplay
         ): array {
             $createdUser = false;
+            $passwordChanged = false;
             $user = $existingDemoUser;
 
             if ($user === null) {
@@ -151,10 +203,11 @@ final class ProvisionPlayReviewAccountCommand extends Command
                 $passwordToDisplay = $plainPassword;
                 $user = new User();
                 $user->password = $plainPassword;
-            } elseif ($rotatePassword || $explicitPassword !== '') {
+            } elseif ($rotatePassword || $cliPassword !== '') {
                 $plainPassword = $explicitPassword !== '' ? $explicitPassword : Str::password(16, symbols: false);
                 $passwordToDisplay = $plainPassword;
                 $user->password = $plainPassword;
+                $passwordChanged = true;
             }
 
             $user->name = $name;
@@ -178,6 +231,13 @@ final class ProvisionPlayReviewAccountCommand extends Command
                 $user->locked_until = null;
             }
             $user->save();
+            if ($passwordChanged) {
+                $user->tokens()->delete();
+                \App\Models\UserPasskey::revokeAllForUser($user->id, 'PASSWORD_CHANGED');
+                if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
+                    DB::table('sessions')->where('user_id', $user->id)->delete();
+                }
+            }
 
             $faculty = $existingDemoFaculty ?? new Faculty();
             $faculty->user_id = $user->id;

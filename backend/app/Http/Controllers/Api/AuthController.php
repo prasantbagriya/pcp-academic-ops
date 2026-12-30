@@ -143,68 +143,73 @@ final class AuthController extends Controller
             || $distributedStepUp;
 
         if ($requiresOtp) {
-            if (trim((string) $user->email) === '') {
-                return response()->json([
-                    'success' => false,
-                    'code' => 'MFA_EMAIL_REQUIRED',
-                    'message' => 'Additional verification is required for this account, but no email address is registered. Please contact Super Admin.',
-                ], 403);
-            }
-
-            if (! $this->consumeHourlyOtpQuota('auth_2fa_hourly_user_'.$user->id, 10)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Too many verification codes were requested for this account. Please wait before trying again.',
-                ], 429);
-            }
-
-            $active2faKey = "auth_2fa_active_user_{$user->id}";
-            $prevChallenge = Cache::get($active2faKey);
-            if (is_string($prevChallenge) && $prevChallenge !== '') {
-                Cache::forget("auth_2fa_challenge_{$prevChallenge}");
-            }
-
-            $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-            $challengeToken = Str::random(48);
-            $expiresAt = now()->addMinutes(10);
-            Cache::put("auth_2fa_challenge_{$challengeToken}", [
-                'user_id' => $user->id,
-                'otp_hash' => Hash::make($otp),
-                'device_name' => $deviceName,
-                'attempts' => 0,
-                'expires_at' => $expiresAt->getTimestamp(),
-            ], $expiresAt);
-            Cache::put($active2faKey, $challengeToken, $expiresAt);
-
-            $sendResult = $this->brevoEmailService->sendVerificationOtp($user, $otp, 'TWO_FACTOR');
-            if (! $sendResult['success']) {
-                Cache::forget("auth_2fa_challenge_{$challengeToken}");
-                Cache::forget($active2faKey);
-
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Two-factor verification code could not be delivered. Please try again shortly.',
-                ], 502);
-            }
-
-            $challengeData = [
-                'requires_2fa' => true,
-                'challenge_token' => $challengeToken,
-                'masked_email' => $this->maskEmail((string) $user->email),
-                'debug_otp' => app()->environment(['local', 'testing']) ? $otp : null,
-            ];
-            if ($distributedStepUp) {
-                $challengeData['step_up_reason'] = 'DISTRIBUTED_ATTACK';
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Verification OTP sent to '.$this->maskEmail((string) $user->email).'.',
-                'data' => $challengeData,
-            ]);
+            return $this->issueTwoFactorChallenge($user, $deviceName, $distributedStepUp);
         }
 
         return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
+    }
+
+    private function issueTwoFactorChallenge(User $user, string $deviceName, bool $distributedStepUp): JsonResponse
+    {
+        if (trim((string) $user->email) === '') {
+            return response()->json([
+                'success' => false,
+                'code' => 'MFA_EMAIL_REQUIRED',
+                'message' => 'Additional verification is required for this account, but no email address is registered. Please contact Super Admin.',
+            ], 403);
+        }
+
+        if (! $this->consumeHourlyOtpQuota('auth_2fa_hourly_user_'.$user->id, 10)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Too many verification codes were requested for this account. Please wait before trying again.',
+            ], 429);
+        }
+
+        $active2faKey = "auth_2fa_active_user_{$user->id}";
+        $prevChallenge = Cache::get($active2faKey);
+        if (is_string($prevChallenge) && $prevChallenge !== '') {
+            Cache::forget("auth_2fa_challenge_{$prevChallenge}");
+        }
+
+        $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $challengeToken = Str::random(48);
+        $expiresAt = now()->addMinutes(10);
+        Cache::put("auth_2fa_challenge_{$challengeToken}", [
+            'user_id' => $user->id,
+            'otp_hash' => Hash::make($otp),
+            'device_name' => $deviceName,
+            'attempts' => 0,
+            'expires_at' => $expiresAt->getTimestamp(),
+        ], $expiresAt);
+        Cache::put($active2faKey, $challengeToken, $expiresAt);
+
+        $sendResult = $this->brevoEmailService->sendVerificationOtp($user, $otp, 'TWO_FACTOR');
+        if (! $sendResult['success']) {
+            Cache::forget("auth_2fa_challenge_{$challengeToken}");
+            Cache::forget($active2faKey);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Two-factor verification code could not be delivered. Please try again shortly.',
+            ], 502);
+        }
+
+        $challengeData = [
+            'requires_2fa' => true,
+            'challenge_token' => $challengeToken,
+            'masked_email' => $this->maskEmail((string) $user->email),
+            'debug_otp' => app()->environment(['local', 'testing']) ? $otp : null,
+        ];
+        if ($distributedStepUp) {
+            $challengeData['step_up_reason'] = 'DISTRIBUTED_ATTACK';
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Verification OTP sent to '.$this->maskEmail((string) $user->email).'.',
+            'data' => $challengeData,
+        ]);
     }
 
     public function verifyTwoFactorLoginOtp(Request $request): JsonResponse
@@ -455,10 +460,11 @@ final class AuthController extends Controller
         $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
         $this->securityState->revokeDatabaseSessionsForUser($user->id, $currentSessionId);
         $this->clearPendingAuthOtps($user->id);
+        \App\Models\UserPasskey::revokeAllForUser($user->id, 'PASSWORD_CHANGED');
 
         return response()->json([
             'success' => true,
-            'message' => 'Password updated. Other active sessions have been signed out.',
+            'message' => 'Password updated. Other active sessions and passkeys have been revoked.',
             'data' => [
                 'user' => $this->serializeUser($user->fresh(['campus', 'faculty.homeCampus'])),
             ],
@@ -803,8 +809,21 @@ final class AuthController extends Controller
         ]);
     }
 
-    public function completeLoginSession(Request $request, User $user, string $deviceName): JsonResponse
+    public function completeLoginSession(Request $request, User $user, string $deviceName, bool $enforceMfa = true): JsonResponse
     {
+        if ($enforceMfa) {
+            $hasSecurityCols = Schema::hasColumn('users', 'locked_until');
+            $adminRequiresMfa = (bool) config('auth.admin_require_mfa', false)
+                && ($user->isSuperAdmin() || $user->role === UserRole::ACADEMIC_HEAD);
+            $distributedStepUp = $this->securityState->requiresDistributedStepUp($user);
+            $requiresOtp = ($hasSecurityCols && ((bool) ($user->two_factor_otp_enabled ?? false) || $adminRequiresMfa))
+                || $distributedStepUp;
+
+            if ($requiresOtp) {
+                return $this->issueTwoFactorChallenge($user, $deviceName, $distributedStepUp);
+            }
+        }
+
         return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
     }
 

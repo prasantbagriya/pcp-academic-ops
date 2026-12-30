@@ -153,6 +153,23 @@ export default function LoginPage() {
   }, [captchaCfg, mode, phoneStep]);
 
   useEffect(() => {
+    const loadClientConfig = () => {
+      if (typeof window === "undefined") return;
+      void fetchClientConfig()
+        .then((cfg) => {
+          setPasskeySupported(isWebAuthnSupported());
+          initFirebaseClient(cfg.firebase);
+          if (typeof (cfg as { webauthn_ready?: boolean }).webauthn_ready === "boolean") {
+            setWebauthnReady(Boolean((cfg as { webauthn_ready?: boolean }).webauthn_ready));
+          }
+          if (cfg.support_captcha?.enabled && cfg.support_captcha.auth_enabled) {
+            setCaptchaCfg(cfg.support_captcha);
+            loadCaptchaScript(cfg.support_captcha);
+          }
+        })
+        .catch(() => {});
+    };
+
     const existing = getStoredUser();
     if (existing) {
       let cancelled = false;
@@ -167,6 +184,7 @@ export default function LoginPage() {
         .catch(() => {
           if (!cancelled) {
             clearAuthSession();
+            loadClientConfig();
           }
         });
       return () => {
@@ -174,21 +192,7 @@ export default function LoginPage() {
       };
     }
 
-    if (typeof window !== "undefined") {
-      void fetchClientConfig()
-        .then((cfg) => {
-          setPasskeySupported(isWebAuthnSupported());
-          initFirebaseClient(cfg.firebase);
-          if (typeof (cfg as { webauthn_ready?: boolean }).webauthn_ready === "boolean") {
-            setWebauthnReady(Boolean((cfg as { webauthn_ready?: boolean }).webauthn_ready));
-          }
-          if (cfg.support_captcha?.enabled && cfg.support_captcha.auth_enabled) {
-            setCaptchaCfg(cfg.support_captcha);
-            loadCaptchaScript(cfg.support_captcha);
-          }
-        })
-        .catch(() => {});
-    }
+    loadClientConfig();
   }, [router]);
 
   async function doLogin(mobileValue: string, passValue: string) {
@@ -275,6 +279,20 @@ export default function LoginPage() {
     setLoginSuccessMsg(null);
     try {
       const data = await authenticateWithPasskey();
+      if (data.requires_2fa && data.challenge_token) {
+        const debugNote = data.debug_otp ? ` (Dev OTP: ${data.debug_otp})` : "";
+        setTwoFactorToken(data.challenge_token);
+        setTwoFactorOtp("");
+        setTwoFactorInfo(
+          `Verification OTP sent to ${data.masked_email || "your registered email"}.${debugNote}`
+        );
+        setMode("two_factor");
+        return;
+      }
+      if (!data.user) {
+        setError("Passkey sign-in failed. Please sign in with your password.");
+        return;
+      }
       setAuthSession(data.user);
       navigateClientHref(defaultRouteForUser(data.user), router);
     } catch (err) {

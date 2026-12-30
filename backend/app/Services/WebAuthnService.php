@@ -53,7 +53,7 @@ final class WebAuthnService
     public function allowedOrigins(?Request $request = null): array
     {
         $origins = (array) config('services.webauthn.allowed_origins', []);
-        foreach ([config('app.url'), env('FRONTEND_URL')] as $candidate) {
+        foreach ([config('app.url'), config('services.webauthn.frontend_url')] as $candidate) {
             if (is_string($candidate) && trim($candidate) !== '') {
                 $normalized = self::normalizeOrigin($candidate);
                 if ($normalized !== null) {
@@ -101,7 +101,7 @@ final class WebAuthnService
             }
         }
 
-        foreach ([env('FRONTEND_URL'), config('app.url')] as $candidate) {
+        foreach ([config('services.webauthn.frontend_url'), config('app.url')] as $candidate) {
             if (is_string($candidate) && trim($candidate) !== '') {
                 $host = parse_url($candidate, PHP_URL_HOST);
                 if (is_string($host) && $host !== '') {
@@ -202,11 +202,18 @@ final class WebAuthnService
             }
 
             $credIdRaw = substr($authData, 55, $credIdLen);
-            $rawIdInput = (string) ($credential['rawId'] ?? '');
+            $idInput = trim((string) ($credential['id'] ?? ''));
+            if ($idInput !== '') {
+                $idDecoded = self::b64uDecode($idInput);
+                if ($idDecoded === '' || ! hash_equals($credIdRaw, $idDecoded)) {
+                    return ['ok' => false, 'error' => 'Credential ID mismatch.'];
+                }
+            }
+            $rawIdInput = trim((string) ($credential['rawId'] ?? ''));
             if ($rawIdInput !== '') {
                 $rawIdDecoded = self::b64uDecode($rawIdInput);
                 if ($rawIdDecoded === '' || ! hash_equals($credIdRaw, $rawIdDecoded)) {
-                    return ['ok' => false, 'error' => 'Credential ID mismatch.'];
+                    return ['ok' => false, 'error' => 'Credential rawId mismatch.'];
                 }
             }
 
@@ -352,7 +359,19 @@ final class WebAuthnService
             return ['ok' => false, 'error' => 'Passkey challenge mismatch or expired.'];
         }
 
-        $origin = self::normalizeOrigin((string) ($data['origin'] ?? ''));
+        $rawOrigin = trim((string) ($data['origin'] ?? ''));
+        $originParts = parse_url($rawOrigin);
+        if (
+            ! is_array($originParts)
+            || ! empty($originParts['user'])
+            || ! empty($originParts['pass'])
+            || ! empty($originParts['query'])
+            || ! empty($originParts['fragment'])
+            || (! empty($originParts['path']) && $originParts['path'] !== '')
+        ) {
+            return ['ok' => false, 'error' => 'Malformed WebAuthn origin format.'];
+        }
+        $origin = self::normalizeOrigin($rawOrigin);
         if ($origin === null || ! in_array($origin, $allowedOrigins, true)) {
             return ['ok' => false, 'error' => 'Origin is not permitted for WebAuthn passkeys.'];
         }
@@ -402,8 +421,10 @@ final class WebAuthnService
             }
             $n = $coseKey[-1] ?? null;
             $e = $coseKey[-2] ?? null;
-            if (! is_string($n) || ! is_string($e) || strlen($n) < 256 || $e === '') {
-                throw new InvalidArgumentException('Invalid RS256 public key parameters (minimum 2048-bit key required).');
+            $nTrim = ltrim($n, "\x00");
+            $eTrim = ltrim($e, "\x00");
+            if (! is_string($n) || ! is_string($e) || strlen($nTrim) < 256 || $eTrim === '' || (ord($eTrim[strlen($eTrim) - 1]) & 1) === 0 || (strlen($eTrim) === 1 && ord($eTrim[0]) < 3)) {
+                throw new InvalidArgumentException('Invalid RS256 public key parameters (minimum 2048-bit key and valid odd exponent required).');
             }
             $rsaPubKey = self::derSequence(self::derInteger($n).self::derInteger($e));
             $algId = hex2bin('300d06092a864886f70d0101010500');
@@ -412,8 +433,10 @@ final class WebAuthnService
             }
             $spki = self::derSequence($algId.self::derBitString($rsaPubKey));
             $pem = self::derToPem($spki);
-            if (openssl_pkey_get_public($pem) === false) {
-                throw new InvalidArgumentException('Invalid RS256 public key.');
+            $pubKeyRes = openssl_pkey_get_public($pem);
+            $details = $pubKeyRes !== false ? openssl_pkey_get_details($pubKeyRes) : false;
+            if ($pubKeyRes === false || ! is_array($details) || (int) ($details['bits'] ?? 0) < 2048) {
+                throw new InvalidArgumentException('Invalid RS256 public key (minimum 2048 bits required).');
             }
 
             return ['pem' => $pem, 'alg' => self::ALG_RS256];
@@ -448,9 +471,9 @@ final class WebAuthnService
 
         return match ($major) {
             0 => $value,
-            1 => -1 - $value,
+            1 => self::readCborNegative($value),
             2 => self::readCborBytes($bytes, $offset, $value),
-            3 => self::readCborBytes($bytes, $offset, $value),
+            3 => self::readCborText($bytes, $offset, $value),
             4 => self::readCborArray($bytes, $offset, $value, $depth + 1),
             5 => self::readCborMap($bytes, $offset, $value, $depth + 1),
             7 => match ($addInfo) {
@@ -461,6 +484,25 @@ final class WebAuthnService
             },
             default => throw new InvalidArgumentException('Unsupported CBOR major type.'),
         };
+    }
+
+    private static function readCborNegative(int $value): int
+    {
+        if ($value === PHP_INT_MAX) {
+            throw new InvalidArgumentException('CBOR negative integer overflow.');
+        }
+
+        return -1 - $value;
+    }
+
+    private static function readCborText(string $bytes, int &$offset, int $count): string
+    {
+        $slice = self::readCborBytes($bytes, $offset, $count);
+        if (! mb_check_encoding($slice, 'UTF-8')) {
+            throw new InvalidArgumentException('Invalid UTF-8 in CBOR text string.');
+        }
+
+        return $slice;
     }
 
     private static function readCborLength(string $bytes, int &$offset, int $addInfo): int
@@ -547,11 +589,17 @@ final class WebAuthnService
             throw new InvalidArgumentException('CBOR map exceeds maximum size.');
         }
         $out = [];
+        $seen = [];
         for ($i = 0; $i < $count; $i++) {
             $k = self::decodeCbor($bytes, $offset, $depth);
             if (! is_int($k) && ! is_string($k)) {
                 throw new InvalidArgumentException('Unsupported CBOR map key type.');
             }
+            $typedKey = gettype($k).':'.$k;
+            if (isset($seen[$typedKey]) || array_key_exists($k, $out)) {
+                throw new InvalidArgumentException('Duplicate or colliding CBOR map key.');
+            }
+            $seen[$typedKey] = true;
             $out[$k] = self::decodeCbor($bytes, $offset, $depth);
         }
 
@@ -616,6 +664,9 @@ final class WebAuthnService
             return null;
         }
         $host = strtolower((string) $parts['host']);
+        if ($scheme === 'http' && app()->environment('production') && ! in_array($host, ['localhost', '127.0.0.1'], true)) {
+            return null;
+        }
         $port = isset($parts['port']) ? (int) $parts['port'] : null;
         $defaultPort = $scheme === 'https' ? 443 : 80;
         $portSuffix = ($port !== null && $port !== $defaultPort) ? ':'.$port : '';
@@ -632,6 +683,9 @@ final class WebAuthnService
     {
         $clean = trim($b64u);
         if ($clean === '' || preg_match('/^[A-Za-z0-9\-_]+={0,2}$/', $clean) !== 1) {
+            return '';
+        }
+        if (str_contains($clean, '=') && strlen($clean) % 4 !== 0) {
             return '';
         }
         $pad = strlen($clean) % 4;

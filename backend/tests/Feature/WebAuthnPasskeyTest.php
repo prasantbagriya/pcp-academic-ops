@@ -306,6 +306,7 @@ final class WebAuthnPasskeyTest extends TestCase
         Sanctum::actingAs($this->userA);
         $regOpt = $this->postJson('/api/v1/auth/passkeys/register/options', [
             'device_name' => 'Android Pixel',
+            'current_password' => 'StrongPass@1234',
         ])->assertOk();
 
         $cred = $this->buildRegistrationCredential($auth, (string) $regOpt->json('data.options.challenge'));
@@ -333,7 +334,9 @@ final class WebAuthnPasskeyTest extends TestCase
 
         // Duplicate credential registration by another user must be rejected (409).
         Sanctum::actingAs($this->userB);
-        $regOptB = $this->postJson('/api/v1/auth/passkeys/register/options')->assertOk();
+        $regOptB = $this->postJson('/api/v1/auth/passkeys/register/options', [
+            'current_password' => 'StrongPass@1234',
+        ])->assertOk();
         $credB = $this->buildRegistrationCredential($auth, (string) $regOptB->json('data.options.challenge'));
         $this->postJson('/api/v1/auth/passkeys/register/verify', [
             'challenge_id' => $regOptB->json('data.challenge_id'),
@@ -372,6 +375,7 @@ final class WebAuthnPasskeyTest extends TestCase
         Sanctum::actingAs($this->userA);
         $regOpt = $this->postJson('/api/v1/auth/passkeys/register/options', [
             'device_name' => 'Windows Hello TPM',
+            'current_password' => 'StrongPass@1234',
         ])->assertOk();
 
         $cred = $this->buildRegistrationCredential($auth, (string) $regOpt->json('data.options.challenge'));
@@ -395,7 +399,7 @@ final class WebAuthnPasskeyTest extends TestCase
         Sanctum::actingAs($this->userA);
 
         // Evil origin rejected.
-        $opt1 = $this->postJson('/api/v1/auth/passkeys/register/options')->assertOk();
+        $opt1 = $this->postJson('/api/v1/auth/passkeys/register/options', ['current_password' => 'StrongPass@1234'])->assertOk();
         $badOriginCred = $this->buildRegistrationCredential($auth, (string) $opt1->json('data.options.challenge'), 'https://evil.example');
         $this->postJson('/api/v1/auth/passkeys/register/verify', [
             'challenge_id' => $opt1->json('data.challenge_id'),
@@ -403,7 +407,7 @@ final class WebAuthnPasskeyTest extends TestCase
         ])->assertStatus(422);
 
         // Missing UV flag (only UP+AT = 0x41) rejected.
-        $opt2 = $this->postJson('/api/v1/auth/passkeys/register/options')->assertOk();
+        $opt2 = $this->postJson('/api/v1/auth/passkeys/register/options', ['current_password' => 'StrongPass@1234'])->assertOk();
         $noUvCred = $this->buildRegistrationCredential($auth, (string) $opt2->json('data.options.challenge'), self::ORIGIN, 0x41);
         $this->postJson('/api/v1/auth/passkeys/register/verify', [
             'challenge_id' => $opt2->json('data.challenge_id'),
@@ -411,7 +415,7 @@ final class WebAuthnPasskeyTest extends TestCase
         ])->assertStatus(422);
 
         // Valid register with sign_count=5.
-        $opt3 = $this->postJson('/api/v1/auth/passkeys/register/options')->assertOk();
+        $opt3 = $this->postJson('/api/v1/auth/passkeys/register/options', ['current_password' => 'StrongPass@1234'])->assertOk();
         $validCred = $this->buildRegistrationCredential($auth, (string) $opt3->json('data.options.challenge'), self::ORIGIN, 0x45, 5);
         $reg = $this->postJson('/api/v1/auth/passkeys/register/verify', [
             'challenge_id' => $opt3->json('data.challenge_id'),
@@ -444,16 +448,16 @@ final class WebAuthnPasskeyTest extends TestCase
     {
         $auth = $this->generateAuthenticator('ES256');
         Sanctum::actingAs($this->userA);
-        $opt = $this->postJson('/api/v1/auth/passkeys/register/options')->assertOk();
+        $opt = $this->postJson('/api/v1/auth/passkeys/register/options', ['current_password' => 'StrongPass@1234'])->assertOk();
         $cred = $this->buildRegistrationCredential($auth, (string) $opt->json('data.options.challenge'));
         $pkId = (int) $this->postJson('/api/v1/auth/passkeys/register/verify', [
             'challenge_id' => $opt->json('data.challenge_id'),
             'credential' => $cred,
         ])->assertCreated()->json('data.passkey.id');
 
-        // User B cannot delete User A's passkey.
+        // User B cannot delete User A's passkey (returns 404 to prevent ID enumeration).
         Sanctum::actingAs($this->userB);
-        $this->deleteJson("/api/v1/auth/passkeys/{$pkId}")->assertForbidden();
+        $this->deleteJson("/api/v1/auth/passkeys/{$pkId}")->assertNotFound();
 
         // Admin deactivating User A (with Action OTP) soft-revokes passkey (row preserved).
         Sanctum::actingAs($this->admin);
@@ -487,5 +491,62 @@ final class WebAuthnPasskeyTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
         WebAuthnService::decodeCbor("\xBF\xFF"); // indefinite-length map
+    }
+
+    public function test_passkey_requires_password_on_register_enforces_mfa_and_revokes_on_password_change(): void
+    {
+        $auth = $this->generateAuthenticator('ES256');
+        Sanctum::actingAs($this->userA);
+
+        // Wrong or missing current_password rejected.
+        $this->postJson('/api/v1/auth/passkeys/register/options', [
+            'device_name' => 'No Pass',
+            'current_password' => 'WrongPassword!',
+        ])->assertStatus(422);
+
+        $opt = $this->postJson('/api/v1/auth/passkeys/register/options', [
+            'device_name' => 'Verified Phone',
+            'current_password' => 'StrongPass@1234',
+        ])->assertOk();
+        $cred = $this->buildRegistrationCredential($auth, (string) $opt->json('data.options.challenge'));
+        $pkId = (int) $this->postJson('/api/v1/auth/passkeys/register/verify', [
+            'challenge_id' => $opt->json('data.challenge_id'),
+            'credential' => $cred,
+        ])->assertCreated()->json('data.passkey.id');
+
+        // Invalid signature on a locked account returns 401 (no pre-verification lock oracle).
+        $this->userA->forceFill(['locked_until' => now()->addMinutes(15)])->save();
+        $lockOpt = $this->postJson('/api/v1/auth/passkeys/login/options')->assertOk();
+        $badSig = $this->buildAssertionCredential($auth, (string) $lockOpt->json('data.options.challenge'), $this->userA->id, 1, self::ORIGIN, 0x05, true);
+        $this->postJson('/api/v1/auth/passkeys/login/verify', [
+            'challenge_id' => $lockOpt->json('data.challenge_id'),
+            'credential' => $badSig,
+        ])->assertStatus(401);
+        $this->userA->forceFill(['locked_until' => null])->save();
+
+        // When 2FA OTP is enabled, passkey login requires OTP step-up rather than bypassing MFA.
+        $this->userA->forceFill(['two_factor_otp_enabled' => true])->save();
+        $mfaOpt = $this->postJson('/api/v1/auth/passkeys/login/options')->assertOk();
+        $mfaAssertion = $this->buildAssertionCredential($auth, (string) $mfaOpt->json('data.options.challenge'), $this->userA->id, 1);
+        $this->postJson('/api/v1/auth/passkeys/login/verify', [
+            'challenge_id' => $mfaOpt->json('data.challenge_id'),
+            'credential' => $mfaAssertion,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.requires_2fa', true);
+
+        // Changing password revokes all active passkeys.
+        Sanctum::actingAs($this->userA);
+        $this->postJson('/api/v1/auth/change-password', [
+            'current_password' => 'StrongPass@1234',
+            'password' => 'NewStrongPass@5678',
+            'password_confirmation' => 'NewStrongPass@5678',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('user_passkeys', [
+            'id' => $pkId,
+            'is_active' => false,
+            'revoked_reason' => 'PASSWORD_CHANGED',
+        ]);
     }
 }

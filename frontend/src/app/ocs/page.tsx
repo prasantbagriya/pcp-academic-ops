@@ -960,7 +960,14 @@ export default function OcsMatrixPage() {
     setSetDrawerTab(initialTab);
     setTextTargetDate(srcDate);
     setCloneSourceDate(srcDate);
-    setCloneTargetDate(shiftDateYmd(srcDate, 1));
+    setCloneTargetDate(shiftDateYmd(srcDate < todayIst ? todayIst : srcDate, 1));
+    const [sy, sm, sd] = srcDate.split("-").map(Number);
+    const sDt = new Date(Date.UTC(sy, (sm || 1) - 1, sd || 1));
+    const sIso = sDt.getUTCDay() === 0 ? 7 : sDt.getUTCDay();
+    const srcMon = shiftDateYmd(srcDate, -(sIso - 1));
+    setCloneSourceWeekStart(srcMon);
+    setCloneTargetWeekStart(shiftDateYmd(srcMon, 7));
+    setCloneWeekResult(null);
     setTextFeedback(null);
     setTextSetDrawerOpen(true);
     setSetLoadingText(true);
@@ -1192,9 +1199,17 @@ export default function OcsMatrixPage() {
         title: `Copied ${res.data.created_count} draft slot(s) (${res.data.scope_label}). Review per-day breakdown below.`,
       });
     } catch (err) {
+      let details: string[] | undefined;
+      if (err instanceof ApiError && err.data && typeof err.data === "object") {
+        const errObj = (err.data as { errors?: Record<string, string[]> }).errors;
+        if (errObj) {
+          details = Object.values(errObj).flat().slice(0, 8);
+        }
+      }
       setTextFeedback({
         type: "err",
         title: err instanceof Error ? err.message : "Failed to clone week.",
+        details,
       });
     } finally {
       setCloning(false);
@@ -2929,7 +2944,10 @@ export default function OcsMatrixPage() {
           roomBreaks={matrix?.room_break_slots || []}
           onRoomBreaksChanged={loadMatrix}
           onSaved={async (msg) => {
-            setStatusBanner({ type: "ok", text: msg });
+            setStatusBanner({
+              type: "ok",
+              text: `${msg} (If you planned an alternate/future date, switch the grid date or view Upcoming Planned in Faculty DPR.)`,
+            });
             await loadMatrix();
           }}
           onRequestDelete={() => {
@@ -3154,6 +3172,7 @@ export default function OcsMatrixPage() {
                       type="button"
                       onClick={() => {
                         setCloneTargetMode("day");
+                        setCloneWeekResult(null);
                         setTextFeedback(null);
                       }}
                       className={`px-3 py-1.5 font-semibold transition-colors ${
@@ -3168,6 +3187,7 @@ export default function OcsMatrixPage() {
                       type="button"
                       onClick={() => {
                         setCloneTargetMode("week");
+                        setCloneWeekResult(null);
                         setTextFeedback(null);
                       }}
                       className={`px-3 py-1.5 font-semibold border-l border-slate-200 transition-colors ${
@@ -3217,6 +3237,7 @@ export default function OcsMatrixPage() {
                         <input
                           type="date"
                           value={cloneTargetDate}
+                          min={todayIst}
                           onChange={(e) => setCloneTargetDate(e.target.value)}
                           className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
                         />
@@ -3226,11 +3247,16 @@ export default function OcsMatrixPage() {
                         <span className="font-semibold text-[#010440] block">Schedule Scope</span>
                         <select
                           value={cloneScope}
-                          onChange={(e) => setCloneScope(e.target.value as "CURRENT" | "ALL")}
+                          onChange={(e) => {
+                            setCloneScope(e.target.value as "CURRENT" | "ALL");
+                            setCloneWeekResult(null);
+                          }}
                           className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
                         >
                           <option value="CURRENT">Current View ({textEditorScopeLabel})</option>
-                          <option value="ALL">All 7 Divisions (Full Institute)</option>
+                          {!user.wing_restricted_campus_id && (
+                            <option value="ALL">All Divisions (Full Institute)</option>
+                          )}
                         </select>
                       </label>
 
@@ -3253,7 +3279,7 @@ export default function OcsMatrixPage() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label className="space-y-1">
                           <span className="font-semibold text-[#010440] block">
-                            Source Week Start (Mon)
+                            Source Start Date
                           </span>
                           <input
                             type="date"
@@ -3261,6 +3287,7 @@ export default function OcsMatrixPage() {
                             onChange={(e) => {
                               const v = e.target.value;
                               setCloneSourceWeekStart(v);
+                              setCloneWeekResult(null);
                               if (v) setCloneTargetWeekStart(shiftDateYmd(v, 7));
                             }}
                             className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
@@ -3269,12 +3296,15 @@ export default function OcsMatrixPage() {
 
                         <label className="space-y-1">
                           <span className="font-semibold text-[#010440] block">
-                            Target Week Start (+7d)
+                            Target Start Date (+7d default)
                           </span>
                           <input
                             type="date"
                             value={cloneTargetWeekStart}
-                            onChange={(e) => setCloneTargetWeekStart(e.target.value)}
+                            onChange={(e) => {
+                              setCloneTargetWeekStart(e.target.value);
+                              setCloneWeekResult(null);
+                            }}
                             className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
                           />
                         </label>
@@ -3283,11 +3313,14 @@ export default function OcsMatrixPage() {
                           <span className="font-semibold text-[#010440] block">Days to Copy</span>
                           <select
                             value={cloneWeekDays}
-                            onChange={(e) => setCloneWeekDays(Number(e.target.value) === 7 ? 7 : 6)}
+                            onChange={(e) => {
+                              setCloneWeekDays(Number(e.target.value) === 7 ? 7 : 6);
+                              setCloneWeekResult(null);
+                            }}
                             className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
                           >
-                            <option value={6}>Mon–Sat (6 days)</option>
-                            <option value={7}>Mon–Sun (7 days)</option>
+                            <option value={6}>6 Consecutive Days</option>
+                            <option value={7}>7 Consecutive Days (Full Week)</option>
                           </select>
                         </label>
 

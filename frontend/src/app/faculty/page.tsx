@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BellRing,
@@ -152,6 +152,9 @@ export default function FacultyDprPage() {
   const [visCampusIds, setVisCampusIds] = useState<number[]>([]);
   const [visSaving, setVisSaving] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState<"daily" | "weekly" | "full" | null>(null);
+  const [fullDprPdfErr, setFullDprPdfErr] = useState<string | null>(null);
+  const dprReqRef = useRef(0);
+  const upcomingReqRef = useRef(0);
   const [subTaskMap, setSubTaskMap] = useState<Record<number, number>>({});
   const [subBusyId, setSubBusyId] = useState<number | null>(null);
   const [promptDialog, setPromptDialog] = useState<PromptConfirmDialogConfig | null>(null);
@@ -224,18 +227,21 @@ export default function FacultyDprPage() {
 
   const loadDpr = useCallback(async () => {
     if (!selectedFacultyId) return;
+    const reqId = ++dprReqRef.current;
     setBusy(true);
     try {
       const res = await apiRequest<{ success: boolean; data: FacultyDprResponse }>(
         `/faculty/${selectedFacultyId}/dpr?date=${encodeURIComponent(date)}`
       );
+      if (reqId !== dprReqRef.current) return;
       setDpr(res.data);
       setPaperSummaryOverride(null);
     } catch (err) {
+      if (reqId !== dprReqRef.current) return;
       setDpr(null);
       setFormMsg(err instanceof Error ? err.message : "Failed to load DPR timeline.");
     } finally {
-      setBusy(false);
+      if (reqId === dprReqRef.current) setBusy(false);
     }
   }, [selectedFacultyId, date]);
 
@@ -252,6 +258,7 @@ export default function FacultyDprPage() {
 
   const loadUpcoming = useCallback(async () => {
     if (!selectedFacultyId) return;
+    const reqId = ++upcomingReqRef.current;
     setUpcomingLoading(true);
     try {
       const qs = new URLSearchParams({
@@ -261,12 +268,14 @@ export default function FacultyDprPage() {
       const res = await apiRequest<{ success: boolean; data: UpcomingScheduleResponse }>(
         `/faculty/${selectedFacultyId}/upcoming-schedule?${qs.toString()}`
       );
+      if (reqId !== upcomingReqRef.current) return;
       setUpcomingData(res.data);
     } catch (err) {
+      if (reqId !== upcomingReqRef.current) return;
       setUpcomingData(null);
       setFormMsg(err instanceof Error ? err.message : "Failed to load upcoming planned schedule.");
     } finally {
-      setUpcomingLoading(false);
+      if (reqId === upcomingReqRef.current) setUpcomingLoading(false);
     }
   }, [selectedFacultyId, upcomingFrom, upcomingTo]);
 
@@ -752,7 +761,14 @@ export default function FacultyDprPage() {
                 <button
                   key={f.id}
                   type="button"
-                  onClick={() => setSelectedFacultyId(f.id)}
+                  onClick={() => {
+                    if (f.id !== selectedFacultyId) {
+                      setUpcomingData(null);
+                      setDpr(null);
+                      setFullDprPdfErr(null);
+                    }
+                    setSelectedFacultyId(f.id);
+                  }}
                   className={`w-full text-left px-3 py-2.5 text-xs transition-colors ${
                     active ? "bg-[#010440] text-white" : "hover:bg-[#F6F8FA] text-[#010440]"
                   }`}
@@ -1566,6 +1582,11 @@ export default function FacultyDprPage() {
                         {upcomingData ? `${upcomingData.total_slots} slot(s) across ${upcomingData.days.length} day(s) · DRAFT & PUBLISHED` : ""}
                       </span>
                     </div>
+                    {upcomingData?.truncated && (
+                      <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-[11px] font-semibold text-amber-900">
+                        Showing first 500 slots in this date range. Narrow the From/To dates to inspect remaining planned classes.
+                      </div>
+                    )}
                     {upcomingLoading && !upcomingData ? (
                       <div className="p-6 text-center text-xs text-slate-500">Loading upcoming planned slots...</div>
                     ) : !upcomingData || upcomingData.days.length === 0 ? (
@@ -1630,6 +1651,11 @@ export default function FacultyDprPage() {
                                             </span>
                                             <span className="font-semibold text-[#010440]">{t.batch_display || "—"}</span>
                                             {t.subject && <span className="text-slate-600">· {t.subject}</span>}
+                                            {t.is_substitute_duty && (
+                                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 font-bold">
+                                                Sub duty for {t.faculty_code || "Faculty"}
+                                              </span>
+                                            )}
                                           </div>
                                           {(t.dsp_target || t.topic_name) && (
                                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -2112,8 +2138,9 @@ export default function FacultyDprPage() {
                         disabled={downloadingPdf !== null}
                         onClick={() => {
                           setDownloadingPdf("daily");
+                          setFullDprPdfErr(null);
                           void downloadTeacherReportPdf(
-                            date,
+                            dpr.schedule_date,
                             dpr.faculty.faculty_code,
                             dpr.faculty.id,
                             undefined,
@@ -2121,7 +2148,7 @@ export default function FacultyDprPage() {
                             "timetable_daily"
                           )
                             .catch((err) =>
-                              setFormMsg(
+                              setFullDprPdfErr(
                                 err instanceof Error
                                   ? err.message
                                   : "Failed to download Rectangular Daily Timetable PDF."
@@ -2139,8 +2166,9 @@ export default function FacultyDprPage() {
                         disabled={downloadingPdf !== null}
                         onClick={() => {
                           setDownloadingPdf("weekly");
+                          setFullDprPdfErr(null);
                           void downloadTeacherReportPdf(
-                            date,
+                            dpr.schedule_date,
                             dpr.faculty.faculty_code,
                             dpr.faculty.id,
                             undefined,
@@ -2148,7 +2176,7 @@ export default function FacultyDprPage() {
                             "timetable_weekly"
                           )
                             .catch((err) =>
-                              setFormMsg(
+                              setFullDprPdfErr(
                                 err instanceof Error
                                   ? err.message
                                   : "Failed to download Rectangular Weekly Grid PDF."
@@ -2166,8 +2194,9 @@ export default function FacultyDprPage() {
                         disabled={downloadingPdf !== null}
                         onClick={() => {
                           setDownloadingPdf("full");
+                          setFullDprPdfErr(null);
                           void downloadTeacherReportPdf(
-                            date,
+                            dpr.schedule_date,
                             dpr.faculty.faculty_code,
                             dpr.faculty.id,
                             undefined,
@@ -2175,7 +2204,7 @@ export default function FacultyDprPage() {
                             "full"
                           )
                             .catch((err) =>
-                              setFormMsg(
+                              setFullDprPdfErr(
                                 err instanceof Error ? err.message : "Failed to download Full DPR PDF."
                               )
                             )
@@ -2188,6 +2217,11 @@ export default function FacultyDprPage() {
                       </button>
                     </div>
                   </div>
+                  {fullDprPdfErr && (
+                    <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+                      {fullDprPdfErr}
+                    </div>
+                  )}
 
                   {/* Full-Day Time Table cum DPR Sheet */}
                   <div className="card-clean rounded-md border border-slate-200 overflow-hidden bg-white">

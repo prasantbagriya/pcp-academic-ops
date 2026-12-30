@@ -267,6 +267,7 @@ final class ProfileController extends Controller
             if ($decision === 'APPROVED' && $target !== null) {
                 $target->forceFill(['is_active' => false])->save();
                 $target->tokens()->delete();
+                \App\Models\UserPasskey::revokeAllForUser($target->id, 'ACCOUNT_DEACTIVATED');
                 if (Schema::hasTable('sessions')) {
                     \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $target->id)->delete();
                 }

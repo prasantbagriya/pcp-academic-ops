@@ -295,6 +295,7 @@ final class FullStackAuditHardeningTest extends TestCase
 
     public function test_clone_and_apply_text_set_block_locked_holidays_and_support_covering_scheduler(): void
     {
+        $this->travelTo(\Carbon\Carbon::create(2026, 12, 10, 10, 0, 0, 'Asia/Kolkata'));
         $sourceDate = '2026-12-09';
         $lockedHoliday = '2026-12-11';
         $coverTarget = '2026-12-12';

@@ -352,6 +352,8 @@ final class TeacherPortalController extends Controller
                         'batch_display' => $t->batch_display,
                         'short_class_label' => $t->short_class_label,
                         'subject' => $t->subject,
+                        'topic_name' => $t->topic_name,
+                        'planned_dsp_lecture_id' => $t->planned_dsp_lecture_id,
                         'faculty_id' => $t->faculty_id,
                         'faculty_code' => $t->faculty?->faculty_code,
                         'faculty_name' => $t->faculty?->name,

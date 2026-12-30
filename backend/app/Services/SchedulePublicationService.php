@@ -173,7 +173,11 @@ final class SchedulePublicationService
 
             $scheduledDispatchAt = null;
             if ($shouldQueueUntilCutoff) {
-                $scheduledDispatchAt = Carbon::createFromFormat('Y-m-d H:i', "{$todayIst} {$dailyPublishTime}", 'Asia/Kolkata')
+                $targetDispatchDate = Carbon::createFromFormat('Y-m-d', $scheduleDate, 'Asia/Kolkata')
+                    ->subDay()
+                    ->toDateString();
+                $dispatchDate = $targetDispatchDate > $todayIst ? $targetDispatchDate : $todayIst;
+                $scheduledDispatchAt = Carbon::createFromFormat('Y-m-d H:i', "{$dispatchDate} {$dailyPublishTime}", 'Asia/Kolkata')
                     ->setTimezone((string) config('app.timezone', 'UTC'));
             }
 

@@ -587,7 +587,14 @@ final class DspService
         // 1) If a lecture is actively IN_PROGRESS across multiple days (e.g. 30%), stay on it until 100%.
         // 2) Else keep the leave-shifted calendar target if still PENDING (preserves leave auto-shift).
         // 3) Else if that calendar target is already COMPLETED, auto-advance to the next incomplete lecture.
-        $targetLecture = $inProgressLecture
+        $explicitPlannedLecture = (
+            Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id')
+            && $task->planned_dsp_lecture_id !== null
+        )
+            ? $orderedLectures->firstWhere('id', (int) $task->planned_dsp_lecture_id)
+            : null;
+        $targetLecture = $explicitPlannedLecture
+            ?? $inProgressLecture
             ?? ($calendarTarget !== null && (! $hasNewLecCols || (string) ($calendarTarget->status ?: 'PENDING') !== 'COMPLETED')
                 ? $calendarTarget
                 : ($firstIncompleteLecture ?? $calendarTarget));

@@ -1195,6 +1195,7 @@ final class AdminUserController extends Controller
                 || OperationalPolicy::query()->where('updated_by_user_id', $lockedUser->id)->exists()
                 || OcsSlot::query()->where('published_by', $lockedUser->id)->exists()
                 || SchedulePublication::query()->where('published_by', $lockedUser->id)->exists()
+                || (Schema::hasTable('user_passkeys') && \App\Models\UserPasskey::query()->where('user_id', $lockedUser->id)->exists())
                 || AuditTrail::query()->where('actor_user_id', $lockedUser->id)->exists();
 
             if ($hasHistory) {

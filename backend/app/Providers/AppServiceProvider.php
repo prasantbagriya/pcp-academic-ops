@@ -44,6 +44,18 @@ class AppServiceProvider extends ServiceProvider
             return $limits;
         });
 
+        RateLimiter::for('passkey-login', function (Request $request): array {
+            $challengeId = trim((string) $request->input('challenge_id', ''));
+            $limits = [
+                Limit::perMinute(60)->by('pk-login-ip|'.$request->ip()),
+            ];
+            if ($challengeId !== '') {
+                $limits[] = Limit::perMinute(5)->by('pk-login-ch|'.hash('sha256', $challengeId));
+            }
+
+            return $limits;
+        });
+
         RateLimiter::for('otp', function (Request $request): array {
             $rawId = trim((string) ($request->input('identifier') ?? $request->input('phone') ?? ''));
             $challengeToken = trim((string) $request->input('challenge_token', ''));

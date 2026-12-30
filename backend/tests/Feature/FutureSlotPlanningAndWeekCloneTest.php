@@ -669,4 +669,63 @@ final class FutureSlotPlanningAndWeekCloneTest extends TestCase
         $this->assertSame('CLONED', $byTarget[$tomorrow]['status']);
         $this->assertSame(0, OcsSlot::query()->whereDate('schedule_date', $yesterday)->count());
     }
+
+    public function test_matrix_includes_planned_lecture_clone_rejects_overlap_and_past_and_future_publish_queues_for_day_before(): void
+    {
+        $dFuture = Carbon::now('Asia/Kolkata')->addDays(10)->toDateString();
+        $dPrev = Carbon::now('Asia/Kolkata')->addDays(9)->toDateString();
+        $yesterday = Carbon::now('Asia/Kolkata')->subDay()->toDateString();
+
+        Sanctum::actingAs($this->superAdmin);
+
+        $created = $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->divA->id,
+            'schedule_date' => $dFuture,
+            'campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA->id,
+            'batch_display' => 'N-Alpha',
+            'faculty_id' => $this->facultyA->id,
+            'subject' => 'Physics',
+            'planned_dsp_lecture_id' => $this->lec1->id,
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '08:00',
+            'end_time' => '09:20',
+        ])->assertCreated();
+        $slotId = (int) $created->json('data.slot.id');
+
+        // /ocs/matrix must serialize planned_dsp_lecture_id so editing on /ocs never wipes it.
+        $matrix = $this->getJson("/api/v1/ocs/matrix?date={$dFuture}&division_id={$this->divA->id}")->assertOk();
+        $slotRow = collect($matrix->json('data.slots'))->firstWhere('id', $slotId);
+        $this->assertNotNull($slotRow);
+        $this->assertSame($this->lec1->id, $slotRow['planned_dsp_lecture_id']);
+
+        // Overlapping clone-week window rejected (422).
+        $this->postJson('/api/v1/ocs/clone-week', [
+            'source_week_start' => $dFuture,
+            'target_week_start' => Carbon::createFromFormat('Y-m-d', $dFuture)->addDays(2)->toDateString(),
+            'ocs_division_id' => $this->divA->id,
+            'campus_id' => $this->wingA->id,
+            'days' => 6,
+        ])->assertStatus(422);
+
+        // Single-day clone-set into past date rejected (422).
+        $this->postJson('/api/v1/ocs/clone-set', [
+            'source_date' => $dFuture,
+            'target_date' => $yesterday,
+            'ocs_division_id' => $this->divA->id,
+            'campus_id' => $this->wingA->id,
+        ])->assertStatus(422);
+
+        // Pre-cutoff publish for > tomorrow queues dispatch on schedule_date - 1 (not today).
+        $pub = app(\App\Services\SchedulePublicationService::class)->publishForDate(
+            scheduleDate: $dFuture,
+            stage: null,
+            actorUserId: $this->superAdmin->id,
+            campusId: $this->wingA->id,
+            dispatchMode: 'AT_SCHEDULED_TIME',
+        );
+        $this->assertNotNull($pub->scheduled_dispatch_at);
+        $this->assertSame($dPrev, $pub->scheduled_dispatch_at->copy()->setTimezone('Asia/Kolkata')->toDateString());
+    }
 }

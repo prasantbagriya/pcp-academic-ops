@@ -86,12 +86,18 @@ return [
         'enabled' => filter_var(env('WEBAUTHN_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
         'rp_name' => env('WEBAUTHN_RP_NAME', 'PCP Academic Ops'),
         'rp_id' => trim((string) env('WEBAUTHN_RP_ID', '')),
+        'frontend_url' => trim((string) env('FRONTEND_URL', '')),
         'allowed_origins' => array_values(array_filter(array_map(
             static fn (string $o): string => rtrim(trim($o), '/'),
             explode(',', (string) env('WEBAUTHN_ALLOWED_ORIGINS', ''))
         ))),
         'timeout_ms' => 60000,
         'challenge_ttl_seconds' => 300,
+    ],
+
+    'play_review' => [
+        'phone' => trim((string) env('PLAY_REVIEW_DEMO_PHONE', '9000000099')),
+        'password' => trim((string) env('PLAY_REVIEW_DEMO_PASSWORD', '')),
     ],
 
     'monitoring' => [

@@ -2878,5 +2878,6 @@ export interface UpcomingScheduleResponse {
   date_from: string;
   date_to: string;
   total_slots: number;
+  truncated?: boolean;
   days: UpcomingScheduleDay[];
 }
