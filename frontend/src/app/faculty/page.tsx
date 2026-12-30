@@ -13,7 +13,9 @@ import {
   CalendarOff,
   Clock,
   Download,
+  Eye,
   FileText,
+  Pencil,
   Plus,
   Search,
   Send,
@@ -59,6 +61,7 @@ import type {
   FacultySummary,
   FullProfile,
   LeaveScopeType,
+  OcsSlotItem,
   QuestionPaperSummary,
   QuestionPaperTaskItem,
   TeacherDailyEodReport,
@@ -113,6 +116,9 @@ export default function FacultyDprPage() {
   const [busy, setBusy] = useState(false);
 
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
+  const [editingSlotForDrawer, setEditingSlotForDrawer] = useState<OcsSlotItem | null>(null);
+  const [editingDprTaskForDrawer, setEditingDprTaskForDrawer] = useState<DprTaskItem | null>(null);
+  const [dprDetailTask, setDprDetailTask] = useState<DprTaskItem | null>(null);
   const [paperDrawerOpen, setPaperDrawerOpen] = useState(false);
   const [paperSummaryOverride, setPaperSummaryOverride] = useState<QuestionPaperSummary | null>(null);
   const [teacherPlansOpen, setTeacherPlansOpen] = useState(false);
@@ -236,6 +242,65 @@ export default function FacultyDprPage() {
       cancelled = true;
     };
   }, [user, selectedFacultyId, date, loadDpr]);
+
+  const canManageDpr = userHasPermission(user, "faculty_dpr");
+  const canUseOcsScheduler = userHasPermission(user, "ocs_scheduler");
+
+  function closeSlotDrawer() {
+    setSlotDrawerOpen(false);
+    setEditingSlotForDrawer(null);
+    setEditingDprTaskForDrawer(null);
+  }
+
+  function openEditMergedTask(t: DprTaskItem) {
+    if (!dpr) return;
+    setFormMsg(null);
+    setDprDetailTask(null);
+    if (t.ocs_slot_id && canUseOcsScheduler) {
+      setEditingDprTaskForDrawer(null);
+      setEditingSlotForDrawer({
+        id: t.ocs_slot_id,
+        ocs_division_id: t.ocs_division_id ?? null,
+        schedule_date: dpr.schedule_date,
+        campus_id: t.campus_id ?? dpr.faculty.home_campus_id ?? 0,
+        campus_code: t.campus_code,
+        building_id: t.building_id ?? 0,
+        building_code: t.building_code,
+        room_id: t.room_id ?? null,
+        room_no: t.room_no,
+        batch_id: t.batch_id ?? null,
+        batch_display: t.batch_display,
+        short_class_label: t.short_class_label,
+        faculty_id: t.faculty_id ?? dpr.faculty.id,
+        faculty_code: t.faculty_code ?? dpr.faculty.faculty_code,
+        faculty_name: t.faculty_name ?? dpr.faculty.name,
+        substitute_faculty_id: t.substitute_faculty_id ?? null,
+        emp_code: dpr.faculty.emp_code ?? null,
+        subject: t.subject,
+        topic_name: t.topic_name ?? null,
+        task_type: t.task_type,
+        is_self_study: Boolean(t.is_self_study),
+        execution_campus_id: t.credit_campus_id ?? t.campus_id ?? null,
+        execution_campus_code: t.credit_campus_code ?? t.campus_code ?? null,
+        start_time: t.start_time,
+        end_time: t.end_time,
+        time_key: `${t.start_time}-${t.end_time}`,
+        duration_minutes: t.duration_minutes,
+        status: t.status,
+        has_fac_clash: t.has_fac_clash,
+        has_room_clash: t.has_room_clash,
+        has_batch_clash: Boolean(t.has_batch_clash),
+        clash_details: t.clash_details,
+      });
+      setSlotDrawerOpen(true);
+      return;
+    }
+    if (!t.ocs_slot_id && (canManageDpr || canUseOcsScheduler)) {
+      setEditingSlotForDrawer(null);
+      setEditingDprTaskForDrawer(t);
+      setSlotDrawerOpen(true);
+    }
+  }
 
   const canViewPlans =
     userHasPermission(user, "faculty_dpr") ||
@@ -1416,6 +1481,8 @@ export default function FacultyDprPage() {
                       type="button"
                       onClick={() => {
                         setFormMsg(null);
+                        setEditingSlotForDrawer(null);
+                        setEditingDprTaskForDrawer(null);
                         setSlotDrawerOpen(true);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
@@ -1437,248 +1504,322 @@ export default function FacultyDprPage() {
                     </button>
                   </div>
                 )}
-                <div className="divide-y divide-[#CCD3D9]/50">
-                  {dpr.tasks.map((t) => {
-                    const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
-                    const needsSub = t.coverage_status === "NEEDS_SUBSTITUTE";
-                    const eligibleSubs = (meta?.faculty || []).filter(
-                      (f) =>
-                        f.id !== dpr.faculty.id &&
-                        (f.visibility_mode === "GLOBAL" ||
-                          !f.visible_campus_ids ||
-                          !t.campus_id ||
-                          f.visible_campus_ids.includes(t.campus_id))
-                    );
-                    return (
-                      <div
-                        key={t.id}
-                        className={`p-3.5 flex flex-wrap items-center justify-between gap-3 ${
-                          clash || needsSub ? "bg-rose-50/60" : "bg-white"
-                        }`}
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
-                              {t.start_time} – {t.end_time}
-                            </span>
-                            <span
-                              className="text-[11px] px-2 py-0.5 rounded border font-semibold text-[#010440]"
-                              style={{
-                                backgroundColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBg,
-                                borderColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBorder,
-                              }}
+                {dpr.tasks.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500 bg-white">
+                    No scheduled slots or DPR entries found on <span className="font-mono font-semibold text-[#010440]">{dpr.schedule_date}</span>. Use <strong>Add Slot</strong> above to add one.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto bg-white">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          <th className="px-3.5 py-2.5 whitespace-nowrap">Time</th>
+                          <th className="px-3.5 py-2.5">Class / Task</th>
+                          <th className="px-3.5 py-2.5 whitespace-nowrap">Wing / Room</th>
+                          <th className="px-3.5 py-2.5">DPR Status</th>
+                          <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#CCD3D9]/50">
+                        {dpr.tasks.map((t) => {
+                          const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
+                          const needsSub = t.coverage_status === "NEEDS_SUBSTITUTE";
+                          const canEditThisSlot = t.ocs_slot_id
+                            ? canUseOcsScheduler
+                            : canManageDpr || canUseOcsScheduler;
+                          const eligibleSubs = (meta?.faculty || []).filter(
+                            (f) =>
+                              f.id !== dpr.faculty.id &&
+                              (f.visibility_mode === "GLOBAL" ||
+                                !f.visible_campus_ids ||
+                                !t.campus_id ||
+                                f.visible_campus_ids.includes(t.campus_id))
+                          );
+                          const mLog = t.monitoring_log;
+                          const floorLabel =
+                            mLog?.status === "CHHUTTI"
+                              ? "On Leave"
+                              : mLog?.status === "NAHI_HUA"
+                                ? "Not Held"
+                                : mLog?.status
+                                  ? mLog.status.replace(/_/g, " ")
+                                  : "Pending";
+                          return (
+                            <tr
+                              key={t.id}
+                              className={`align-top ${
+                                clash || needsSub ? "bg-rose-50/60" : "bg-white hover:bg-[#F6F8FA]/60"
+                              }`}
                             >
-                              {t.task_label || t.task_type}
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-[#4B71BF]/12 text-[#010440] font-semibold">
-                              <Building2 className="w-3 h-3 text-[#4B71BF]" />
-                              {t.campus_code}
-                              {t.room_no ? ` / ${t.room_no}` : ""}
-                            </span>
-                            {t.credit_campus_code && t.credit_campus_code !== t.campus_code && (
-                              <span className="text-[11px] px-2 py-0.5 rounded bg-[#99A637]/15 text-[#495113] font-semibold">
-                                Credit: {t.credit_campus_code}
-                              </span>
-                            )}
-                            {t.short_class_label && (
-                              <span className="text-[11px] px-2 py-0.5 rounded bg-[#99A637]/15 text-[#495113] font-semibold">
-                                {t.short_class_label}
-                              </span>
-                            )}
-                            {t.is_self_study && (
-                              <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
-                                Self-Study
-                              </span>
-                            )}
-                            {t.faculty_on_leave && !t.substitute_faculty_code && (
-                              <span className="text-[10px] px-2 py-0.5 rounded bg-rose-100 border border-rose-300 text-rose-900 font-bold">
-                                ON LEAVE ({t.leave_type || "LEAVE"}) · NEEDS SUB
-                              </span>
-                            )}
-                            {t.substitute_faculty_code && (
-                              <span className="text-[10px] px-2 py-0.5 rounded bg-[#99A637]/20 border border-[#99A637]/60 text-[#010440] font-bold">
-                                Sub: {t.substitute_faculty_code}
-                                {t.substitute_faculty_name ? ` (${t.substitute_faculty_name})` : ""}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-600">
-                            {t.batch_display || "—"}
-                            {t.topic_name ? ` · ${t.topic_name}` : ""} ·{" "}
-                            <span className="tabular-nums font-medium">
-                              {formatDurationMinutes(t.duration_minutes)}
-                            </span>
-                          </div>
-                          {(!t.dsp_sessions || t.dsp_sessions.length === 0) && t.dsp_target && (
-                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                              <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border tabular-nums text-[10px] font-bold ${
-                                  t.dsp_target.completion_pct >= 100
-                                    ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#495113]"
-                                    : t.dsp_target.completion_pct > 0
-                                      ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
-                                      : "bg-slate-50 border-slate-200 text-[#010440]"
-                                }`}
-                                title={`Plan: ${t.dsp_target.plan_title}`}
-                              >
-                                Assigned: W{t.dsp_target.week_no}·L{t.dsp_target.lecture_no}{" "}
-                                {t.dsp_target.lecture_name || ""} · {t.dsp_target.completion_pct}% (
-                                {t.dsp_target.actual_minutes_spent}/{t.dsp_target.planned_minutes}m)
-                              </span>
-                            </div>
-                          )}
-                          {t.dsp_sessions && t.dsp_sessions.length > 0 && (
-                            <div className="space-y-0.5 pt-0.5">
-                              <div className="flex flex-wrap items-center gap-1">
-                                {t.dsp_sessions.map((ds, dsIdx) => (
+                              <td className="px-3.5 py-3 whitespace-nowrap">
+                                <div className="font-mono font-bold text-[#3B4FBF] tabular-nums">
+                                  {t.start_time} – {t.end_time}
+                                </div>
+                                <div className="text-[10px] text-slate-500 tabular-nums mt-0.5">
+                                  {formatDurationMinutes(t.duration_minutes)}
+                                </div>
+                              </td>
+                              <td className="px-3.5 py-3 min-w-[200px]">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span
-                                    key={dsIdx}
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-mono text-[10px] font-bold ${
-                                      ds.verify_status === "FLAGGED"
-                                        ? "bg-rose-50 border-rose-300 text-rose-800"
-                                        : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                                    }`}
-                                    title={ds.topic_name || ""}
+                                    className="text-[11px] px-2 py-0.5 rounded border font-semibold text-[#010440]"
+                                    style={{
+                                      backgroundColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBg,
+                                      borderColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBorder,
+                                    }}
                                   >
-                                    W{ds.week_no}·L{ds.lecture_no ?? "?"} ({ds.actual_minutes}/{ds.planned_minutes}m) · {ds.verify_status}
+                                    {t.task_label || t.task_type}
                                   </span>
-                                ))}
-                              </div>
-                              {t.dsp_sessions.some((ds) => ds.covered_topic_paths && ds.covered_topic_paths.length > 0) && (
-                                <div className="text-[10px] text-slate-600">
-                                  <span className="font-semibold text-[#010440]">Covered:</span>{" "}
-                                  {t.dsp_sessions
-                                    .flatMap((ds) => ds.covered_topic_paths || [])
-                                    .join(" · ")}
+                                  {t.short_class_label && (
+                                    <span className="text-[11px] px-2 py-0.5 rounded bg-[#99A637]/15 text-[#495113] font-semibold">
+                                      {t.short_class_label}
+                                    </span>
+                                  )}
+                                  {t.is_self_study && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                                      Self-Study
+                                    </span>
+                                  )}
+                                  {t.faculty_on_leave && !t.substitute_faculty_code && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-rose-100 border border-rose-300 text-rose-900 font-bold">
+                                      ON LEAVE ({t.leave_type || "LEAVE"}) · NEEDS SUB
+                                    </span>
+                                  )}
+                                  {t.substitute_faculty_code && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-[#99A637]/20 border border-[#99A637]/60 text-[#010440] font-bold">
+                                      Sub: {t.substitute_faculty_code}
+                                      {t.substitute_faculty_name ? ` (${t.substitute_faculty_name})` : ""}
+                                    </span>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          )}
-                          {t.eod_teaching_log && (
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px]">
-                              <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-bold ${
-                                  t.eod_teaching_log.eod_status === "COMPLETED"
-                                    ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                                    : t.eod_teaching_log.eod_status === "IN_PROCESS"
-                                      ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
-                                      : t.eod_teaching_log.eod_status === "NOT_COMPLETED"
-                                        ? "bg-rose-50 border-rose-300 text-rose-800"
-                                        : "bg-[#F6F8FA] border-slate-200 text-slate-600"
-                                }`}
-                              >
-                                EOD: {String(t.eod_teaching_log.eod_status || "LOGGED").replace(/_/g, " ")}
-                              </span>
-                              {t.eod_teaching_log.is_late_submission && (
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] border border-amber-400 bg-amber-100 text-amber-950 font-bold">
-                                  LATE (+{t.eod_teaching_log.late_by_minutes ?? 0}m)
-                                </span>
-                              )}
-                              {t.eod_teaching_log.topic_name && (
-                                <span className="text-slate-700 font-medium">
-                                  {t.eod_teaching_log.lecture_no ? `${t.eod_teaching_log.lecture_no} · ` : ""}
-                                  {t.eod_teaching_log.topic_name}
-                                </span>
-                              )}
-                              {t.eod_teaching_log.remarks && (
-                                <span className="text-slate-500 italic">
-                                  Remark: {t.eod_teaching_log.remarks}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          {clash && (
-                            <div className="text-[11px] font-semibold text-rose-700">
-                              {(t.clash_details?.faculty_clashes || []).map((c, idx) => (
-                                <div key={idx}>
-                                  • Overlap ({c.overlap_minutes}m) with {c.campus_code}{" "}
-                                  {c.task_type} ({c.time})
+                                <div className="text-slate-700 mt-1">
+                                  <span className="font-semibold text-[#010440]">{t.batch_display || "—"}</span>
+                                  {t.subject ? ` · ${t.subject}` : ""}
+                                  {t.topic_name ? ` · ${t.topic_name}` : ""}
                                 </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          {t.task_type !== "LUNCH_BREAK" && (t.faculty_on_leave || t.substitute_faculty_id) && (
-                            <>
-                              <select
-                                value={subTaskMap[t.id] ?? t.substitute_faculty_id ?? 0}
-                                onChange={(e) =>
-                                  setSubTaskMap((prev) => ({
-                                    ...prev,
-                                    [t.id]: Number(e.target.value),
-                                  }))
-                                }
-                                className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px] max-w-[175px]"
-                              >
-                                <option value={0}>Select substitute...</option>
-                                {eligibleSubs.map((f) => (
-                                  <option key={f.id} value={f.id}>
-                                    {f.faculty_code} — {f.name}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                disabled={subBusyId === t.id}
-                                onClick={() =>
-                                  void handleAssignDprSubstitute(
-                                    t.id,
-                                    subTaskMap[t.id] ?? t.substitute_faculty_id ?? 0
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold disabled:opacity-60"
-                              >
-                                <UserCheck className="w-3 h-3" />
-                                {subBusyId === t.id ? "..." : "Set Sub"}
-                              </button>
-                              {t.substitute_faculty_id && (
-                                <button
-                                  type="button"
-                                  disabled={subBusyId === t.id}
-                                  onClick={() => void handleAssignDprSubstitute(t.id, null)}
-                                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
-                                >
-                                  Clear
-                                </button>
-                              )}
-                            </>
-                          )}
-                          {!t.ocs_slot_id && (
-                            pendingDeleteId === t.id ? (
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => void removeManualTask(t.id)}
-                                  className="px-2 py-1 rounded-[4px] bg-rose-600 text-white text-[10px] font-bold"
-                                >
-                                  Confirm
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingDeleteId(null)}
-                                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[10px] font-semibold text-slate-600"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setPendingDeleteId(t.id)}
-                                title="Delete manual non-OCS slot"
-                                className="p-2 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                                {clash && (
+                                  <div className="text-[11px] font-semibold text-rose-700 mt-1">
+                                    {(t.clash_details?.faculty_clashes || []).map((c, idx) => (
+                                      <div key={idx}>
+                                        • Overlap ({c.overlap_minutes}m) with {c.campus_code} {c.task_type} ({c.time})
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3.5 py-3 whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-[#4B71BF]/12 text-[#010440] font-semibold">
+                                  <Building2 className="w-3 h-3 text-[#4B71BF]" />
+                                  {t.campus_code || "—"}
+                                  {t.room_no ? ` / ${t.room_no}` : ""}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1 mt-1">
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded-[3px] border font-bold ${
+                                      t.status === "PUBLISHED"
+                                        ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#495113]"
+                                        : "bg-amber-50 border-amber-200 text-amber-900"
+                                    }`}
+                                  >
+                                    {t.status}
+                                  </span>
+                                  {t.credit_campus_code && t.credit_campus_code !== t.campus_code && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#99A637]/15 text-[#495113] font-semibold">
+                                      Credit: {t.credit_campus_code}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-3.5 py-3 min-w-[200px] space-y-1">
+                                <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-bold ${
+                                      mLog?.status === "HELD"
+                                        ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                        : mLog?.status === "NAHI_HUA" || mLog?.status === "CHHUTTI"
+                                          ? "bg-rose-50 border-rose-300 text-rose-800"
+                                          : "bg-slate-50 border-slate-200 text-slate-600"
+                                    }`}
+                                  >
+                                    Floor: {floorLabel}
+                                  </span>
+                                  {mLog?.actual_in_time && (
+                                    <span className="font-mono text-slate-600">
+                                      {mLog.actual_in_time.slice(0, 5)}–{mLog.actual_out_time ? mLog.actual_out_time.slice(0, 5) : "…"}
+                                    </span>
+                                  )}
+                                  {typeof mLog?.student_count === "number" && (
+                                    <span className="text-slate-500">({mLog.student_count} st)</span>
+                                  )}
+                                </div>
+                                {(!t.dsp_sessions || t.dsp_sessions.length === 0) && t.dsp_target && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border tabular-nums text-[10px] font-bold ${
+                                        t.dsp_target.completion_pct >= 100
+                                          ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#495113]"
+                                          : t.dsp_target.completion_pct > 0
+                                            ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
+                                            : "bg-slate-50 border-slate-200 text-[#010440]"
+                                      }`}
+                                      title={`Plan: ${t.dsp_target.plan_title}`}
+                                    >
+                                      Assigned: W{t.dsp_target.week_no}·L{t.dsp_target.lecture_no}{" "}
+                                      {t.dsp_target.lecture_name || ""} · {t.dsp_target.completion_pct}% (
+                                      {t.dsp_target.actual_minutes_spent}/{t.dsp_target.planned_minutes}m)
+                                    </span>
+                                  </div>
+                                )}
+                                {t.dsp_sessions && t.dsp_sessions.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {t.dsp_sessions.map((ds, dsIdx) => (
+                                      <span
+                                        key={dsIdx}
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-mono text-[10px] font-bold ${
+                                          ds.verify_status === "FLAGGED"
+                                            ? "bg-rose-50 border-rose-300 text-rose-800"
+                                            : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                        }`}
+                                        title={ds.topic_name || ""}
+                                      >
+                                        W{ds.week_no}·L{ds.lecture_no ?? "?"} ({ds.actual_minutes}/{ds.planned_minutes}m) · {ds.verify_status}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                {t.eod_teaching_log && (
+                                  <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-bold ${
+                                        t.eod_teaching_log.eod_status === "COMPLETED"
+                                          ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                          : t.eod_teaching_log.eod_status === "IN_PROCESS"
+                                            ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                            : t.eod_teaching_log.eod_status === "NOT_COMPLETED"
+                                              ? "bg-rose-50 border-rose-300 text-rose-800"
+                                              : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                      }`}
+                                    >
+                                      EOD: {String(t.eod_teaching_log.eod_status || "LOGGED").replace(/_/g, " ")}
+                                    </span>
+                                    {t.eod_teaching_log.is_late_submission && (
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] border border-amber-400 bg-amber-100 text-amber-950 font-bold">
+                                        LATE (+{t.eod_teaching_log.late_by_minutes ?? 0}m)
+                                      </span>
+                                    )}
+                                    {t.eod_teaching_log.topic_name && (
+                                      <span className="text-slate-600 truncate max-w-[180px]" title={t.eod_teaching_log.topic_name}>
+                                        {t.eod_teaching_log.topic_name}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3.5 py-3">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setDprDetailTask(t)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF] text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                                    title="View complete DPR details for this slot"
+                                  >
+                                    <Eye className="w-3 h-3 text-[#3B4FBF]" />
+                                    View DPR
+                                  </button>
+                                  {canEditThisSlot && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditMergedTask(t)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                                      title="Edit this slot right here"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      Edit Slot
+                                    </button>
+                                  )}
+                                  {t.task_type !== "LUNCH_BREAK" && (t.faculty_on_leave || t.substitute_faculty_id) && (
+                                    <>
+                                      <select
+                                        value={subTaskMap[t.id] ?? t.substitute_faculty_id ?? 0}
+                                        onChange={(e) =>
+                                          setSubTaskMap((prev) => ({
+                                            ...prev,
+                                            [t.id]: Number(e.target.value),
+                                          }))
+                                        }
+                                        className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px] max-w-[155px]"
+                                      >
+                                        <option value={0}>Select substitute...</option>
+                                        {eligibleSubs.map((f) => (
+                                          <option key={f.id} value={f.id}>
+                                            {f.faculty_code} — {f.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        disabled={subBusyId === t.id}
+                                        onClick={() =>
+                                          void handleAssignDprSubstitute(
+                                            t.id,
+                                            subTaskMap[t.id] ?? t.substitute_faculty_id ?? 0
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold disabled:opacity-60"
+                                      >
+                                        <UserCheck className="w-3 h-3" />
+                                        {subBusyId === t.id ? "..." : "Set Sub"}
+                                      </button>
+                                      {t.substitute_faculty_id && (
+                                        <button
+                                          type="button"
+                                          disabled={subBusyId === t.id}
+                                          onClick={() => void handleAssignDprSubstitute(t.id, null)}
+                                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
+                                        >
+                                          Clear
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+                                  {!t.ocs_slot_id && (
+                                    pendingDeleteId === t.id ? (
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => void removeManualTask(t.id)}
+                                          className="px-2 py-1 rounded-[4px] bg-rose-600 text-white text-[10px] font-bold"
+                                        >
+                                          Confirm
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setPendingDeleteId(null)}
+                                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[10px] font-semibold text-slate-600"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setPendingDeleteId(t.id)}
+                                        title="Delete manual non-OCS slot"
+                                        className="p-1.5 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
 
               {(dpr.covered_tasks?.length || 0) > 0 && (
@@ -1714,10 +1855,13 @@ export default function FacultyDprPage() {
               {slotDrawerOpen && (
                 <SlotFormDrawer
                   open={slotDrawerOpen}
-                  onClose={() => setSlotDrawerOpen(false)}
+                  onClose={closeSlotDrawer}
                   meta={meta}
                   scheduleDate={date}
                   user={user}
+                  editingSlot={editingSlotForDrawer}
+                  editingDprTask={editingDprTaskForDrawer}
+                  hideGridNavigation
                   presetFacultyId={dpr.faculty.id}
                   presetCampusId={dpr.faculty.home_campus_id}
                   presetTaskType="OFFLINE_CLASS"
@@ -1728,6 +1872,205 @@ export default function FacultyDprPage() {
                   }}
                 />
               )}
+
+              <SideDrawer
+                open={dprDetailTask !== null}
+                onClose={() => setDprDetailTask(null)}
+                title={
+                  dprDetailTask
+                    ? `Slot DPR — ${dprDetailTask.start_time} to ${dprDetailTask.end_time}`
+                    : "Slot DPR"
+                }
+                subtitle={`${dpr.faculty.faculty_code} · ${dpr.faculty.name} · ${dpr.schedule_date}`}
+                widthClass="max-w-xl"
+              >
+                {dprDetailTask && (
+                  <div className="space-y-4 text-xs">
+                    <div className="card-clean rounded-md p-3.5 bg-[#F6F8FA] space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#010440]">Schedule Summary</span>
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-[3px] border font-bold ${
+                            dprDetailTask.status === "PUBLISHED"
+                              ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#495113]"
+                              : "bg-amber-50 border-amber-200 text-amber-900"
+                          }`}
+                        >
+                          {dprDetailTask.status}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                        <div>
+                          <span className="text-slate-500 block">Task Type</span>
+                          <span className="font-semibold text-[#010440]">{dprDetailTask.task_label || dprDetailTask.task_type}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Duration</span>
+                          <span className="font-semibold text-[#010440] tabular-nums">{formatDurationMinutes(dprDetailTask.duration_minutes)}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Wing / Building / Room</span>
+                          <span className="font-semibold text-[#010440]">
+                            {dprDetailTask.campus_code || "—"}
+                            {dprDetailTask.building_code ? ` · ${dprDetailTask.building_code}` : ""}
+                            {dprDetailTask.room_no ? ` · Room ${dprDetailTask.room_no}` : ""}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Batch / Class</span>
+                          <span className="font-semibold text-[#010440]">
+                            {dprDetailTask.batch_display || "—"}
+                            {dprDetailTask.short_class_label ? ` (${dprDetailTask.short_class_label})` : ""}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Subject</span>
+                          <span className="font-semibold text-[#010440]">{dprDetailTask.subject || "—"}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Source</span>
+                          <span className="font-semibold text-[#010440]">
+                            {dprDetailTask.ocs_slot_id ? "Synced Schedule" : "Manual DPR"}
+                          </span>
+                        </div>
+                        {dprDetailTask.topic_name && (
+                          <div className="col-span-2">
+                            <span className="text-slate-500 block">Assigned Topic</span>
+                            <span className="font-semibold text-[#010440]">{dprDetailTask.topic_name}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="card-clean rounded-md p-3.5 bg-white space-y-2">
+                      <div className="font-bold text-[#010440]">Floor Monitoring DPR</div>
+                      {dprDetailTask.monitoring_log ? (
+                        <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                          <div>
+                            <span className="text-slate-500 block">Status</span>
+                            <span className="font-bold text-[#010440]">
+                              {dprDetailTask.monitoring_log.status === "CHHUTTI"
+                                ? "On Leave"
+                                : dprDetailTask.monitoring_log.status === "NAHI_HUA"
+                                  ? "Not Held"
+                                  : dprDetailTask.monitoring_log.status.replace(/_/g, " ")}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Activity</span>
+                            <span className="font-semibold text-[#010440]">{dprDetailTask.monitoring_log.hui_activity}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Actual In / Out</span>
+                            <span className="font-mono font-semibold text-[#010440]">
+                              {dprDetailTask.monitoring_log.actual_in_time ? dprDetailTask.monitoring_log.actual_in_time.slice(0, 5) : "—"}
+                              {" → "}
+                              {dprDetailTask.monitoring_log.actual_out_time ? dprDetailTask.monitoring_log.actual_out_time.slice(0, 5) : "Pending Exit"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Credit / Students</span>
+                            <span className="font-semibold text-[#010440] tabular-nums">
+                              {formatDurationMinutes(dprDetailTask.monitoring_log.credit_minutes)}
+                              {typeof dprDetailTask.monitoring_log.student_count === "number"
+                                ? ` · ${dprDetailTask.monitoring_log.student_count} students`
+                                : ""}
+                            </span>
+                          </div>
+                          {dprDetailTask.monitoring_log.remark && (
+                            <div className="col-span-2">
+                              <span className="text-slate-500 block">Floor Remark</span>
+                              <span className="text-slate-700">{dprDetailTask.monitoring_log.remark}</span>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-slate-500">No floor monitoring log submitted for this slot yet.</div>
+                      )}
+                    </div>
+
+                    <div className="card-clean rounded-md p-3.5 bg-white space-y-2">
+                      <div className="font-bold text-[#010440]">Teacher EOD Teaching Log</div>
+                      {dprDetailTask.eod_teaching_log ? (
+                        <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                          <div>
+                            <span className="text-slate-500 block">EOD Status</span>
+                            <span className="font-bold text-[#010440]">
+                              {String(dprDetailTask.eod_teaching_log.eod_status || "LOGGED").replace(/_/g, " ")}
+                              {dprDetailTask.eod_teaching_log.is_late_submission
+                                ? ` (LATE +${dprDetailTask.eod_teaching_log.late_by_minutes ?? 0}m)`
+                                : ""}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Submitted At</span>
+                            <span className="font-mono text-[#010440]">
+                              {new Date(dprDetailTask.eod_teaching_log.submitted_at).toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="col-span-2">
+                            <span className="text-slate-500 block">Lecture / Topic Taught</span>
+                            <span className="font-semibold text-[#010440]">
+                              {dprDetailTask.eod_teaching_log.lecture_no ? `${dprDetailTask.eod_teaching_log.lecture_no} · ` : ""}
+                              {dprDetailTask.eod_teaching_log.topic_name || "—"}
+                            </span>
+                          </div>
+                          {dprDetailTask.eod_teaching_log.remarks && (
+                            <div className="col-span-2">
+                              <span className="text-slate-500 block">Teacher Remark</span>
+                              <span className="text-slate-700">{dprDetailTask.eod_teaching_log.remarks}</span>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-slate-500">Teacher has not submitted an EOD teaching log for this slot yet.</div>
+                      )}
+                    </div>
+
+                    {((dprDetailTask.dsp_sessions?.length || 0) > 0 || dprDetailTask.dsp_target) && (
+                      <div className="card-clean rounded-md p-3.5 bg-white space-y-2">
+                        <div className="font-bold text-[#010440]">Linked Lecture Plan Progress</div>
+                        {dprDetailTask.dsp_target && (
+                          <div className="text-[11px] text-slate-700">
+                            Assigned: <strong className="text-[#010440]">W{dprDetailTask.dsp_target.week_no}·L{dprDetailTask.dsp_target.lecture_no}</strong>{" "}
+                            {dprDetailTask.dsp_target.lecture_name || ""} ({dprDetailTask.dsp_target.completion_pct}% · {dprDetailTask.dsp_target.actual_minutes_spent}/{dprDetailTask.dsp_target.planned_minutes}m)
+                          </div>
+                        )}
+                        {(dprDetailTask.dsp_sessions || []).map((ds, idx) => (
+                          <div key={idx} className="text-[11px] p-2 rounded bg-[#F6F8FA] border border-slate-200 space-y-0.5">
+                            <div className="font-semibold text-[#010440]">
+                              W{ds.week_no}·L{ds.lecture_no ?? "?"} {ds.topic_name ? `— ${ds.topic_name}` : ""} ({ds.actual_minutes}/{ds.planned_minutes}m · {ds.verify_status})
+                            </div>
+                            {ds.covered_topic_paths && ds.covered_topic_paths.length > 0 && (
+                              <div className="text-slate-600">Covered: {ds.covered_topic_paths.join(" · ")}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setDprDetailTask(null)}
+                        className="px-3.5 py-2 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA]"
+                      >
+                        Close
+                      </button>
+                      {(dprDetailTask.ocs_slot_id ? canUseOcsScheduler : canManageDpr || canUseOcsScheduler) && (
+                        <button
+                          type="button"
+                          onClick={() => openEditMergedTask(dprDetailTask)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit Slot
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </SideDrawer>
 
               <DspTeacherPlansDrawer
                 key={`dsp-view-${dpr.faculty.id}`}

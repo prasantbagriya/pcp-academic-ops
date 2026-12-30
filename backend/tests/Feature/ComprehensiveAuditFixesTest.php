@@ -623,4 +623,109 @@ final class ComprehensiveAuditFixesTest extends TestCase
         $this->assertTrue($method->invoke($controller, $key, 2));
         $this->assertFalse($method->invoke($controller, $key, 2));
     }
+
+    public function test_manual_dpr_task_inline_update_and_wing_isolation(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+        $fac = Faculty::query()->create([
+            'faculty_code' => 'FDPRUPD',
+            'name' => 'Inline Edit Faculty',
+            'subject' => 'Physics',
+            'home_campus_id' => $this->wingA->id,
+            'visibility_mode' => 'WING_SCOPED',
+        ]);
+        $task = FacultyDprTask::query()->create([
+            'schedule_date' => $today,
+            'faculty_id' => $fac->id,
+            'campus_id' => $this->wingA->id,
+            'credit_campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA2->id,
+            'task_type' => 'OFFLINE_CLASS',
+            'batch_display' => 'ORIG-BATCH',
+            'start_time' => '09:00:00',
+            'end_time' => '10:20:00',
+            'duration_minutes' => 80,
+            'status' => ScheduleStatus::DRAFT->value,
+            'source' => 'MANUAL_DPR',
+        ]);
+
+        // Cross-wing admin blocked (403)
+        $wingBAdmin = $this->makeUser('Wing B Admin', 'wb.dpr@pcp.edu', UserRole::ACADEMIC_HEAD, $this->wingB->id);
+        $wingBAdmin->permissions = ['faculty_dpr'];
+        $wingBAdmin->save();
+        Sanctum::actingAs($wingBAdmin);
+        $this->putJson("/api/v1/dpr-tasks/{$task->id}", [
+            'schedule_date' => $today,
+            'campus_id' => $this->wingB->id,
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '09:00',
+            'end_time' => '10:20',
+        ])->assertForbidden();
+
+        // Super Admin can edit inline and ignore self during clash preview
+        Sanctum::actingAs($this->superAdmin);
+        $this->postJson('/api/v1/ocs/slots/check-clash', [
+            'schedule_date' => $today,
+            'faculty_id' => $fac->id,
+            'campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA2->id,
+            'start_time' => '09:00',
+            'end_time' => '10:20',
+            'task_type' => 'OFFLINE_CLASS',
+            'ignore_dpr_task_id' => $task->id,
+        ])->assertOk()->assertJsonPath('data.has_clash', false);
+
+        $this->putJson("/api/v1/dpr-tasks/{$task->id}", [
+            'schedule_date' => $today,
+            'campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA2->id,
+            'batch_display' => 'UPDATED-BATCH',
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '09:30',
+            'end_time' => '10:50',
+        ])->assertOk();
+
+        $task->refresh();
+        $this->assertSame('UPDATED-BATCH', $task->batch_display);
+        $this->assertSame('09:30:00', substr((string) $task->start_time, 0, 8));
+        $this->assertSame(1, DB::table('audit_trails')
+            ->where('entity_type', 'FacultyDprTask')
+            ->where('entity_id', $task->id)
+            ->where('action', 'UPDATE_MANUAL_DPR_TASK')
+            ->count());
+
+        // OCS-synced task rejected with 422
+        $div = OcsDivision::query()->create([
+            'campus_id' => $this->wingA->id,
+            'code' => 'DIVUPD',
+            'name' => 'Div Upd',
+            'stream' => 'NEET',
+            'is_active' => true,
+        ]);
+        $slot = OcsSlot::query()->create([
+            'ocs_division_id' => $div->id,
+            'schedule_date' => $today,
+            'weekday' => strtoupper(Carbon::parse($today)->format('D')),
+            'campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA2->id,
+            'faculty_id' => $fac->id,
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '12:00:00',
+            'end_time' => '13:20:00',
+            'duration_minutes' => 80,
+            'status' => ScheduleStatus::DRAFT->value,
+        ]);
+        $task->update(['ocs_slot_id' => $slot->id]);
+        $this->putJson("/api/v1/dpr-tasks/{$task->id}", [
+            'schedule_date' => $today,
+            'campus_id' => $this->wingA->id,
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '12:00',
+            'end_time' => '13:20',
+        ])->assertStatus(422);
+    }
 }

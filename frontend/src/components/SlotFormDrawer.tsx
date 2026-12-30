@@ -13,6 +13,7 @@ import type {
   AuthUser,
   BootstrapData,
   ClashDetails,
+  DprTaskItem,
   OcsSlotItem,
   RoomBreakSlotItem,
   TaskType,
@@ -26,6 +27,8 @@ export interface SlotFormDrawerProps {
   scheduleDate: string;
   user: AuthUser | null;
   editingSlot?: OcsSlotItem | null;
+  editingDprTask?: DprTaskItem | null;
+  hideGridNavigation?: boolean;
   presetDivisionId?: number | null;
   presetCampusId?: number | null;
   presetBuildingId?: number | null;
@@ -79,6 +82,7 @@ function resolveInitialFormValues(
   props: Pick<
     SlotFormDrawerProps,
     | "editingSlot"
+    | "editingDprTask"
     | "presetDivisionId"
     | "presetCampusId"
     | "presetBuildingId"
@@ -90,7 +94,7 @@ function resolveInitialFormValues(
     | "wingTimeSlots"
   >
 ) {
-  const { editingSlot } = props;
+  const { editingSlot, editingDprTask } = props;
   if (editingSlot) {
     return {
       divisionId: editingSlot.ocs_division_id || 0,
@@ -109,6 +113,33 @@ function resolveInitialFormValues(
       execCampusId: String(editingSlot.execution_campus_id || editingSlot.campus_id),
       startTime: editingSlot.start_time,
       endTime: editingSlot.end_time,
+    };
+  }
+  if (editingDprTask) {
+    const taskCampusId = editingDprTask.campus_id || props.presetCampusId || meta.campuses[0]?.id || 0;
+    const matchedDiv =
+      meta.ocs_divisions.find((d) => d.campus_id === taskCampusId) || meta.ocs_divisions[0];
+    return {
+      divisionId: matchedDiv?.id || 0,
+      buildingId: editingDprTask.building_id || 0,
+      roomId: editingDprTask.room_id || 0,
+      facultyId: editingDprTask.faculty_id
+        ? String(editingDprTask.faculty_id)
+        : props.presetFacultyId
+          ? String(props.presetFacultyId)
+          : "",
+      batchId: editingDprTask.batch_id || 0,
+      batch: editingDprTask.batch_display || "",
+      shortLabel: editingDprTask.short_class_label || "",
+      subject: editingDprTask.subject || "",
+      substituteFacultyId: editingDprTask.substitute_faculty_id
+        ? String(editingDprTask.substitute_faculty_id)
+        : "",
+      isSelfStudy: Boolean(editingDprTask.is_self_study),
+      taskType: editingDprTask.task_type,
+      execCampusId: String(editingDprTask.credit_campus_id || taskCampusId || ""),
+      startTime: editingDprTask.start_time,
+      endTime: editingDprTask.end_time,
     };
   }
 
@@ -188,9 +219,9 @@ function resolveInitialFormValues(
 }
 
 export function SlotFormDrawer(props: SlotFormDrawerProps) {
-  const { open, onClose, meta, scheduleDate, editingSlot = null } = props;
+  const { open, onClose, meta, scheduleDate, editingSlot = null, editingDprTask = null } = props;
   const resetKey = [
-    editingSlot ? `edit-${editingSlot.id}` : "create",
+    editingSlot ? `edit-${editingSlot.id}` : editingDprTask ? `edit-dpr-${editingDprTask.id}` : "create",
     scheduleDate,
     props.presetDivisionId ?? "",
     props.presetCampusId ?? "",
@@ -207,6 +238,9 @@ export function SlotFormDrawer(props: SlotFormDrawerProps) {
     if (editingSlot?.ocs_division_id) {
       return meta.ocs_divisions.find((d) => d.id === editingSlot.ocs_division_id) || meta.ocs_divisions[0] || null;
     }
+    if (editingDprTask?.campus_id) {
+      return meta.ocs_divisions.find((d) => d.campus_id === editingDprTask.campus_id) || meta.ocs_divisions[0] || null;
+    }
     if (props.presetDivisionId) {
       return meta.ocs_divisions.find((d) => d.id === props.presetDivisionId) || meta.ocs_divisions[0] || null;
     }
@@ -219,14 +253,26 @@ export function SlotFormDrawer(props: SlotFormDrawerProps) {
       return meta.ocs_divisions.find((d) => d.campus_id === preferredCampus) || meta.ocs_divisions[0] || null;
     }
     return meta.ocs_divisions[0] || null;
-  }, [meta, editingSlot, props.presetDivisionId, props.presetCampusId, props.presetFacultyId]);
+  }, [meta, editingSlot, editingDprTask, props.presetDivisionId, props.presetCampusId, props.presetFacultyId]);
 
   return (
     <SideDrawer
       open={Boolean(open && meta)}
       onClose={onClose}
-      title={editingSlot ? `Edit Slot #${editingSlot.id}` : "Add Slot"}
-      subtitle={activeDiv ? `${activeDiv.name} · ${scheduleDate}` : scheduleDate}
+      title={
+        editingSlot
+          ? `Edit Slot #${editingSlot.id}`
+          : editingDprTask
+            ? `Edit DPR Slot #${editingDprTask.id}`
+            : "Add Slot"
+      }
+      subtitle={
+        editingDprTask
+          ? `Manual DPR · ${scheduleDate}`
+          : activeDiv
+            ? `${activeDiv.name} · ${scheduleDate}`
+            : scheduleDate
+      }
       widthClass="max-w-2xl"
     >
       {open && meta && (
@@ -243,6 +289,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     scheduleDate,
     user,
     editingSlot = null,
+    editingDprTask = null,
+    hideGridNavigation = false,
     wingTimeSlots = [],
     roomBreaks = [],
     onRoomBreaksChanged,
@@ -286,7 +334,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const isLunchBreak = formTaskType === "LUNCH_BREAK";
   const isRoomBreak = formTaskType === "ROOM_BREAK";
   const isBreakSlot = isLunchBreak || isRoomBreak;
-  const isUnifiedRoomBreakManager = isRoomBreak && !editingSlot && canUseOcsApi;
+  const isUnifiedRoomBreakManager = isRoomBreak && !editingSlot && !editingDprTask && canUseOcsApi;
   const allowNoRoom = isBreakSlot || formTaskType !== "OFFLINE_CLASS" || !canUseOcsApi;
 
   const activeDrawerDivision = useMemo(() => {
@@ -321,7 +369,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const taskTypeOptions = useMemo(() => {
     const active = (meta.task_types || []).filter((t) => {
       if (t.is_active === false) return false;
-      if (!canUseOcsApi && !editingSlot && t.code === "ROOM_BREAK") return false;
+      if (!canUseOcsApi && !editingSlot && !editingDprTask && t.code === "ROOM_BREAK") return false;
       if (canUseOcsApi) {
         return t.scope === "ALL" || t.scope === "OCS" || t.scope === "DPR";
       }
@@ -341,7 +389,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       ];
     }
     return base;
-  }, [meta.task_types, formTaskType, canUseOcsApi, editingSlot]);
+  }, [meta.task_types, formTaskType, canUseOcsApi, editingSlot, editingDprTask]);
 
   const drawerWingTimeSlots = useMemo(() => {
     if (!activeCampusId) return [];
@@ -502,6 +550,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           end_time: formEndTime,
           task_type: formTaskType,
           ignore_ocs_slot_id: editingSlot?.id ?? null,
+          ignore_dpr_task_id: editingDprTask?.id ?? null,
         }),
       })
         .then((res) => {
@@ -530,6 +579,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     formEndTime,
     formTaskType,
     editingSlot,
+    editingDprTask?.id,
   ]);
 
   async function saveSlot(e: React.FormEvent) {
@@ -604,7 +654,39 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           ? Number(formExecCampusId)
           : activeCampusId;
 
-      if (editingSlot || canUseOcsApi) {
+      if (editingDprTask) {
+        await apiRequest(`/dpr-tasks/${editingDprTask.id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            schedule_date: scheduleDate,
+            campus_id: activeCampusId,
+            credit_campus_id: resolvedExecCampusId,
+            building_id: isLunchBreak ? null : formBuildingId || null,
+            room_id: isLunchBreak ? null : formRoomId || null,
+            batch_id: isBreakSlot ? null : formBatchId > 0 ? formBatchId : null,
+            batch_display: isBreakSlot
+              ? formBatch.trim() || (isRoomBreak ? "ROOM BREAK" : "LUNCH BREAK")
+              : formBatch || null,
+            short_class_label: isBreakSlot
+              ? isRoomBreak
+                ? "BREAK"
+                : "LUNCH"
+              : formShortLabel || null,
+            subject: isBreakSlot ? null : formSubject || null,
+            topic_name: isBreakSlot ? null : editingDprTask.topic_name || null,
+            substitute_faculty_id: isBreakSlot
+              ? null
+              : formSubstituteFacultyId
+                ? Number(formSubstituteFacultyId)
+                : null,
+            is_self_study: isBreakSlot ? false : formIsSelfStudy,
+            task_type: formTaskType,
+            start_time: formStartTime,
+            end_time: formEndTime,
+            allow_clash: allowClash,
+          }),
+        });
+      } else if (editingSlot || canUseOcsApi) {
         const payload = {
           ocs_division_id: activeDrawerDivision?.id || null,
           schedule_date: scheduleDate,
@@ -685,11 +767,13 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       }
       onClose();
       await onSaved(
-        editingSlot
-          ? "OCS slot updated and synced to Faculty DPR."
-          : canUseOcsApi
-            ? "Slot saved and synced to OCS Matrix & Faculty DPR."
-            : "Duty slot added to Faculty DPR."
+        editingDprTask
+          ? "DPR slot updated."
+          : editingSlot
+            ? "OCS slot updated and synced to Faculty DPR."
+            : canUseOcsApi
+              ? "Slot saved and synced to OCS Matrix & Faculty DPR."
+              : "Duty slot added to Faculty DPR."
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -745,7 +829,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
             </div>
           </div>
         )}
-        {activeDrawerDivision && (
+        {activeDrawerDivision && !editingDprTask && (
           <div>
             <label className="block text-xs font-semibold text-[#010440] mb-1">
               OCS Division / Wing
@@ -1035,7 +1119,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 Select Wing Time Slot (
                 {meta.campuses.find((c) => c.id === activeCampusId)?.code || "Wing"}) *
               </label>
-              {Boolean(user && (user.is_super_admin || user.role === "ADMIN_HEAD")) && (
+              {!hideGridNavigation && Boolean(user && (user.is_super_admin || user.role === "ADMIN_HEAD")) && (
                 <Link
                   href="/settings#wing-time-slots"
                   className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
@@ -1074,7 +1158,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               })}
             </select>
             <div className="text-[10px] text-slate-500">
-              Time strictly comes from this wing&apos;s configured slots. To change a slot time from a future date, use Settings → Wing Time Slots → Replace Time.
+              {hideGridNavigation
+                ? "Time uses this wing's configured slot list."
+                : "Time strictly comes from this wing's configured slots. To change a slot time from a future date, use Settings → Wing Time Slots → Replace Time."}
             </div>
           </div>
         ) : (
@@ -1082,7 +1168,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
             {!isBreakSlot && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                 <span>No fixed wing time slots configured yet for this wing.</span>
-                {Boolean(user && (user.is_super_admin || user.role === "ADMIN_HEAD")) && (
+                {!hideGridNavigation && Boolean(user && (user.is_super_admin || user.role === "ADMIN_HEAD")) && (
                   <Link
                     href="/settings#wing-time-slots"
                     className="font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
@@ -1148,7 +1234,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               <label className="text-xs font-semibold text-[#010440]">
                 Faculty {isLunchBreak ? <span className="text-rose-600">*</span> : null}
               </label>
-              {editingSlot?.faculty_code && (
+              {!hideGridNavigation && editingSlot?.faculty_code && (
                 <Link
                   href={`/faculty?code=${encodeURIComponent(editingSlot.faculty_code)}`}
                   prefetch={!IS_STATIC_EXPORT}
@@ -1514,9 +1600,11 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     ? "Save Room Break"
                     : isLunchBreak
                       ? "Save Lunch Break"
-                      : canUseOcsApi
-                        ? "Save & Sync DPR"
-                        : "Save DPR Slot"}
+                      : editingDprTask
+                        ? "Update DPR Slot"
+                        : canUseOcsApi
+                          ? "Save & Sync DPR"
+                          : "Save DPR Slot"}
               </button>
             </div>
           </div>

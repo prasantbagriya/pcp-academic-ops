@@ -522,6 +522,7 @@ export interface DprTaskItem {
     actual_out_time: string | null;
     substitute_faculty_code?: string | null;
     credit_minutes: number;
+    student_count?: number | null;
     remark: string | null;
     is_locked: boolean;
     lock_at: string | null;

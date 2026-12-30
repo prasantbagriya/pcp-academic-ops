@@ -439,6 +439,192 @@ final class FacultyDprController extends Controller
         ], 201);
     }
 
+    public function updateTask(StoreDprTaskRequest $request, FacultyDprTask $task): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only edit manual DPR tasks within their assigned wing.',
+            ], 403);
+        }
+
+        if ($task->ocs_slot_id !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'OCS-synced tasks must be updated via PUT /ocs/slots/{id}.',
+            ], 422);
+        }
+
+        $data = $request->validated();
+        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only move DPR tasks inside their assigned wing.',
+            ], 403);
+        }
+
+        $faculty = Faculty::query()->with(['user:id,is_active', 'campusAssignments'])->findOrFail((int) $task->faculty_id);
+        $taskType = TaskTypeOption::normalizeCode($data['task_type']);
+        $startTime = $data['start_time'].':00';
+        $endTime = $data['end_time'].':00';
+        $oldDate = $task->schedule_date->toDateString();
+        $newDate = (string) $data['schedule_date'];
+
+        $oldHolidayCheck = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($oldDate, (int) $task->campus_id);
+        if ($oldHolidayCheck !== null && $oldHolidayCheck->blocksSchedule()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$oldDate} is marked as {$oldHolidayCheck->day_type} ({$oldHolidayCheck->title}). Existing slots on this holiday cannot be changed while Lock Schedule is ON.",
+            ], 422);
+        }
+
+        $newHolidayCheck = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($newDate, (int) $data['campus_id']);
+        if ($newHolidayCheck !== null && $newHolidayCheck->blocksSchedule()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$newDate} is marked as {$newHolidayCheck->day_type} ({$newHolidayCheck->title}). Schedule changes are locked while existing schedules remain safely preserved.",
+            ], 422);
+        }
+
+        $subFacId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
+        if (! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
+            $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $newDate, $startTime, $endTime);
+            if ($activeLeave !== null && ($subFacId === null || $subFacId === $faculty->id)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'FACULTY_ON_LEAVE',
+                    'message' => "Teacher {$faculty->faculty_code} is on approved leave ({$activeLeave->leave_type} · {$activeLeave->scopeLabel()}) on {$newDate} and requires a substitute during this window.",
+                ], 422);
+            }
+            if ($subFacId !== null) {
+                $subLeave = $this->leaveService->activeFacultyLeave($subFacId, $newDate, $startTime, $endTime);
+                if ($subLeave !== null) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SUBSTITUTE_ON_LEAVE',
+                        'message' => "Selected substitute teacher is on approved leave ({$subLeave->leave_type} · {$subLeave->scopeLabel()}) on {$newDate}.",
+                    ], 422);
+                }
+            }
+        }
+
+        $creditCampusId = $taskType === 'VIDEO_RECORDING'
+            ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
+            : (int) $data['campus_id'];
+
+        if (
+            ! $faculty->isVisibleInCampus((int) $data['campus_id'])
+            || ($creditCampusId !== (int) $data['campus_id'] && ! $faculty->isVisibleInCampus($creditCampusId))
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => "Faculty member {$faculty->faculty_code} ({$faculty->name}) is scoped to their Primary Branch and is not assigned/shared to this wing.",
+            ], 422);
+        }
+
+        $batchDisplay = $data['batch_display'] ?? null;
+        if (($batchDisplay === null || trim((string) $batchDisplay) === '') && ! empty($data['batch_id'])) {
+            $batchRow = Batch::query()->find((int) $data['batch_id']);
+            if ($batchRow !== null) {
+                $batchDisplay = $batchRow->name;
+            }
+        }
+
+        $clash = $this->clashService->detectForCandidate(
+            scheduleDate: $newDate,
+            facultyId: $faculty->id,
+            campusId: (int) $data['campus_id'],
+            buildingId: isset($data['building_id']) ? (int) $data['building_id'] : null,
+            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+            startTime: $startTime,
+            endTime: $endTime,
+            taskType: $taskType,
+            ignoreDprTaskId: $task->id,
+            batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+            batchDisplay: $batchDisplay,
+        );
+
+        if ($wingCampusId !== null && ! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
+            $clash['faculty_clashes'] = array_map(static function (array $item): array {
+                if (empty($item['cross_campus'])) {
+                    return $item;
+                }
+
+                return array_merge($item, [
+                    'campus_code' => 'OTHER_WING',
+                    'building_code' => null,
+                    'room_no' => null,
+                    'batch_display' => 'Busy in another wing',
+                ]);
+            }, $clash['faculty_clashes']);
+        }
+
+        if (! empty($clash['faculty_clashes'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
+                'data' => $clash,
+            ], 409);
+        }
+
+        $allowClash = (bool) ($data['allow_clash'] ?? false);
+        if ($clash['has_clash'] && ! $allowClash) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Clash detected on faculty timeline or room.',
+                'data' => $clash,
+            ], 409);
+        }
+
+        $oldValues = $task->toArray();
+        $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+
+        $task->update([
+            'schedule_date' => $newDate,
+            'substitute_faculty_id' => $subFacId,
+            'campus_id' => (int) $data['campus_id'],
+            'credit_campus_id' => $creditCampusId,
+            'building_id' => $data['building_id'] ?? null,
+            'room_id' => $data['room_id'] ?? null,
+            'batch_id' => $data['batch_id'] ?? null,
+            'batch_display' => $batchDisplay,
+            'short_class_label' => $data['short_class_label'] ?? null,
+            'subject' => $data['subject'] ?? $faculty->subject,
+            'topic_name' => $data['topic_name'] ?? $task->topic_name,
+            'task_type' => $taskType,
+            'is_self_study' => (bool) ($data['is_self_study'] ?? false),
+            'start_time' => $startTime,
+            'end_time' => $endTime,
+            'duration_minutes' => $duration,
+            'day_rule' => $data['day_rule'] ?? $task->day_rule ?? 'DAILY',
+        ]);
+
+        $this->clashService->recomputeForDate($oldDate);
+        if ($newDate !== $oldDate) {
+            $this->clashService->recomputeForDate($newDate);
+        }
+
+        $freshTask = $task->fresh(['campus', 'creditCampus', 'building', 'room']);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'FacultyDprTask',
+            'entity_id' => $task->id,
+            'action' => 'UPDATE_MANUAL_DPR_TASK',
+            'old_values' => $oldValues,
+            'new_values' => $freshTask?->toArray(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'DPR slot updated.',
+            'data' => $freshTask,
+        ]);
+    }
+
     public function destroyTask(Request $request, FacultyDprTask $task): JsonResponse
     {
         $wingCampusId = $request->user()->wingRestrictedCampusId();

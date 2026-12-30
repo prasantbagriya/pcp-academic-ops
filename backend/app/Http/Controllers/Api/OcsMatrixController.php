@@ -595,6 +595,7 @@ final class OcsMatrixController extends Controller
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'task_type' => ['nullable', 'string'],
             'ignore_ocs_slot_id' => ['nullable', 'integer'],
+            'ignore_dpr_task_id' => ['nullable', 'integer'],
         ]);
 
         $taskType = isset($validated['task_type']) && trim((string) $validated['task_type']) !== ''
@@ -663,6 +664,7 @@ final class OcsMatrixController extends Controller
             endTime: $validated['end_time'].':00',
             taskType: $taskType,
             ignoreOcsSlotId: isset($validated['ignore_ocs_slot_id']) ? (int) $validated['ignore_ocs_slot_id'] : null,
+            ignoreDprTaskId: isset($validated['ignore_dpr_task_id']) ? (int) $validated['ignore_dpr_task_id'] : null,
             batchId: $resolvedBatchId,
             batchDisplay: $resolvedBatchDisplay,
         );
