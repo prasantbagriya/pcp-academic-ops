@@ -326,7 +326,7 @@ export default function PushBroadcastsPage() {
               setCampusId(restrictedCampusId ? String(restrictedCampusId) : filterCampusId);
               setDrawerOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
           >
             <Plus className="w-3.5 h-3.5" />
             New Custom Push
@@ -338,7 +338,7 @@ export default function PushBroadcastsPage() {
         {banner && (
           <div
             role={banner.type === "err" ? "alert" : "status"}
-            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center gap-2 ${
+            className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                 : "bg-rose-50 border-rose-200 text-rose-800"
@@ -354,10 +354,10 @@ export default function PushBroadcastsPage() {
         )}
 
         {/* Firebase & Web Push Live Status Strip */}
-        <div className="card-clean rounded-md bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums">
+        <div className="card-clean rounded-xl bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+              className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                 health?.is_fcm_configured
                   ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                   : "bg-amber-50 border-amber-300 text-amber-900"
@@ -381,7 +381,7 @@ export default function PushBroadcastsPage() {
               value={effectiveFilterCampus}
               disabled={Boolean(restrictedCampusId)}
               onChange={(e) => setFilterCampusId(e.target.value)}
-              className="px-2.5 py-1 border border-slate-200 rounded-[4px] bg-white text-xs font-semibold disabled:bg-[#F6F8FA]"
+              className="px-2.5 py-1 border border-slate-200 rounded-lg bg-white text-xs font-semibold disabled:bg-[#F6F8FA]"
             >
               {!restrictedCampusId && <option value="">All Wings</option>}
               {campuses
@@ -395,7 +395,7 @@ export default function PushBroadcastsPage() {
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="px-2.5 py-1 border border-slate-200 rounded-[4px] bg-white text-xs font-semibold"
+              className="px-2.5 py-1 border border-slate-200 rounded-lg bg-white text-xs font-semibold"
             >
               <option value="ALL">All Status</option>
               <option value="SCHEDULED">Scheduled</option>
@@ -407,26 +407,26 @@ export default function PushBroadcastsPage() {
 
         {/* KPI Strip (OCS/DPR Flat White Cards) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs tabular-nums">
-          <div className="p-3 card-clean rounded-md bg-white">
+          <div className="p-3 card-clean rounded-xl bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Sent Broadcasts</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{summary.sent_count}</div>
           </div>
-          <div className="p-3 card-clean rounded-md bg-white">
+          <div className="p-3 card-clean rounded-xl bg-white">
             <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Scheduled Queue</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{summary.scheduled_count}</div>
           </div>
-          <div className="p-3 card-clean rounded-md bg-white">
+          <div className="p-3 card-clean rounded-xl bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Users Reached</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{summary.total_recipients}</div>
           </div>
-          <div className="p-3 card-clean rounded-md bg-white">
+          <div className="p-3 card-clean rounded-xl bg-white">
             <div className="text-[10px] font-bold uppercase text-[#495113]">Push Delivered</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{summary.total_delivered}</div>
           </div>
         </div>
 
         {/* Broadcast History */}
-        <div className="card-clean rounded-md bg-white overflow-hidden">
+        <div className="card-clean rounded-xl bg-white overflow-hidden">
           <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center justify-between gap-2">
             <span>Custom Push Broadcast Log ({items.length})</span>
             <span className="text-[10px] font-medium text-slate-500">Auto-dispatch runs every minute (IST)</span>
@@ -452,7 +452,7 @@ export default function PushBroadcastsPage() {
                       <div className="font-bold text-[#010440] mt-0.5">{b.title}</div>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold shrink-0 ${
+                      className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold shrink-0 ${
                         b.status === "SENT"
                           ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                           : b.status === "SCHEDULED"
@@ -476,7 +476,7 @@ export default function PushBroadcastsPage() {
                         type="button"
                         disabled={actionBusyId === b.id}
                         onClick={() => void handleSendNow(b.id)}
-                        className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] text-white text-[11px] font-semibold"
+                        className="px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] text-white text-[11px] font-semibold"
                       >
                         Send Now
                       </button>
@@ -484,7 +484,7 @@ export default function PushBroadcastsPage() {
                         type="button"
                         disabled={actionBusyId === b.id}
                         onClick={() => void handleCancel(b.id)}
-                        className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold"
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold"
                       >
                         Cancel
                       </button>
@@ -547,7 +547,7 @@ export default function PushBroadcastsPage() {
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
                         <span
-                          className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                             b.status === "SENT"
                               ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                               : b.status === "SCHEDULED"
@@ -565,7 +565,7 @@ export default function PushBroadcastsPage() {
                               type="button"
                               disabled={actionBusyId === b.id}
                               onClick={() => void handleSendNow(b.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
                             >
                               <Send className="w-3 h-3" />
                               Send Now
@@ -574,7 +574,7 @@ export default function PushBroadcastsPage() {
                               type="button"
                               disabled={actionBusyId === b.id}
                               onClick={() => void handleCancel(b.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-rose-300 text-slate-600 hover:text-rose-700 text-[11px] font-semibold"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-600 hover:text-rose-700 text-[11px] font-semibold"
                             >
                               <XCircle className="w-3 h-3" />
                               Cancel
@@ -605,13 +605,13 @@ export default function PushBroadcastsPage() {
       >
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {formErr && (
-            <div role="alert" className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 font-semibold">
+            <div role="alert" className="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 font-semibold">
               {formErr}
             </div>
           )}
 
           {/* Live Phone Notification Preview */}
-          <div className="p-3 rounded-[4px] bg-[#010440] text-white space-y-1">
+          <div className="p-3 rounded-lg bg-[#010440] text-white space-y-1">
             <div className="flex items-center justify-between text-[10px] text-[#CCD3D9] font-mono">
               <span className="inline-flex items-center gap-1">
                 <BellRing className="w-3 h-3 text-[#99A637]" />
@@ -627,7 +627,7 @@ export default function PushBroadcastsPage() {
             </div>
           </div>
 
-          <div className="card-clean rounded-[4px] bg-white p-4 space-y-3">
+          <div className="card-clean rounded-xl bg-white p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
@@ -640,7 +640,7 @@ export default function PushBroadcastsPage() {
                     setCampusId(e.target.value);
                     setTargetUserIds([]);
                   }}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-[#F6F8FA]"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white disabled:bg-[#F6F8FA]"
                 >
                   {!restrictedCampusId && <option value="">All Wings (Institute-Wide)</option>}
                   {campuses
@@ -660,7 +660,7 @@ export default function PushBroadcastsPage() {
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white font-semibold"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white font-semibold"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -682,7 +682,7 @@ export default function PushBroadcastsPage() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Tomorrow Morning Assembly at 07:45 AM"
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
               />
             </label>
 
@@ -697,7 +697,7 @@ export default function PushBroadcastsPage() {
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 placeholder="Write the exact message teachers & staff should receive..."
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
               />
             </label>
 
@@ -767,9 +767,9 @@ export default function PushBroadcastsPage() {
                     key={opt.key}
                     type="button"
                     onClick={() => setTargetMode(opt.key)}
-                    className={`px-2 py-1.5 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                    className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold btn-tactile ${
                       targetMode === opt.key
-                        ? "bg-[#010440] text-white border-[#010440]"
+                        ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                         : "bg-white text-[#010440] border-slate-200"
                     }`}
                   >
@@ -785,7 +785,7 @@ export default function PushBroadcastsPage() {
                     return (
                       <label
                         key={ro.code}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border cursor-pointer text-[11px] ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer text-[11px] ${
                           checked
                             ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#010440] font-semibold"
                             : "bg-white border-slate-200 text-slate-600"
@@ -816,9 +816,9 @@ export default function PushBroadcastsPage() {
                     value={audSearch}
                     onChange={(e) => setAudSearch(e.target.value)}
                     placeholder="Search teacher/staff name, code, role..."
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA]"
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA]"
                   />
-                  <div className="max-h-44 overflow-y-auto ocs-scroll border border-slate-200 rounded-[4px] divide-y divide-slate-100">
+                  <div className="max-h-44 overflow-y-auto ocs-scroll border border-slate-200 rounded-lg divide-y divide-slate-100">
                     {filteredAudience.length === 0 ? (
                       <div className="p-3 text-center text-slate-500 text-[11px]">
                         No users match filter.
@@ -851,7 +851,7 @@ export default function PushBroadcastsPage() {
                               </span>
                             </span>
                             <span
-                              className={`text-[9px] font-mono font-bold shrink-0 px-1.5 py-0.5 rounded-[4px] border ${
+                              className={`text-[9px] font-mono font-bold shrink-0 px-1.5 py-0.5 rounded-lg border ${
                                 u.devices_count > 0
                                   ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                   : "bg-[#F6F8FA] border-slate-200 text-slate-400"
@@ -883,9 +883,9 @@ export default function PushBroadcastsPage() {
                 <button
                   type="button"
                   onClick={() => setDispatchMode("NOW")}
-                  className={`px-2 py-1.5 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold btn-tactile ${
                     dispatchMode === "NOW"
-                      ? "bg-[#010440] text-white border-[#010440]"
+                      ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                       : "bg-white text-[#010440] border-slate-200"
                   }`}
                 >
@@ -894,9 +894,9 @@ export default function PushBroadcastsPage() {
                 <button
                   type="button"
                   onClick={() => setDispatchMode("SCHEDULED")}
-                  className={`px-2 py-1.5 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold btn-tactile ${
                     dispatchMode === "SCHEDULED"
-                      ? "bg-[#010440] text-white border-[#010440]"
+                      ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                       : "bg-white text-[#010440] border-slate-200"
                   }`}
                 >
@@ -912,7 +912,7 @@ export default function PushBroadcastsPage() {
                       required
                       value={schedDate}
                       onChange={(e) => setSchedDate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono bg-white"
                     />
                   </label>
                   <label className="space-y-1">
@@ -922,7 +922,7 @@ export default function PushBroadcastsPage() {
                       required
                       value={schedTime}
                       onChange={(e) => setSchedTime(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono bg-white"
                     />
                   </label>
                 </div>
@@ -933,14 +933,14 @@ export default function PushBroadcastsPage() {
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold text-[#010440] btn-tactile"
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#010440] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
               >
                 {dispatchMode === "SCHEDULED" ? (
                   <CalendarClock className="w-3.5 h-3.5" />

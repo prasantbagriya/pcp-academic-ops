@@ -66,7 +66,7 @@ export function BirthdayWishOverlay({ user }: { user: AuthUser }) {
         />
       ))}
 
-      <div className="birthday-wish-card relative mx-4 max-w-sm w-full card-clean rounded-md border border-[#99A637] bg-white px-5 py-4 text-center space-y-2">
+      <div className="birthday-wish-card relative mx-4 max-w-sm w-full card-clean rounded-xl border border-[#99A637] bg-white px-5 py-4 text-center space-y-2">
         <div className="mx-auto w-10 h-10 rounded-full bg-[#99A637]/15 border border-[#99A637]/50 flex items-center justify-center text-[#010440]">
           <Cake className="w-5 h-5" strokeWidth={1.7} />
         </div>

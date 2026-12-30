@@ -264,7 +264,7 @@ function ConfirmActionModalInner({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#010440]/45"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#010440]/30 backdrop-blur-[2px]"
       onClick={() => {
         if (!isBusy) {
           clearFirebaseRecaptcha();
@@ -276,14 +276,24 @@ function ConfirmActionModalInner({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-action-modal-title"
-        className="w-full max-w-md bg-white card-clean rounded-lg overflow-hidden"
+        className="w-full max-w-md popover-surface rounded-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div id="confirm-action-otp-recaptcha" />
-        <div className="bg-[#010440] text-white px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <ShieldAlert className="w-4 h-4 shrink-0 text-[#BAC4F2]" strokeWidth={1.6} />
-            <h3 id="confirm-action-modal-title" className="text-sm font-semibold truncate">
+        <div className="bg-white border-b border-[#CCD3D9]/55 px-5 py-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${
+                tone === "danger"
+                  ? "bg-rose-50 text-rose-600"
+                  : tone === "warning"
+                    ? "bg-amber-50 text-amber-700"
+                    : "bg-[#3B4FBF]/[0.09] text-[#3B4FBF]"
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4" strokeWidth={1.7} />
+            </span>
+            <h3 id="confirm-action-modal-title" className="text-[15px] font-semibold text-[#010440] truncate">
               {title}
             </h3>
           </div>
@@ -295,24 +305,24 @@ function ConfirmActionModalInner({
             }}
             disabled={isBusy}
             aria-label="Close confirmation"
-            className="w-7 h-7 rounded-md flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40"
+            className="w-8 h-8 rounded-lg border-0 flex items-center justify-center text-slate-400 hover:text-[#010440] hover:bg-[#F1F4F7] transition-colors disabled:opacity-40"
           >
-            <X className="w-4 h-4" strokeWidth={1.6} />
+            <X className="w-4 h-4" strokeWidth={1.7} />
           </button>
         </div>
 
-        <div className="p-4 space-y-3 bg-[#F6F8FA]">
-          <div className="bg-white rounded-md border border-slate-200 p-3.5 space-y-2">
-            <p className="text-xs sm:text-sm font-medium text-[#010440] leading-relaxed">
+        <div className="p-5 space-y-3.5 bg-[#F6F8FA]/60">
+          <div className="bg-white rounded-xl border-[0.5px] border-[#CCD3D9]/65 p-4 space-y-2.5">
+            <p className="text-xs sm:text-[13px] font-medium text-[#010440] leading-relaxed text-pretty">
               {description}
             </p>
             {details && (
-              <div className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium ${toneBadgeClass}`}>
+              <div className={`rounded-lg border-[0.5px] px-3 py-2 text-[11px] font-medium ${toneBadgeClass}`}>
                 {details}
               </div>
             )}
             {safetyNote && (
-              <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-[#F6F8FA] px-2.5 py-2 text-[11px] text-[#010440] leading-relaxed">
+              <div className="flex items-start gap-2 rounded-lg bg-[#F6F8FA] px-3 py-2 text-[11px] text-slate-600 leading-relaxed">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#99A637] mt-0.5" strokeWidth={1.6} />
                 <span>{safetyNote}</span>
               </div>
@@ -320,7 +330,7 @@ function ConfirmActionModalInner({
           </div>
 
           {requireConfirmCheckboxLabel && (
-            <label className="flex items-start gap-2.5 rounded-md border border-[#3B4FBF]/30 bg-white px-3 py-2.5 cursor-pointer hover:bg-[#EEF2FF]/40 transition-colors select-none">
+            <label className="flex items-start gap-2.5 rounded-xl border-[0.5px] border-[#3B4FBF]/25 bg-white px-3.5 py-3 cursor-pointer hover:bg-[#3B4FBF]/[0.03] transition-colors select-none">
               <input
                 type="checkbox"
                 checked={confirmedCheck}
@@ -328,16 +338,16 @@ function ConfirmActionModalInner({
                 onChange={(e) => setConfirmedCheck(e.target.checked)}
                 className="mt-0.5 h-4 w-4 accent-[#3B4FBF] shrink-0"
               />
-              <span className="text-xs font-semibold text-[#010440] leading-snug">
+              <span className="text-xs font-medium text-[#010440] leading-snug">
                 {requireConfirmCheckboxLabel}
               </span>
             </label>
           )}
 
           {otpVerification && (
-            <div className="bg-white rounded-md border border-[#3B4FBF]/30 p-3.5 space-y-2.5">
+            <div className="bg-white rounded-xl border-[0.5px] border-[#3B4FBF]/25 p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#010440]">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#010440]">
                   <Smartphone className="w-3.5 h-3.5 text-[#3B4FBF]" strokeWidth={1.7} />
                   Mobile OTP Required
                   <InfoHint
@@ -346,7 +356,7 @@ function ConfirmActionModalInner({
                   />
                 </div>
                 {maskedPhone && (
-                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-[#EEF2FF] text-[#3B4FBF]">
+                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[#3B4FBF]/[0.08] text-[#3B4FBF]">
                     {maskedPhone}
                   </span>
                 )}
@@ -357,7 +367,7 @@ function ConfirmActionModalInner({
                   type="button"
                   onClick={() => void handleRequestOtp()}
                   disabled={isBusy}
-                  className="w-full py-2 px-3 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                  className="w-full py-2.5 px-3 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   {sendingOtp ? "Sending SMS OTP..." : "Send OTP to My Registered Number"}
@@ -374,13 +384,13 @@ function ConfirmActionModalInner({
                       placeholder="Enter 6-digit SMS OTP"
                       disabled={isBusy}
                       autoFocus
-                      className="flex-1 px-3 py-2 text-xs font-mono font-bold tracking-[0.25em] border border-slate-300 rounded-[4px] bg-white text-[#010440] focus:outline-none focus:border-[#3B4FBF] tabular-nums"
+                      className="flex-1 px-3 py-2 text-xs font-mono font-bold tracking-[0.25em] border-[0.5px] border-[#CCD3D9] rounded-lg bg-white text-[#010440] focus:outline-none focus:border-[#3B4FBF] tabular-nums"
                     />
                     <button
                       type="button"
                       onClick={() => void handleRequestOtp()}
                       disabled={isBusy}
-                      className="px-2.5 py-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440] whitespace-nowrap btn-tactile disabled:opacity-50"
+                      className="px-3 py-2 rounded-lg border-[0.5px] border-[#CCD3D9] bg-[#F6F8FA] hover:bg-[#F1F4F7] text-[11px] font-semibold text-[#010440] whitespace-nowrap btn-tactile disabled:opacity-50"
                     >
                       {sendingOtp ? "Sending..." : "Resend"}
                     </button>
@@ -389,12 +399,12 @@ function ConfirmActionModalInner({
               )}
 
               {otpInfo && (
-                <div className="rounded-[4px] border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
+                <div className="rounded-lg border-[0.5px] border-emerald-200 bg-emerald-50/80 px-3 py-2 text-[11px] font-medium text-emerald-800">
                   {otpInfo}
                 </div>
               )}
               {otpErr && (
-                <div className="rounded-[4px] border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-800">
+                <div className="rounded-lg border-[0.5px] border-rose-200 bg-rose-50/80 px-3 py-2 text-[11px] font-semibold text-rose-800">
                   {otpErr}
                 </div>
               )}
@@ -409,7 +419,7 @@ function ConfirmActionModalInner({
                 onCancel();
               }}
               disabled={isBusy}
-              className="px-3.5 py-1.5 rounded-md bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 btn-tactile disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-white border-[0.5px] border-[#CCD3D9] text-xs font-medium text-slate-700 hover:bg-[#F1F4F7] btn-tactile disabled:opacity-50"
             >
               {cancelLabel}
             </button>
@@ -417,7 +427,7 @@ function ConfirmActionModalInner({
               type="button"
               onClick={() => void handleConfirmClick()}
               disabled={!canSubmit}
-              className={`px-4 py-1.5 rounded-md border-0 text-xs font-semibold btn-tactile disabled:opacity-50 ${confirmButtonClass}`}
+              className={`px-4 py-2 rounded-lg border-0 text-xs font-semibold btn-tactile disabled:opacity-50 ${confirmButtonClass}`}
             >
               {verifying || busy
                 ? "Verifying..."

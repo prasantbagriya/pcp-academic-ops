@@ -102,7 +102,7 @@ export function AccountDeletionRequestForm() {
   }
 
   return (
-    <section className="bg-white border border-slate-200 rounded-[6px] p-5 sm:p-6 space-y-4">
+    <section className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-bold text-[#010440] flex items-center gap-2">
           <Trash2 className="w-4 h-4 text-rose-700" />
@@ -112,7 +112,7 @@ export function AccountDeletionRequestForm() {
 
       {msg && (
         <div
-          className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-start gap-2 ${
+          className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-start gap-2 ${
             msg.type === "ok"
               ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
               : "bg-rose-50 border-rose-200 text-rose-800"
@@ -144,14 +144,14 @@ export function AccountDeletionRequestForm() {
           </p>
           <Link
             href="/login"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold"
           >
             <LogIn className="w-3.5 h-3.5" />
             Sign In to Request Deletion
           </Link>
         </div>
       ) : existing && existing.status === "PENDING" ? (
-        <div className="p-4 rounded-[4px] bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-1">
+        <div className="p-4 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-1">
           <div className="font-bold">Deletion Request Pending Review (#{existing.id})</div>
           <div>
             Account: <strong>{signedInUser.name}</strong> ({signedInUser.email})
@@ -165,7 +165,7 @@ export function AccountDeletionRequestForm() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-slate-700">
+          <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 text-slate-700">
             Signed in as <strong className="text-[#010440]">{signedInUser.name}</strong> ({signedInUser.email})
           </div>
           <label className="block space-y-1">
@@ -178,13 +178,13 @@ export function AccountDeletionRequestForm() {
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="e.g. Leaving institution / no longer require mobile access"
-              className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
             />
           </label>
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-0 bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold disabled:opacity-60"
           >
             <Trash2 className="w-3.5 h-3.5" />
             {submitting ? "Submitting Request..." : "Request Account Deletion"}

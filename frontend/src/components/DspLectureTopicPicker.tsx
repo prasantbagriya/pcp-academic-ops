@@ -160,7 +160,7 @@ export function DspLectureTopicPicker({
               const v = ev.target.value;
               onSelectPrimaryLecture(v ? Number(v) : null);
             }}
-            className="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs font-semibold rounded-[4px] border border-slate-300 focus:border-[#3B4FBF] bg-white text-[#010440] disabled:bg-slate-100"
+            className="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 focus:border-[#3B4FBF] bg-white text-[#010440] disabled:bg-slate-100"
           >
             <option value="">— No Planned Lecture (Custom Topic) —</option>
             {lectures.map((lec) => {
@@ -187,7 +187,7 @@ export function DspLectureTopicPicker({
             <button
               type="button"
               onClick={() => onSelectPercent(100)}
-              className={`px-2.5 py-1.5 rounded-[4px] border text-[11px] font-bold whitespace-nowrap transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold whitespace-nowrap transition-colors ${
                 isCompleted
                   ? "bg-[#99A637] border-[#99A637] text-[#010440]"
                   : "bg-white border-[#99A637] text-[#495113] hover:bg-[#99A637]/15"
@@ -200,7 +200,7 @@ export function DspLectureTopicPicker({
             <button
               type="button"
               onClick={() => setShowMulti((s) => !s)}
-              className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF] text-[11px] font-semibold text-[#3B4FBF] whitespace-nowrap"
+              className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF] text-[11px] font-semibold text-[#3B4FBF] whitespace-nowrap"
             >
               <Plus className="w-3 h-3" />
               {selectedLectureIds.length > 1 ? `${selectedLectureIds.length} Lecs` : "Extra Lec"}
@@ -220,7 +220,7 @@ export function DspLectureTopicPicker({
                 type="button"
                 disabled={disabled}
                 onClick={() => onToggleExtraLecture(lec.id, !checked)}
-                className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold ${
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
                   checked
                     ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
                     : "bg-white border-slate-200 text-slate-700 hover:border-[#3B4FBF]"
@@ -237,24 +237,24 @@ export function DspLectureTopicPicker({
       {primaryLec && (
         <div className="space-y-2.5">
           {allLecturesCompleted && (
-            <div className="px-3 py-1.5 rounded-[5px] bg-[#99A637]/15 border border-[#99A637] text-[11px] font-semibold text-[#495113]">
+            <div className="px-3 py-1.5 rounded-lg bg-[#99A637]/15 border border-[#99A637] text-[11px] font-semibold text-[#495113]">
               ✓ All lectures in this plan are 100% complete. The Academic Head will assign the next plan.
             </div>
           )}
 
           {/* Always-Visible Day-by-Day Progress & DPR Time Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2 p-2.5 rounded-[6px] bg-white border border-slate-200 items-center">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2 p-2.5 rounded-lg bg-white border border-slate-200 items-center">
             <div className="md:col-span-6 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 tabular-nums font-bold text-amber-900">
+              <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 tabular-nums font-bold text-amber-900">
                 Previous: {basePrevPct}%
               </span>
               <span className="text-slate-400">+</span>
-              <span className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 tabular-nums font-bold text-[#3B4FBF]">
+              <span className="px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 tabular-nums font-bold text-[#3B4FBF]">
                 Today: +{addedTodayPct}%
               </span>
               <span className="text-slate-400">=</span>
               <span
-                className={`px-2 py-0.5 rounded-[4px] border tabular-nums font-bold ${
+                className={`px-2 py-0.5 rounded-lg border tabular-nums font-bold ${
                   isCompleted
                     ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                     : "bg-[#010440] border-[#010440] text-white"
@@ -281,7 +281,7 @@ export function DspLectureTopicPicker({
                 disabled={disabled || sessionOutcome === "NOT_TAKEN"}
                 value={sessionOutcome === "NOT_TAKEN" ? "0" : actualMinutes}
                 onChange={(ev) => onChangeMeta("actual_minutes", ev.target.value)}
-                className="w-16 px-1.5 py-0.5 text-xs tabular-nums font-bold border border-slate-300 rounded-[4px] bg-white text-[#010440] text-center disabled:bg-slate-100"
+                className="w-16 px-1.5 py-0.5 text-xs tabular-nums font-bold border border-slate-300 rounded-lg bg-white text-[#010440] text-center disabled:bg-slate-100"
               />
               <span className="tabular-nums font-bold text-[#010440]">
                 = {projectedTotalMins}m / {totalMinsAllotted}m
@@ -297,13 +297,13 @@ export function DspLectureTopicPicker({
           {rollupsByLec.map(({ lec, rollup }) => (
             <div
               key={`sub-${lec.id}`}
-              className="rounded-[6px] border border-slate-200 bg-white overflow-hidden"
+              className="rounded-lg border border-slate-200 bg-white overflow-hidden"
             >
-              <div className="px-3 py-2 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold">
+              <div className="px-3.5 py-2.5 bg-[#F1F4F7] border-b border-[#CCD3D9]/50 text-[#010440] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold">
                   W{lec.week_no || 1} · L{lec.lecture_no}: {lec.lecture_name || lec.topic_name}
                 </span>
-                <span className="tabular-nums">
+                <span className="tabular-nums text-slate-600 font-medium">
                   {rollup.completedLeaves}/{rollup.totalLeaves} Done · {rollup.overallPct}%
                 </span>
               </div>
@@ -415,7 +415,7 @@ export function DspLectureTopicPicker({
                       {/* Single Clean Control on Right */}
                       <div className="sm:col-span-3 flex items-center justify-end pl-6 sm:pl-0">
                         {isLockedPrev ? (
-                          <span className="px-2 py-1 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[10px] font-bold text-[#495113]">
+                          <span className="px-2 py-1 rounded-lg bg-[#99A637]/20 border border-[#99A637] text-[10px] font-bold text-[#495113]">
                             Done Earlier
                           </span>
                         ) : (
@@ -426,7 +426,7 @@ export function DspLectureTopicPicker({
                             onChange={(ev) =>
                               triggerNodeChange(lec.id, stat.path, Number(ev.target.value))
                             }
-                            className={`w-full sm:w-auto min-w-[110px] px-2 py-1 rounded-[4px] border text-[11px] font-bold tabular-nums cursor-pointer disabled:opacity-60 ${
+                            className={`w-full sm:w-auto min-w-[110px] px-2 py-1 rounded-lg border text-[11px] font-bold tabular-nums cursor-pointer disabled:opacity-60 ${
                               isNodeDone
                                 ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                 : stat.totalPct > 0
@@ -460,7 +460,7 @@ export function DspLectureTopicPicker({
           ))}
 
           {/* Slim Overall Bar + Optional Class Time / Reason */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[5px] bg-white border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200">
             <div className="flex items-center gap-2.5 flex-1 min-w-[180px]">
               <span className="text-[11px] font-bold text-[#010440] whitespace-nowrap">
                 Total: {displayPct}%
@@ -501,7 +501,7 @@ export function DspLectureTopicPicker({
           </div>
 
           {showExtra && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-[5px] bg-white border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-lg bg-white border border-slate-200">
               <label className="block">
                 <span className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
                   Pending Topic (Next Class)
@@ -512,7 +512,7 @@ export function DspLectureTopicPicker({
                   value={remainingSubtopic}
                   onChange={(ev) => onChangeMeta("remaining_subtopic", ev.target.value)}
                   placeholder="Auto-filled from pending topics"
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
                 />
               </label>
               <label className="block">
@@ -523,7 +523,7 @@ export function DspLectureTopicPicker({
                   disabled={disabled}
                   value={delayReasonCode}
                   onChange={(ev) => onChangeMeta("delay_reason_code", ev.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="">None</option>
                   {Object.entries(delayReasons || {}).map(([k, lbl]) => (

@@ -1728,9 +1728,9 @@ export default function SetupMasterPage() {
   })();
 
   const inputCls =
-    "w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none font-medium text-[#010440]";
+    "w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none font-medium text-[#010440]";
   const selectCls =
-    "w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none font-semibold text-[#010440]";
+    "w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none font-semibold text-[#010440]";
   const labelCls = "block text-[10px] font-bold uppercase text-[#4B71BF] mb-1";
 
   return (
@@ -1741,7 +1741,7 @@ export default function SetupMasterPage() {
     >
       <div className="w-full space-y-4">
         {/* Category Tabs + Single Create Drawer Trigger */}
-        <div className="card-clean rounded-md p-3 bg-white flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="card-clean rounded-xl p-3 bg-white flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex flex-wrap gap-1.5">
             {tabs.map((t) => (
               <button
@@ -1752,7 +1752,7 @@ export default function SetupMasterPage() {
                   setDrawerOpen(false);
                   setFeedback(null);
                 }}
-                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
+                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                   activeTab === t.id
                     ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
                     : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -1777,7 +1777,7 @@ export default function SetupMasterPage() {
             <button
               type="button"
               onClick={openCreateDrawer}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[36px] py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold whitespace-nowrap btn-tactile shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[36px] py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold whitespace-nowrap btn-tactile shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               {activeTabMeta.addLabel}
@@ -1788,7 +1788,7 @@ export default function SetupMasterPage() {
         {feedback && (
           <div
             role={feedback.type === "err" ? "alert" : "status"}
-            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
+            className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 ${
               feedback.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                 : "bg-rose-50 border-rose-300 text-rose-800"
@@ -1817,7 +1817,7 @@ export default function SetupMasterPage() {
           <>
             {/* TAB 1: CAMPUSES / WINGS */}
             {activeTab === "campuses" && (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#010440] inline-flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1833,7 +1833,7 @@ export default function SetupMasterPage() {
                         resetTabPage("campuses");
                       }}
                       placeholder="Search campus code or name..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1898,7 +1898,7 @@ export default function SetupMasterPage() {
                             </td>
                             <td className="px-3 py-2.5 text-center">
                               <span
-                                className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                   c.is_active
                                     ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                     : "bg-rose-50 border-rose-300 text-rose-800"
@@ -1912,7 +1912,7 @@ export default function SetupMasterPage() {
                                 <button
                                   type="button"
                                   onClick={() => startEditCampus(c)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                 >
                                   <Pencil className="w-3 h-3" />
                                   Edit
@@ -1920,7 +1920,7 @@ export default function SetupMasterPage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleToggleCampus(c)}
-                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold btn-tactile ${
                                     c.is_active
                                       ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
                                       : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
@@ -1932,7 +1932,7 @@ export default function SetupMasterPage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleDeleteCampus(c)}
-                                  className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                  className="p-1.5 rounded-lg border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                   title="Archive (if linked) or remove empty campus"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -1950,7 +1950,7 @@ export default function SetupMasterPage() {
 
             {/* TAB 2: OCS DIVISIONS / SHEETS */}
             {activeTab === "divisions" && (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
@@ -1962,7 +1962,7 @@ export default function SetupMasterPage() {
                         resetTabPage("divisions");
                       }}
                       placeholder="Search OCS division code, name or stream..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none"
                     />
                   </div>
                   <select
@@ -1971,7 +1971,7 @@ export default function SetupMasterPage() {
                       setDivCampusFilter(e.target.value);
                       resetTabPage("divisions");
                     }}
-                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Campuses / Wings</option>
                     {lookupCampuses.map((c) => (
@@ -2017,7 +2017,7 @@ export default function SetupMasterPage() {
                                 {d.campus_code || d.campus_name || d.campus_id}
                               </td>
                               <td className="px-3 py-2.5">
-                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#3B4FBF] text-[10px] font-bold">
+                                <span className="inline-flex px-2 py-0.5 rounded-lg bg-[#3B4FBF]/10 text-[#3B4FBF] text-[10px] font-bold">
                                   {d.stream}
                                 </span>
                               </td>
@@ -2029,7 +2029,7 @@ export default function SetupMasterPage() {
                               </td>
                               <td className="px-3 py-2.5 text-center">
                                 <span
-                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                  className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                     isActive
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                       : "bg-rose-50 border-rose-300 text-rose-800"
@@ -2043,7 +2043,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditDivision(d)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit
@@ -2051,7 +2051,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleToggleDivision(d)}
-                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold btn-tactile ${
                                       isActive
                                         ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
                                         : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
@@ -2063,7 +2063,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteDivision(d)}
-                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                    className="p-1.5 rounded-lg border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                     title="Archive (if linked) or remove empty division"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -2082,7 +2082,7 @@ export default function SetupMasterPage() {
 
             {/* TAB 3: BUILDINGS & BLOCKS */}
             {activeTab === "buildings" && (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
@@ -2094,7 +2094,7 @@ export default function SetupMasterPage() {
                         resetTabPage("buildings");
                       }}
                       placeholder="Search building code, name or stream..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none"
                     />
                   </div>
                   <select
@@ -2103,7 +2103,7 @@ export default function SetupMasterPage() {
                       setBldCampusFilter(e.target.value);
                       resetTabPage("buildings");
                     }}
-                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Campuses / Wings</option>
                     {lookupCampuses.map((c) => (
@@ -2148,7 +2148,7 @@ export default function SetupMasterPage() {
                                 {b.campus_code || b.campus_name || b.campus_id}
                               </td>
                               <td className="px-3 py-2.5">
-                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#3B4FBF] text-[10px] font-bold">
+                                <span className="inline-flex px-2 py-0.5 rounded-lg bg-[#3B4FBF]/10 text-[#3B4FBF] text-[10px] font-bold">
                                   {b.stream}
                                 </span>
                               </td>
@@ -2175,7 +2175,7 @@ export default function SetupMasterPage() {
                               </td>
                               <td className="px-3 py-2.5 text-center">
                                 <span
-                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                  className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                     isActive
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                       : "bg-rose-50 border-rose-300 text-rose-800"
@@ -2189,7 +2189,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditBuilding(b)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit
@@ -2197,7 +2197,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleToggleBuilding(b)}
-                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold btn-tactile ${
                                       isActive
                                         ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
                                         : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
@@ -2209,7 +2209,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteBuilding(b)}
-                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                    className="p-1.5 rounded-lg border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                     title="Archive (if linked) or remove empty building"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -2228,7 +2228,7 @@ export default function SetupMasterPage() {
 
             {/* TAB 4: ROOMS & FLOORS */}
             {activeTab === "rooms" && (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
@@ -2240,7 +2240,7 @@ export default function SetupMasterPage() {
                         resetTabPage("rooms");
                       }}
                       placeholder="Search room or floor..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none"
                     />
                   </div>
                   <select
@@ -2251,7 +2251,7 @@ export default function SetupMasterPage() {
                       setRoomFloorFilter("ALL");
                       resetTabPage("rooms");
                     }}
-                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Campuses</option>
                     {lookupCampuses.map((c) => (
@@ -2267,7 +2267,7 @@ export default function SetupMasterPage() {
                       setRoomFloorFilter("ALL");
                       resetTabPage("rooms");
                     }}
-                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Buildings</option>
                     {buildingsForRoomFilter.map((b) => (
@@ -2285,7 +2285,7 @@ export default function SetupMasterPage() {
                       setRoomFloorFilter(e.target.value);
                       resetTabPage("rooms");
                     }}
-                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">
                       All Floors ({floorOptionsForRoomFilter.length})
@@ -2340,7 +2340,7 @@ export default function SetupMasterPage() {
                                 </div>
                               </td>
                               <td className="px-3 py-2.5 whitespace-nowrap">
-                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 text-[#495113] text-[10px] font-bold">
+                                <span className="inline-flex px-2 py-0.5 rounded-lg bg-[#99A637]/20 text-[#495113] text-[10px] font-bold">
                                   {r.floor_label}
                                 </span>
                               </td>
@@ -2362,7 +2362,7 @@ export default function SetupMasterPage() {
                               </td>
                               <td className="px-3 py-2.5 text-center">
                                 <span
-                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                  className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                     isActive
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                       : "bg-rose-50 border-rose-300 text-rose-800"
@@ -2376,7 +2376,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditRoom(r)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit
@@ -2384,7 +2384,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleToggleRoom(r)}
-                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold btn-tactile ${
                                       isActive
                                         ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
                                         : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
@@ -2396,7 +2396,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteRoom(r)}
-                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                    className="p-1.5 rounded-lg border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                     title="Archive (if linked) or remove empty room"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -2415,7 +2415,7 @@ export default function SetupMasterPage() {
 
             {/* TAB 4B: ROOM TYPES */}
             {activeTab === "room_types" && (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-[#010440]">
                     Categories for physical rooms (Class, Recording, SMTP, AJC, TPF, Custom).{" "}
@@ -2430,7 +2430,7 @@ export default function SetupMasterPage() {
                       value={rtSearch}
                       onChange={(e) => setRtSearch(e.target.value)}
                       placeholder="Search room type..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none"
                     />
                   </div>
                 </div>
@@ -2474,7 +2474,7 @@ export default function SetupMasterPage() {
                               </td>
                               <td className="px-3 py-2.5 whitespace-nowrap">
                                 <span
-                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                  className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                     rt.is_exclusive
                                       ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440]"
                                       : "bg-[#F6F8FA] border-slate-200 text-slate-600"
@@ -2490,7 +2490,7 @@ export default function SetupMasterPage() {
                               </td>
                               <td className="px-3 py-2.5 text-center whitespace-nowrap">
                                 <span
-                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                  className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                     isActive
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                       : "bg-rose-50 border-rose-300 text-rose-800"
@@ -2504,7 +2504,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditRoomType(rt)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit
@@ -2512,7 +2512,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => handleToggleRoomType(rt)}
-                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold btn-tactile ${
                                       isActive
                                         ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
                                         : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
@@ -2525,7 +2525,7 @@ export default function SetupMasterPage() {
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteRoomType(rt)}
-                                      className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                      className="p-1.5 rounded-lg border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                       title="Archive (if linked) or delete room type"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
@@ -2545,7 +2545,7 @@ export default function SetupMasterPage() {
 
             {/* TAB 4C: TASK TYPES (Super Admin) */}
             {activeTab === "task_types" && (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-[#010440]">
                     Scheduling activities (Class, Recording, SMTP, AJC, TPF, Doubt Clearing, Custom).{" "}
@@ -2560,7 +2560,7 @@ export default function SetupMasterPage() {
                       value={ttSearch}
                       onChange={(e) => setTtSearch(e.target.value)}
                       placeholder="Search task type..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none"
                     />
                   </div>
                 </div>
@@ -2595,7 +2595,7 @@ export default function SetupMasterPage() {
                               <td className="px-3 py-2.5 whitespace-nowrap">
                                 <div className="flex items-center gap-2">
                                   <span
-                                    className="w-4 h-4 rounded-[3px] border shrink-0"
+                                    className="w-4 h-4 rounded-md border shrink-0"
                                     style={{
                                       backgroundColor: colorTokens.cardBg,
                                       borderColor: colorTokens.cardBorder,
@@ -2617,7 +2617,7 @@ export default function SetupMasterPage() {
                                 </div>
                               </td>
                               <td className="px-3 py-2.5 whitespace-nowrap">
-                                <span className="inline-flex px-2 py-0.5 rounded-[4px] border bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440] text-[10px] font-bold">
+                                <span className="inline-flex px-2 py-0.5 rounded-lg border bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440] text-[10px] font-bold">
                                   {tt.scope === "ALL"
                                     ? "OCS & DPR (All)"
                                     : tt.scope === "OCS"
@@ -2659,7 +2659,7 @@ export default function SetupMasterPage() {
                               </td>
                               <td className="px-3 py-2.5 text-center whitespace-nowrap">
                                 <span
-                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                  className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                     isActive
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                       : "bg-rose-50 border-rose-300 text-rose-800"
@@ -2674,7 +2674,7 @@ export default function SetupMasterPage() {
                                     <button
                                       type="button"
                                       onClick={() => startEditTaskType(tt)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                     >
                                       <Pencil className="w-3 h-3" />
                                       Edit
@@ -2682,7 +2682,7 @@ export default function SetupMasterPage() {
                                     <button
                                       type="button"
                                       onClick={() => handleToggleTaskType(tt)}
-                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold btn-tactile ${
                                         isActive
                                           ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
                                           : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
@@ -2695,7 +2695,7 @@ export default function SetupMasterPage() {
                                       <button
                                         type="button"
                                         onClick={() => handleDeleteTaskType(tt)}
-                                        className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                        className="p-1.5 rounded-lg border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                         title="Archive (if used) or delete custom task type"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -2718,7 +2718,7 @@ export default function SetupMasterPage() {
 
             {/* TAB 5: BATCHES */}
             {activeTab === "batches" && (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
@@ -2730,7 +2730,7 @@ export default function SetupMasterPage() {
                         resetTabPage("batches");
                       }}
                       placeholder="Search batch, code or label..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white focus:outline-none"
                     />
                   </div>
                   <select
@@ -2740,7 +2740,7 @@ export default function SetupMasterPage() {
                       setBatchDivisionFilter("ALL");
                       resetTabPage("batches");
                     }}
-                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Campuses</option>
                     {lookupCampuses.map((c) => (
@@ -2755,7 +2755,7 @@ export default function SetupMasterPage() {
                       setBatchDivisionFilter(e.target.value);
                       resetTabPage("batches");
                     }}
-                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All OCS Divisions</option>
                     {(batchCampusFilter === "ALL"
@@ -2813,7 +2813,7 @@ export default function SetupMasterPage() {
                                 </div>
                               </td>
                               <td className="px-3 py-2.5 whitespace-nowrap">
-                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 text-[#495113] text-[10px] font-bold">
+                                <span className="inline-flex px-2 py-0.5 rounded-lg bg-[#99A637]/20 text-[#495113] text-[10px] font-bold">
                                   {b.short_class_label}
                                 </span>
                               </td>
@@ -2822,7 +2822,7 @@ export default function SetupMasterPage() {
                               </td>
                               <td className="px-3 py-2.5 text-center">
                                 <span
-                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                  className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                     isActive
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                       : "bg-rose-50 border-rose-300 text-rose-800"
@@ -2836,7 +2836,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditBatch(b)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit
@@ -2844,7 +2844,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleToggleBatch(b)}
-                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold btn-tactile ${
                                       isActive
                                         ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
                                         : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
@@ -2856,7 +2856,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteBatch(b)}
-                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                    className="p-1.5 rounded-lg border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                     title="Archive (if linked) or remove empty batch"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -2874,7 +2874,7 @@ export default function SetupMasterPage() {
             )}
 
             {tabMeta[activeTab] && tabMeta[activeTab]!.total > 0 && (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <PaginationFooter
                   page={tabMeta[activeTab]!.current_page}
                   lastPage={tabMeta[activeTab]!.last_page}
@@ -2902,13 +2902,13 @@ export default function SetupMasterPage() {
       >
         <div className="space-y-4">
           {drawerErr && (
-            <div role="alert" className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+            <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
               {drawerErr}
             </div>
           )}
 
           {activeTab === "campuses" && (
-            <form onSubmit={handleSaveCampus} className="card-clean rounded-md p-4 bg-white space-y-3">
+            <form onSubmit={handleSaveCampus} className="card-clean rounded-xl p-4 bg-white space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>Campus Code *</label>
@@ -2968,7 +2968,7 @@ export default function SetupMasterPage() {
                 </label>
               </div>
 
-              <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2.5">
+              <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-2.5">
                 <div className="text-[11px] font-bold uppercase tracking-wide text-[#4B71BF]">
                   Notice Letterhead &amp; Wing Academic Head Contact (Footer / PDF)
                 </div>
@@ -3031,7 +3031,7 @@ export default function SetupMasterPage() {
               <button
                 type="submit"
                 disabled={campusSaving}
-                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                className="w-full py-2.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {campusSaving
@@ -3044,7 +3044,7 @@ export default function SetupMasterPage() {
           )}
 
           {activeTab === "divisions" && (
-            <form onSubmit={handleSaveDivision} className="card-clean rounded-md p-4 bg-white space-y-3">
+            <form onSubmit={handleSaveDivision} className="card-clean rounded-xl p-4 bg-white space-y-3">
               <div>
                 <label className={labelCls}>Campus / Wing *</label>
                 <select
@@ -3127,7 +3127,7 @@ export default function SetupMasterPage() {
               <button
                 type="submit"
                 disabled={divSaving}
-                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                className="w-full py-2.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {divSaving
@@ -3140,7 +3140,7 @@ export default function SetupMasterPage() {
           )}
 
           {activeTab === "buildings" && (
-            <form onSubmit={handleSaveBuilding} className="card-clean rounded-md p-4 bg-white space-y-3">
+            <form onSubmit={handleSaveBuilding} className="card-clean rounded-xl p-4 bg-white space-y-3">
               <div>
                 <label className={labelCls}>Campus / Wing *</label>
                 <select
@@ -3243,7 +3243,7 @@ export default function SetupMasterPage() {
                 </label>
               </div>
 
-              <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-1.5">
+              <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-1.5">
                 <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
                   Configured Building Floors Preview (
                   {previewBuildingFloorLabels(bldTotalFloors, bldIncludeGround, bldIncludeBasement).length}
@@ -3257,7 +3257,7 @@ export default function SetupMasterPage() {
                   ).map((fl) => (
                     <span
                       key={fl}
-                      className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[10px] font-semibold text-[#010440]"
+                      className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-semibold text-[#010440]"
                     >
                       {fl}
                     </span>
@@ -3278,7 +3278,7 @@ export default function SetupMasterPage() {
               <button
                 type="submit"
                 disabled={bldSaving}
-                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                className="w-full py-2.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {bldSaving
@@ -3291,7 +3291,7 @@ export default function SetupMasterPage() {
           )}
 
           {activeTab === "rooms" && (
-            <form onSubmit={handleSaveRoom} className="card-clean rounded-md p-4 bg-white space-y-3">
+            <form onSubmit={handleSaveRoom} className="card-clean rounded-xl p-4 bg-white space-y-3">
               <div>
                 <label className={labelCls}>Campus / Wing *</label>
                 <select
@@ -3424,7 +3424,7 @@ export default function SetupMasterPage() {
               <button
                 type="submit"
                 disabled={roomSaving}
-                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                className="w-full py-2.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {roomSaving
@@ -3437,7 +3437,7 @@ export default function SetupMasterPage() {
           )}
 
           {activeTab === "room_types" && (
-            <form onSubmit={handleSaveRoomType} className="card-clean rounded-md p-4 bg-white space-y-3">
+            <form onSubmit={handleSaveRoomType} className="card-clean rounded-xl p-4 bg-white space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>Category Code *</label>
@@ -3515,7 +3515,7 @@ export default function SetupMasterPage() {
               <button
                 type="submit"
                 disabled={rtSaving}
-                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                className="w-full py-2.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {rtSaving
@@ -3528,7 +3528,7 @@ export default function SetupMasterPage() {
           )}
 
           {activeTab === "task_types" && (
-            <form onSubmit={handleSaveTaskType} className="card-clean rounded-md p-4 bg-white space-y-3">
+            <form onSubmit={handleSaveTaskType} className="card-clean rounded-xl p-4 bg-white space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>Task Code *</label>
@@ -3611,7 +3611,7 @@ export default function SetupMasterPage() {
                 <div className="flex items-center justify-between mb-1.5">
                   <label className={labelCls + " mb-0"}>Card &amp; Legend Lite Color</label>
                   <span
-                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold text-[#010440]"
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-[11px] font-semibold text-[#010440]"
                     style={{
                       backgroundColor: resolveTaskColorTokens(ttCode || "CUSTOM", ttColor).cardBg,
                       borderColor: resolveTaskColorTokens(ttCode || "CUSTOM", ttColor).cardBorder,
@@ -3627,7 +3627,7 @@ export default function SetupMasterPage() {
                     {ttName.trim() || "Preview Card"}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-200 bg-[#F6F8FA]">
                   {TASK_COLOR_PRESETS.map((preset) => {
                     const selected =
                       resolveTaskColorTokens(ttCode || "CUSTOM", ttColor).hex === preset.hex;
@@ -3637,7 +3637,7 @@ export default function SetupMasterPage() {
                         type="button"
                         onClick={() => setTtColor(preset.hex)}
                         title={preset.label}
-                        className={`w-6 h-6 rounded-[4px] border transition-transform ${
+                        className={`w-6 h-6 rounded-lg border transition-transform ${
                           selected
                             ? "ring-2 ring-[#3B4FBF] ring-offset-1 scale-105"
                             : "hover:scale-105"
@@ -3706,7 +3706,7 @@ export default function SetupMasterPage() {
               <button
                 type="submit"
                 disabled={ttSaving}
-                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                className="w-full py-2.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {ttSaving
@@ -3719,7 +3719,7 @@ export default function SetupMasterPage() {
           )}
 
           {activeTab === "batches" && (
-            <form onSubmit={handleSaveBatch} className="card-clean rounded-md p-4 bg-white space-y-3">
+            <form onSubmit={handleSaveBatch} className="card-clean rounded-xl p-4 bg-white space-y-3">
               <div>
                 <label className={labelCls}>Campus / Wing *</label>
                 <select
@@ -3837,7 +3837,7 @@ export default function SetupMasterPage() {
               <button
                 type="submit"
                 disabled={batchSaving}
-                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                className="w-full py-2.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {batchSaving
@@ -3849,7 +3849,7 @@ export default function SetupMasterPage() {
             </form>
           )}
 
-          <div className="p-3 rounded-[4px] bg-white border border-slate-200 text-[11px] text-slate-600">
+          <div className="p-3 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600">
             <strong className="text-[#010440]">Historical Data Protection:</strong>{" "}
             Deactivating or archiving any Campus, Division, Building, Room, or Batch stops new assignments while preserving 100% of past timetables, DPRs, floor logs, and reports.
           </div>

@@ -46,34 +46,36 @@ export function SideDrawer({
 
   return (
     <div
-      className={`fixed inset-0 ${zIndexClass} bg-[#010440]/40 flex justify-end`}
+      className={`fixed inset-0 ${zIndexClass} bg-[#010440]/30 backdrop-blur-[2px] flex justify-end`}
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`bg-white h-full ${widthClass} w-full border-l border-slate-200 flex flex-col`}
+        className={`bg-white h-full ${widthClass} w-full border-l border-[#CCD3D9]/65 shadow-[0_0_40px_rgba(1,4,64,0.08)] flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-[#F6F8FA] flex items-start justify-between gap-3 shrink-0">
+        <div className="px-5 sm:px-6 py-4 border-b border-[#CCD3D9]/55 bg-white flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-sm font-bold text-[#010440] truncate">{title}</h2>
+            <h2 id={titleId} className="text-[15px] font-semibold tracking-[-0.01em] text-[#010440] heading-balance truncate">
+              {title}
+            </h2>
             {subtitle && (
-              <p className="text-[11px] text-[#4B71BF] mt-0.5 truncate">{subtitle}</p>
+              <p className="text-xs text-slate-500 mt-0.5 text-pretty truncate">{subtitle}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] btn-tactile shrink-0"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 bg-transparent hover:bg-[#F1F4F7] text-slate-500 hover:text-[#010440] btn-tactile shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto ocs-scroll p-4 sm:p-5 bg-[#F6F8FA]">
+        <div className="flex-1 overflow-y-auto ocs-scroll p-5 sm:p-6 bg-[#F6F8FA]">
           {children}
         </div>
       </div>

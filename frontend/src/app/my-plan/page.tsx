@@ -138,7 +138,7 @@ function MyPlanContent() {
         {banner && (
           <div
             role={banner.type === "err" ? "alert" : "status"}
-            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold ${
+            className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                 : "bg-rose-50 border-rose-200 text-rose-800"
@@ -177,7 +177,7 @@ function MyPlanContent() {
               viewingOtherTeacher && canInspectOthers && facultyMeta?.faculty_code ? (
                 <Link
                   href={`/faculty?code=${encodeURIComponent(facultyMeta.faculty_code)}&open=plan`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] !text-white text-xs font-bold btn-tactile"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] !text-white text-xs font-bold btn-tactile"
                 >
                   <BookOpenCheck className="w-3.5 h-3.5 text-[#99A637]" />
                   Add / Manage Plan in DPR
@@ -203,7 +203,7 @@ function MyPlanContent() {
           <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
             <Link
               href="/profile?tab=directory"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF] text-[#010440] font-semibold"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF] text-[#010440] font-semibold"
             >
               <Users className="w-3.5 h-3.5 text-[#3B4FBF]" />
               All Profiles

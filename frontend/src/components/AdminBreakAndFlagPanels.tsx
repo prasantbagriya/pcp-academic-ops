@@ -30,7 +30,7 @@ export function AdminWingBreakReportPanel({
 
   return (
     <div className="space-y-4">
-      <div className="p-3 rounded-[4px] bg-indigo-50/70 border border-indigo-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="p-3 rounded-lg bg-indigo-50/70 border border-indigo-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-start gap-2">
           <Building2 className="w-4 h-4 shrink-0 text-[#3B4FBF] mt-0.5" />
           <div className="space-y-1">
@@ -51,7 +51,7 @@ export function AdminWingBreakReportPanel({
                   .map((w) => (
                     <span
                       key={w.campus_id}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-white border border-indigo-200 text-[10px] font-semibold text-[#010440] tabular-nums"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-[10px] font-semibold text-[#010440] tabular-nums"
                     >
                       <span className="font-bold text-[#3B4FBF]">{w.code}</span>
                       {w.lunch_break_enabled === false ? "Lunch Off" : `Lunch ${w.lunch_window}`}
@@ -65,42 +65,42 @@ export function AdminWingBreakReportPanel({
 
       {s && (
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 text-xs tabular-nums">
-          <div className="card-clean rounded-[4px] p-3 bg-white">
+          <div className="card-clean rounded-xl p-3 bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Multi-Wing Teachers</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {s.multi_wing_faculty_count} / {s.faculty_count}
             </div>
             <div className="text-[10px] text-slate-500">Cross-wing faculty</div>
           </div>
-          <div className="card-clean rounded-[4px] p-3 bg-white">
+          <div className="card-clean rounded-xl p-3 bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Live Class Time</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {formatDurationMinutes(s.total_class_minutes)}
             </div>
             <div className="text-[10px] text-slate-500">Actual scheduled duty</div>
           </div>
-          <div className="card-clean rounded-[4px] p-3 bg-indigo-50/70 border-indigo-200">
+          <div className="card-clean rounded-xl p-3 bg-indigo-50/70 border-indigo-200">
             <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Lunch + Transfer</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {formatDurationMinutes(s.total_lunch_travel_minutes ?? 0)}
             </div>
             <div className="text-[10px] text-slate-600">Tagged · in Duty Time</div>
           </div>
-          <div className="card-clean rounded-[4px] p-3 bg-sky-50/70 border-sky-200">
+          <div className="card-clean rounded-xl p-3 bg-sky-50/70 border-sky-200">
             <div className="text-[10px] font-bold uppercase text-sky-800">Direct Transfer</div>
             <div className="text-lg font-bold text-sky-950 mt-0.5">
               {formatDurationMinutes(s.total_direct_travel_minutes ?? 0)}
             </div>
             <div className="text-[10px] text-sky-800">Tagged · in Duty Time</div>
           </div>
-          <div className="card-clean rounded-[4px] p-3 bg-[#99A637]/15 border-[#99A637]/50">
+          <div className="card-clean rounded-xl p-3 bg-[#99A637]/15 border-[#99A637]/50">
             <div className="text-[10px] font-bold uppercase text-[#495113]">Total Duty Time</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {formatDurationMinutes(s.total_admin_working_minutes)}
             </div>
             <div className="text-[10px] text-[#495113]">Class + wing transfers</div>
           </div>
-          <div className="card-clean rounded-[4px] p-3 bg-white">
+          <div className="card-clean rounded-xl p-3 bg-white">
             <div className="text-[10px] font-bold uppercase text-slate-600">Free Gap</div>
             <div className="text-lg font-bold text-slate-700 mt-0.5">
               {formatDurationMinutes(s.total_free_gap_minutes ?? 0)}
@@ -110,7 +110,7 @@ export function AdminWingBreakReportPanel({
         </div>
       )}
 
-      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-lg">
         <table className="w-full min-w-[700px] lg:min-w-0 text-xs text-left tabular-nums">
           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
             <tr>
@@ -309,7 +309,7 @@ export function AdminPunctualityFlagsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="p-3 rounded-[4px] bg-amber-50/80 border border-amber-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="p-3 rounded-lg bg-amber-50/80 border border-amber-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
           <div>
@@ -334,7 +334,7 @@ export function AdminPunctualityFlagsPanel({
             href="/settings"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/settings", router, e)}
-            className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
+            className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
           >
             <Settings className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Edit Thresholds
@@ -343,7 +343,7 @@ export function AdminPunctualityFlagsPanel({
       </div>
 
       {statusMsg && (
-        <div className="p-2.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440]">
+        <div className="p-2.5 rounded-lg bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440]">
           {statusMsg}
         </div>
       )}
@@ -351,14 +351,14 @@ export function AdminPunctualityFlagsPanel({
       {/* Academic Head Manual Flag Form */}
       <form
         onSubmit={raiseManualFlag}
-        className="card-clean rounded-[4px] p-3.5 bg-[#F6F8FA] border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs items-end"
+        className="card-clean rounded-xl p-3.5 bg-[#F6F8FA] border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs items-end"
       >
         <label className="md:col-span-3 space-y-1">
           <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Teacher</span>
           <select
             value={manualFacId}
             onChange={(e) => setManualFacId(e.target.value)}
-            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold"
           >
             {facultyOptions.map((f) => (
               <option key={f.id} value={f.id}>
@@ -372,7 +372,7 @@ export function AdminPunctualityFlagsPanel({
           <select
             value={manualScope}
             onChange={(e) => setManualScope(e.target.value as typeof manualScope)}
-            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold"
           >
             <option value="SINGLE_LATE">Single Late (≥{th.single_class_late_flag_minutes}m)</option>
             <option value="WEEKLY_LATE">Weekly Cumul. ({th.weekly_late_days_threshold}d/{th.weekly_late_total_minutes_threshold}m)</option>
@@ -388,7 +388,7 @@ export function AdminPunctualityFlagsPanel({
             value={manualReason}
             onChange={(e) => setManualReason(e.target.value)}
             placeholder="e.g. Repeated 5m+ late entry this week"
-            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
           />
         </label>
         <div className="md:col-span-3 flex items-center justify-between gap-2">
@@ -404,7 +404,7 @@ export function AdminPunctualityFlagsPanel({
           <button
             type="submit"
             disabled={busyKey === "MANUAL_FORM"}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
           >
             <Flag className="w-3.5 h-3.5" />
             Flag Teacher
@@ -413,7 +413,7 @@ export function AdminPunctualityFlagsPanel({
       </form>
 
       {/* Auto-Detected Rule Breaches */}
-      <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+      <div className="card-clean rounded-xl overflow-hidden bg-white">
         <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
           Live Rule Breaches ({governance.live_candidates.length})
         </div>
@@ -446,7 +446,7 @@ export function AdminPunctualityFlagsPanel({
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       <span
-                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border whitespace-nowrap ${
                           c.flag_scope === "LUNCH_LATE"
                             ? "bg-amber-50 border-amber-300 text-amber-900"
                             : "bg-rose-50 border-rose-200 text-rose-800"
@@ -464,7 +464,7 @@ export function AdminPunctualityFlagsPanel({
                         type="button"
                         disabled={busyKey === c.candidate_key}
                         onClick={() => void confirmCandidateFlag(c)}
-                        className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                        className="px-2.5 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile"
                       >
                         Confirm Flag &amp; Alert
                       </button>
@@ -479,7 +479,7 @@ export function AdminPunctualityFlagsPanel({
 
       {/* Saved / Open Academic Head Flags */}
       {governance.persisted_flags.length > 0 && (
-        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="card-clean rounded-xl overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
             Academic Head Punctuality Flag Log ({governance.persisted_flags.length})
           </div>
@@ -511,7 +511,7 @@ export function AdminPunctualityFlagsPanel({
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       <span
-                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border whitespace-nowrap ${
                           f.status === "OPEN"
                             ? "bg-rose-50 border-rose-200 text-rose-800"
                             : "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
@@ -527,7 +527,7 @@ export function AdminPunctualityFlagsPanel({
                             type="button"
                             disabled={busyKey === `RES_${f.id}`}
                             onClick={() => void resolveFlag(f.id, "ACKNOWLEDGED")}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[11px] font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#99A637]/20 border border-[#99A637] text-[11px] font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
                           >
                             <CheckCircle2 className="w-3 h-3" /> Ack
                           </button>
@@ -535,7 +535,7 @@ export function AdminPunctualityFlagsPanel({
                             type="button"
                             disabled={busyKey === `RES_${f.id}`}
                             onClick={() => void resolveFlag(f.id, "DISMISSED")}
-                            className="px-2.5 py-1 rounded-[4px] bg-white border border-slate-200 text-[11px] font-semibold text-slate-600 whitespace-nowrap shrink-0 btn-tactile"
+                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-600 whitespace-nowrap shrink-0 btn-tactile"
                           >
                             Dismiss
                           </button>

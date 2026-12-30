@@ -496,7 +496,7 @@ export default function AcademicCalendarPage() {
                   });
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-xs font-semibold hover:bg-[#E1E7F7] disabled:opacity-60 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-xs font-semibold hover:bg-[#E1E7F7] disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               <CalendarDays className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
               Load Fixed Holidays ({activeMonth.slice(0, 4)})
@@ -506,7 +506,7 @@ export default function AcademicCalendarPage() {
             <button
               type="button"
               onClick={() => openAddDrawer(todayIst)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] text-white text-xs font-semibold hover:bg-[#2E3FA0] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4FBF] text-white text-xs font-semibold hover:bg-[#2E3FA0] whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               Add Holiday / Exam Day
@@ -519,7 +519,7 @@ export default function AcademicCalendarPage() {
         {banner && (
           <div
             role={banner.type === "err" ? "alert" : "status"}
-            className={`px-3.5 py-2.5 rounded-[4px] border text-xs flex items-center justify-between gap-2 ${
+            className={`px-3.5 py-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
               banner.type === "ok"
                 ? "bg-[#F3F5E4] border-[#99A637]/60 text-[#3F4A0E]"
                 : "bg-rose-50 border-rose-300 text-rose-800"
@@ -548,7 +548,7 @@ export default function AcademicCalendarPage() {
 
         {/* 4 Flat KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="card-clean rounded-[4px] bg-white p-3.5">
+          <div className="card-clean rounded-xl bg-white p-3.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
               Calendar Days / Working
             </p>
@@ -559,7 +559,7 @@ export default function AcademicCalendarPage() {
               </span>
             </p>
           </div>
-          <div className="card-clean rounded-[4px] bg-white p-3.5">
+          <div className="card-clean rounded-xl bg-white p-3.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
               Declared Holidays &amp; Sundays
             </p>
@@ -570,7 +570,7 @@ export default function AcademicCalendarPage() {
               </span>
             </p>
           </div>
-          <div className="card-clean rounded-[4px] bg-white p-3.5">
+          <div className="card-clean rounded-xl bg-white p-3.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
               Exam Days &amp; Events
             </p>
@@ -581,7 +581,7 @@ export default function AcademicCalendarPage() {
               </span>
             </p>
           </div>
-          <div className="card-clean rounded-[4px] bg-white p-3.5">
+          <div className="card-clean rounded-xl bg-white p-3.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
               Staff Approved Leave Days
             </p>
@@ -595,14 +595,14 @@ export default function AcademicCalendarPage() {
         </div>
 
         {/* Controls & Tabs */}
-        <div className="card-clean rounded-[4px] bg-white p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="card-clean rounded-xl bg-white p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
             <button
               type="button"
               onClick={() => setTab("calendar")}
-              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap shrink-0 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
                 tab === "calendar"
-                  ? "bg-[#010440] text-white"
+                  ? "bg-[#3B4FBF]/[0.10] text-[#010440]"
                   : "bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:bg-slate-100"
               }`}
             >
@@ -611,9 +611,9 @@ export default function AcademicCalendarPage() {
             <button
               type="button"
               onClick={() => setTab("summary")}
-              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap shrink-0 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
                 tab === "summary"
-                  ? "bg-[#010440] text-white"
+                  ? "bg-[#3B4FBF]/[0.10] text-[#010440]"
                   : "bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:bg-slate-100"
               }`}
             >
@@ -623,7 +623,7 @@ export default function AcademicCalendarPage() {
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {tab === "calendar" ? (
-              <div className="inline-flex items-center border border-slate-200 rounded-[4px] bg-[#F6F8FA]">
+              <div className="inline-flex items-center border border-slate-200 rounded-lg bg-[#F6F8FA]">
                 <button
                   type="button"
                   onClick={() => setActiveMonth((m) => shiftMonth(m, -1))}
@@ -650,14 +650,14 @@ export default function AcademicCalendarPage() {
                   type="date"
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
-                  className="px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono text-[11px] bg-white"
+                  className="px-2 py-1.5 border border-slate-200 rounded-lg font-mono text-[11px] bg-white"
                 />
                 <span className="text-slate-400">to</span>
                 <input
                   type="date"
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
-                  className="px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono text-[11px] bg-white"
+                  className="px-2 py-1.5 border border-slate-200 rounded-lg font-mono text-[11px] bg-white"
                 />
               </div>
             )}
@@ -666,7 +666,7 @@ export default function AcademicCalendarPage() {
               value={effectiveCampusFilter}
               disabled={wingRestrictedCampusId !== null}
               onChange={(e) => setCampusFilter(e.target.value)}
-              className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+              className="px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-[11px]"
             >
               {wingRestrictedCampusId === null && <option value="">All Wings</option>}
               {campuses.map((c) => (
@@ -681,7 +681,7 @@ export default function AcademicCalendarPage() {
                 <select
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value)}
-                  className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                  className="px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-[11px]"
                 >
                   <option value="ALL">All Types</option>
                   {DAY_TYPE_OPTIONS.map((t) => (
@@ -705,13 +705,13 @@ export default function AcademicCalendarPage() {
         </div>
 
         {busy ? (
-          <div className="card-clean rounded-[4px] bg-white py-10">
+          <div className="card-clean rounded-xl bg-white py-10">
             <LoadingState label="Loading calendar & leave report..." compact />
           </div>
         ) : tab === "calendar" ? (
           <div className="space-y-4">
             {/* Monthly Calendar Grid */}
-            <div className="card-clean rounded-[4px] bg-white overflow-hidden">
+            <div className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5">
                   <CalendarDays className="w-3.5 h-3.5" />
@@ -751,7 +751,7 @@ export default function AcademicCalendarPage() {
                             <>
                               <div className="flex items-center justify-between mb-1">
                                 <span
-                                  className={`inline-flex items-center justify-center w-5 h-5 rounded-[3px] text-[10px] font-bold tabular-nums ${
+                                  className={`inline-flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-bold tabular-nums ${
                                     isToday
                                       ? "bg-[#3B4FBF] text-white"
                                       : cell.isSunday
@@ -770,7 +770,7 @@ export default function AcademicCalendarPage() {
                                   (report?.sunday_duty_records || []).some(
                                     (sd) => sd.schedule_date === cell.date
                                   ) && (
-                                    <div className="px-1.5 py-0.5 rounded-[3px] border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-[9px] font-bold truncate">
+                                    <div className="px-1.5 py-0.5 rounded-md border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-[9px] font-bold truncate">
                                       Sunday Duty (
                                       {
                                         (report?.sunday_duty_records || []).filter(
@@ -790,7 +790,7 @@ export default function AcademicCalendarPage() {
                                         e.stopPropagation();
                                         if (canEditItem(it)) openEditDrawer(it);
                                       }}
-                                      className={`w-full text-left px-1.5 py-0.5 rounded-[3px] border text-[10px] leading-tight truncate ${st.cellClass} ${
+                                      className={`w-full text-left px-1.5 py-0.5 rounded-md border text-[10px] leading-tight truncate ${st.cellClass} ${
                                         !it.is_active ? "opacity-50 line-through" : ""
                                       }`}
                                       title={`${it.title} (${it.day_type} · ${it.campus_code})`}
@@ -817,13 +817,13 @@ export default function AcademicCalendarPage() {
             </div>
 
             {/* Register Table */}
-            <div className="card-clean rounded-[4px] bg-white overflow-hidden">
+            <div className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>Calendar Entries Register ({days.length})</span>
                 <button
                   type="button"
                   onClick={() => void handleExportCsv("holiday_register")}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold"
                 >
                   <Download className="w-3 h-3" />
                   Export Register CSV
@@ -846,7 +846,7 @@ export default function AcademicCalendarPage() {
                               <span className="font-mono font-bold text-[#3B4FBF]">{d.calendar_date}</span>
                               <p className="font-semibold text-[#010440] mt-0.5">{d.title}</p>
                             </div>
-                            <span className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold shrink-0 ${st.badgeClass}`}>
+                            <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${st.badgeClass}`}>
                               {d.day_type}
                             </span>
                           </div>
@@ -910,7 +910,7 @@ export default function AcademicCalendarPage() {
                                 {d.campus_code}
                               </td>
                               <td className="px-3 py-2 whitespace-nowrap">
-                                <span className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${st.badgeClass}`}>
+                                <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${st.badgeClass}`}>
                                   {d.day_type}
                                 </span>
                               </td>
@@ -940,7 +940,7 @@ export default function AcademicCalendarPage() {
                               </td>
                               <td className="px-3 py-2 whitespace-nowrap">
                                 <span
-                                  className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold ${
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
                                     d.is_active ? "bg-[#F3F5E4] text-[#4E5A14]" : "bg-slate-200 text-slate-600"
                                   }`}
                                 >
@@ -997,7 +997,7 @@ export default function AcademicCalendarPage() {
             {report?.wing_breakdown && report.wing_breakdown.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {report.wing_breakdown.map((w) => (
-                  <div key={w.campus_id} className="card-clean rounded-[4px] bg-white p-3.5 text-xs space-y-1.5">
+                  <div key={w.campus_id} className="card-clean rounded-xl bg-white p-3.5 text-xs space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-[#010440]">{w.campus_code}</span>
                       <span className="text-[10px] text-slate-500 truncate ml-2">{w.campus_name}</span>
@@ -1022,7 +1022,7 @@ export default function AcademicCalendarPage() {
             )}
 
             {/* Per-Person Holiday & Leave Summary */}
-            <div className="card-clean rounded-[4px] bg-white overflow-hidden">
+            <div className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>
                   Staff &amp; Teacher Holiday, Sunday Off &amp; Leave Summary ({filteredPeople.length})
@@ -1033,12 +1033,12 @@ export default function AcademicCalendarPage() {
                     value={personSearch}
                     onChange={(e) => setPersonSearch(e.target.value)}
                     placeholder="Search teacher / staff..."
-                    className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-[11px] w-44"
+                    className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[#010440] text-[11px] w-44"
                   />
                   <button
                     type="button"
                     onClick={() => void handleExportCsv("sunday_duty_log")}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3 h-3 shrink-0" />
                     Sunday Duty CSV
@@ -1046,7 +1046,7 @@ export default function AcademicCalendarPage() {
                   <button
                     type="button"
                     onClick={() => void handleExportCsv("holiday_leave_summary")}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3 h-3 shrink-0" />
                     Leave Summary CSV
@@ -1113,7 +1113,7 @@ export default function AcademicCalendarPage() {
             </div>
 
             {/* Sunday Duty Log (Faculty Called on Weekly Off) */}
-            <div className="card-clean rounded-[4px] bg-white overflow-hidden">
+            <div className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>
                   Sunday Duty Log — Faculty Called on Weekly Off ({report?.sunday_duty_records?.length ?? 0})
@@ -1168,7 +1168,7 @@ export default function AcademicCalendarPage() {
 
             {/* Individual Leave History Entries */}
             {report?.leave_entries && report.leave_entries.length > 0 && (
-              <div className="card-clean rounded-[4px] bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                   Detailed Leave Entries ({report.leave_entries.length})
                 </div>
@@ -1192,7 +1192,7 @@ export default function AcademicCalendarPage() {
                           <td className="px-3 py-2 font-mono font-semibold text-[#010440] whitespace-nowrap">
                             {lv.leave_date}
                             {lv.on_holiday && (
-                              <span className="ml-1 px-1 py-0.5 rounded-[2px] bg-amber-100 text-amber-900 text-[9px] font-bold">
+                              <span className="ml-1 px-1 py-0.5 rounded-sm bg-amber-100 text-amber-900 text-[9px] font-bold">
                                 HOLIDAY
                               </span>
                             )}
@@ -1207,7 +1207,7 @@ export default function AcademicCalendarPage() {
                           <td className="px-3 py-2 text-right font-bold tabular-nums">{lv.days_count}d</td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             <span
-                              className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold ${
+                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
                                 lv.status === "APPROVED"
                                   ? "bg-[#F3F5E4] text-[#4E5A14]"
                                   : lv.status === "PENDING"
@@ -1255,7 +1255,7 @@ export default function AcademicCalendarPage() {
                   setFormStartDate(val);
                   if (!editingDay && (!formEndDate || formEndDate < val)) setFormEndDate(val);
                 }}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono bg-white"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg font-mono bg-white"
               />
             </label>
             {!editingDay && (
@@ -1268,7 +1268,7 @@ export default function AcademicCalendarPage() {
                   min={formStartDate}
                   value={formEndDate}
                   onChange={(e) => setFormEndDate(e.target.value)}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono bg-white"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg font-mono bg-white"
                 />
               </label>
             )}
@@ -1284,7 +1284,7 @@ export default function AcademicCalendarPage() {
                   setFormType(next);
                   setFormLockSchedule(next === "HOLIDAY" || next === "VACATION");
                 }}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
               >
                 {DAY_TYPE_OPTIONS.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -1299,7 +1299,7 @@ export default function AcademicCalendarPage() {
                 value={formCampusId}
                 disabled={wingRestrictedCampusId !== null}
                 onChange={(e) => setFormCampusId(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
               >
                 {wingRestrictedCampusId === null && <option value="">All Wings (Institute-Wide)</option>}
                 {campuses.map((c) => (
@@ -1320,7 +1320,7 @@ export default function AcademicCalendarPage() {
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               placeholder="e.g. Diwali Vacation / NEET Minor Test / Republic Day"
-              className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
             />
           </label>
 
@@ -1332,7 +1332,7 @@ export default function AcademicCalendarPage() {
               value={formDescription}
               onChange={(e) => setFormDescription(e.target.value)}
               placeholder="Optional instructions for teachers/students..."
-              className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
             />
           </label>
 
@@ -1341,7 +1341,7 @@ export default function AcademicCalendarPage() {
             <select
               value={formAppliesTo}
               onChange={(e) => setFormAppliesTo(e.target.value as CalendarAppliesTo)}
-              className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
             >
               {APPLIES_TO_OPTIONS.map((a) => (
                 <option key={a.value} value={a.value}>
@@ -1351,7 +1351,7 @@ export default function AcademicCalendarPage() {
             </select>
           </label>
 
-          <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2.5">
+          <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-2.5">
             <label className="flex items-start gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -1386,14 +1386,14 @@ export default function AcademicCalendarPage() {
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
-              className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] font-semibold"
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[#010440] font-semibold"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-1.5 rounded-[4px] bg-[#3B4FBF] text-white font-semibold hover:bg-[#2E3FA0] disabled:opacity-60"
+              className="px-4 py-1.5 rounded-lg bg-[#3B4FBF] text-white font-semibold hover:bg-[#2E3FA0] disabled:opacity-60"
             >
               {saving ? "Saving..." : editingDay ? "Save Changes" : `Add ${spanPreview > 1 ? `${spanPreview} Days` : "Day"}`}
             </button>

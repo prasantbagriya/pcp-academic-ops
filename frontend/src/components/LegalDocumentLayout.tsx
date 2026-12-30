@@ -27,66 +27,75 @@ export function LegalDocumentLayout({
 }: LegalDocumentLayoutProps) {
   return (
     <div className="min-h-screen bg-[#F6F8FA] text-[#010440] flex flex-col">
-      <header className="bg-[#010440] text-white border-b border-[#1d255c]">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-          <Link href="/login" className="flex items-center gap-2.5 min-w-0">
-            <span className="h-8 w-8 rounded-[4px] bg-[#3B4FBF] border border-white/15 flex items-center justify-center shrink-0">
-              <CalendarRange className="h-4 w-4 text-white" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-bold tracking-tight truncate">
-                PCP Academic Ops
+      <header className="bg-white/95 backdrop-blur-sm text-[#010440] border-b border-[#CCD3D9]/55 sticky top-0 z-20">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <Link href="/login" className="flex items-center gap-2.5 min-w-0">
+              <span className="h-8 w-8 rounded-xl bg-[#010440] flex items-center justify-center shrink-0">
+                <CalendarRange className="h-4 w-4 text-[#99A637]" />
               </span>
-              <span className="block text-[11px] text-slate-300 truncate">
-                Prince Eduhub, Sikar · scheduler.coachingsinsikar.com
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold tracking-[-0.01em] text-[#010440] truncate">
+                  PCP Academic Ops
+                </span>
+                <span className="block text-[11px] text-slate-500 truncate">
+                  Prince Eduhub, Sikar · scheduler.coachingsinsikar.com
+                </span>
               </span>
-            </span>
-          </Link>
+            </Link>
+            <Link
+              href="/login"
+              className="sm:hidden inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#3B4FBF] text-white hover:bg-[#010440] text-xs font-semibold shrink-0"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Sign In</span>
+            </Link>
+          </div>
 
-          <nav className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+          <nav className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1 text-xs font-medium">
             <Link
               href="/privacy-policy"
-              className={`px-2.5 py-1.5 rounded-[4px] border transition-colors ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors ${
                 activePage === "privacy"
-                  ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                  : "bg-transparent text-slate-200 border-white/20 hover:border-white/40 hover:text-white"
+                  ? "bg-[#3B4FBF]/[0.09] text-[#010440] font-semibold"
+                  : "text-slate-600 hover:bg-[#F1F4F7] hover:text-[#010440]"
               }`}
             >
               Privacy
             </Link>
             <Link
               href="/terms-of-service"
-              className={`px-2.5 py-1.5 rounded-[4px] border transition-colors ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors ${
                 activePage === "terms"
-                  ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                  : "bg-transparent text-slate-200 border-white/20 hover:border-white/40 hover:text-white"
+                  ? "bg-[#3B4FBF]/[0.09] text-[#010440] font-semibold"
+                  : "text-slate-600 hover:bg-[#F1F4F7] hover:text-[#010440]"
               }`}
             >
               Terms
             </Link>
             <Link
               href="/support"
-              className={`px-2.5 py-1.5 rounded-[4px] border transition-colors ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors ${
                 activePage === "support"
-                  ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                  : "bg-transparent text-slate-200 border-white/20 hover:border-white/40 hover:text-white"
+                  ? "bg-[#3B4FBF]/[0.09] text-[#010440] font-semibold"
+                  : "text-slate-600 hover:bg-[#F1F4F7] hover:text-[#010440]"
               }`}
             >
               Support
             </Link>
             <Link
               href="/delete-account"
-              className={`px-2.5 py-1.5 rounded-[4px] border transition-colors ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors ${
                 activePage === "delete"
-                  ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                  : "bg-transparent text-slate-200 border-white/20 hover:border-white/40 hover:text-white"
+                  ? "bg-[#3B4FBF]/[0.09] text-[#010440] font-semibold"
+                  : "text-slate-600 hover:bg-[#F1F4F7] hover:text-[#010440]"
               }`}
             >
               Delete Account
             </Link>
             <Link
               href="/login"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] bg-white text-[#010440] border border-white hover:bg-slate-100"
+              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#3B4FBF] text-white hover:bg-[#010440] font-semibold ml-1 shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Sign In</span>
@@ -95,10 +104,10 @@ export function LegalDocumentLayout({
         </div>
       </header>
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
-        <section className="bg-white border border-slate-200 rounded-[6px] p-5 sm:p-6 space-y-3">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+        <section className="card-clean rounded-2xl p-6 sm:p-8 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-[#3B4FBF]">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#3B4FBF]/[0.08] text-[11px] font-semibold text-[#3B4FBF]">
               {activePage === "privacy" ? (
                 <ShieldCheck className="h-3.5 w-3.5" />
               ) : activePage === "support" ? (
@@ -108,19 +117,25 @@ export function LegalDocumentLayout({
               ) : (
                 <FileText className="h-3.5 w-3.5" />
               )}
-              <span>Official Institutional Policy</span>
+              <span>
+                {activePage === "support"
+                  ? "Institutional Support Guide"
+                  : activePage === "delete"
+                    ? "Account Deletion Request"
+                    : "Official Institutional Policy"}
+              </span>
             </span>
             <span className="text-xs font-medium text-slate-500">
               Effective Date: {lastUpdated}
             </span>
           </div>
 
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#010440]">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.015em] text-[#010440] heading-balance">
             {title}
           </h1>
-          <p className="text-sm text-slate-600 leading-relaxed">{subtitle}</p>
+          <p className="text-sm text-slate-600 leading-relaxed text-pretty">{subtitle}</p>
 
-          <div className="pt-2 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-600">
+          <div className="pt-3 border-t border-[#CCD3D9]/50 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-600">
             <div>
               <span className="font-semibold text-[#010440]">Operator:</span> Prince Eduhub (PCP),
               Sikar
@@ -135,7 +150,7 @@ export function LegalDocumentLayout({
           </div>
         </section>
 
-        <div className="bg-white border border-slate-200 rounded-[6px] divide-y divide-slate-200">
+        <div className="card-clean rounded-2xl divide-y divide-[#CCD3D9]/45">
           {sections.map((section, idx) => (
             <section
               key={section.id}

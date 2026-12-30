@@ -221,7 +221,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
       {banner && (
         <div
           role={banner.type === "err" ? "alert" : "status"}
-          className={`px-3.5 py-2 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
+          className={`px-3.5 py-2 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 ${
             banner.type === "ok"
               ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
               : "bg-rose-50 border-rose-200 text-rose-800"
@@ -233,7 +233,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
               <button
                 type="button"
                 onClick={() => void loadAll()}
-                className="px-2.5 py-1 rounded-[4px] bg-white border border-rose-300 text-rose-800 text-[11px] font-semibold"
+                className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-800 text-[11px] font-semibold"
               >
                 Retry
               </button>
@@ -246,7 +246,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
       )}
 
       {/* KPI & Monthly Run */}
-      <div className="card-clean rounded-md bg-white overflow-hidden">
+      <div className="card-clean rounded-xl bg-white overflow-hidden">
         <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#010440]">
           <span>Staff Monthly Fault &amp; CL Statement Run ({month})</span>
           <span className="font-mono text-[11px] text-[#3B4FBF] tabular-nums">
@@ -261,13 +261,13 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
               value={month}
               max={getTodayIstYmd().slice(0, 7)}
               onChange={(e) => setMonth(e.target.value)}
-              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono min-h-[38px] sm:min-h-0"
+              className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono min-h-[38px] sm:min-h-0"
             />
           </label>
           <button
             type="button"
             onClick={() => void handleGenerateMonthly()}
-            className="px-3.5 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile min-h-[38px] sm:min-h-0"
+            className="px-3.5 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile min-h-[38px] sm:min-h-0"
           >
             Generate Staff Statements
           </button>
@@ -275,13 +275,13 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
       </div>
 
       {/* Quick Record Staff Fault Form */}
-      <form onSubmit={handleAddEntry} className="card-clean rounded-md bg-white p-4 space-y-3 text-xs">
+      <form onSubmit={handleAddEntry} className="card-clean rounded-xl bg-white p-4 space-y-3 text-xs">
         <div className="font-semibold text-[#010440] flex items-center gap-1.5">
           <Plus className="w-3.5 h-3.5 text-[#3B4FBF]" />
           <span>Record Staff Fault Point Entry (Floor / Building / OCS)</span>
         </div>
         {recipients.length === 0 && !busy ? (
-          <div className="px-3 py-2 rounded-[4px] border border-amber-200 bg-amber-50 text-amber-900">
+          <div className="px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-900">
             No active Floor Incharge, Building Incharge, or OCS Scheduler accounts found in your scope.
           </div>
         ) : (
@@ -293,7 +293,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                   setRecipientId(e.target.value);
                   setRuleId("");
                 }}
-                className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white min-h-[38px] sm:min-h-0"
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white min-h-[38px] sm:min-h-0"
                 required
               >
                 <option value="">-- Select Staff Member --</option>
@@ -312,7 +312,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                   const matched = rules.find((r) => String(r.id) === val);
                   setPointsOverride(matched ? String(matched.default_points) : val === "CUSTOM" ? "2" : "");
                 }}
-                className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white min-h-[38px] sm:min-h-0"
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white min-h-[38px] sm:min-h-0"
                 required
               >
                 <option value="">-- Select Staff Fault Rule --</option>
@@ -327,7 +327,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                 type="date"
                 value={entryDate}
                 onChange={(e) => setEntryDate(e.target.value)}
-                className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono min-h-[38px] sm:min-h-0"
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono min-h-[38px] sm:min-h-0"
                 required
               />
               <div className="grid grid-cols-2 gap-2">
@@ -339,7 +339,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                   onChange={(e) => setQuantity(e.target.value)}
                   placeholder="Qty"
                   aria-label="Quantity"
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono min-h-[38px] sm:min-h-0"
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono min-h-[38px] sm:min-h-0"
                 />
                 <input
                   type="number"
@@ -349,7 +349,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                   onChange={(e) => setPointsOverride(e.target.value)}
                   placeholder="Pts"
                   aria-label="Points per unit"
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono min-h-[38px] sm:min-h-0"
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono min-h-[38px] sm:min-h-0"
                 />
               </div>
             </div>
@@ -361,7 +361,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                 value={customRuleName}
                 onChange={(e) => setCustomRuleName(e.target.value)}
                 placeholder="Custom staff fault title (e.g. Late morning briefing handover)..."
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white min-h-[38px] sm:min-h-0"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white min-h-[38px] sm:min-h-0"
                 required
               />
             )}
@@ -373,13 +373,13 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Exact reason / reference (min 5 chars)..."
-                className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white min-h-[38px] sm:min-h-0"
+                className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white min-h-[38px] sm:min-h-0"
                 required
               />
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-4 py-2 sm:py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60 min-h-[38px] sm:min-h-0"
+                className="px-4 py-2 sm:py-1.5 rounded-lg bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60 min-h-[38px] sm:min-h-0"
               >
                 {submitting ? "Saving..." : "Save Staff Fault"}
               </button>
@@ -390,7 +390,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
 
       {/* Monthly Statements Table */}
       {ledgers.length > 0 && (
-        <div className="card-clean rounded-md bg-white overflow-hidden">
+        <div className="card-clean rounded-xl bg-white overflow-hidden">
           <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-xs font-semibold text-[#010440]">
             Staff Monthly Statements &amp; CL Format PDFs ({month})
           </div>
@@ -422,7 +422,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                       <button
                         type="button"
                         onClick={() => void downloadStaffClNoticePdf(l.recipient_user_id, month, l.recipient_role)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF2FF] text-[#010440] text-[10px] font-semibold min-h-[34px] sm:min-h-0"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg border border-[#3B4FBF]/30 bg-[#EEF2FF] text-[#010440] text-[10px] font-semibold min-h-[34px] sm:min-h-0"
                       >
                         <Download className="w-3 h-3" />
                         CL Format PDF
@@ -437,7 +437,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
       )}
 
       {/* Entries Ledger */}
-      <div className="card-clean rounded-md bg-white overflow-hidden">
+      <div className="card-clean rounded-xl bg-white overflow-hidden">
         <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#010440]">
           <span>Itemized Staff Fault Entries ({filteredEntries.length})</span>
           {entries.length > 0 && (
@@ -449,7 +449,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search staff, rule or reason..."
                 aria-label="Filter staff fault entries"
-                className="w-full pl-8 pr-2.5 py-1 text-xs border border-slate-200 rounded-[4px] bg-white font-normal"
+                className="w-full pl-8 pr-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white font-normal"
               />
             </div>
           )}
@@ -462,7 +462,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="px-3 py-1.5 rounded-[4px] border border-rose-300 bg-white font-semibold"
+              className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white font-semibold"
             >
               Retry Load
             </button>
@@ -503,7 +503,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                     <td className="px-3 py-2 text-right font-bold">+{e.total_points}</td>
                     <td className="px-3 py-2">
                       <span
-                        className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${
+                        className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${
                           e.status === "ACTIVE"
                             ? "bg-rose-50 border-rose-200 text-rose-800"
                             : "bg-[#EEF3D3] border-[#99A637] text-[#010440]"
@@ -517,7 +517,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                         <button
                           type="button"
                           onClick={() => handleWaive(e)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#99A637] text-[10px] font-semibold text-[#010440] min-h-[34px] sm:min-h-0"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg border border-slate-200 bg-white hover:border-[#99A637] text-[10px] font-semibold text-[#010440] min-h-[34px] sm:min-h-0"
                         >
                           <ShieldCheck className="w-3 h-3" />
                           Waive

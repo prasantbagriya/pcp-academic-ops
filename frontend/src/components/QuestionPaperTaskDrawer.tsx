@@ -375,7 +375,7 @@ export function QuestionPaperTaskDrawer({
       <div className="space-y-3 text-xs">
         {msg && (
           <div
-            className={`px-3 py-2 rounded-[4px] border font-semibold flex items-center justify-between gap-2 ${
+            className={`px-3 py-2 rounded-lg border font-semibold flex items-center justify-between gap-2 ${
               msg.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                 : "bg-rose-50 border-rose-300 text-rose-800"
@@ -389,16 +389,16 @@ export function QuestionPaperTaskDrawer({
         )}
 
         {/* Summary KPI Strip & Assign Button */}
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-[#F6F8FA] border border-slate-200">
           <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
-            <span className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 font-bold text-[#010440]">
+            <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-bold text-[#010440]">
               Total: {summary.total}
             </span>
-            <span className="px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 border border-[#3B4FBF]/30 font-bold text-[#3B4FBF]">
+            <span className="px-2 py-0.5 rounded-lg bg-[#3B4FBF]/10 border border-[#3B4FBF]/30 font-bold text-[#3B4FBF]">
               Pending: {summary.pending}
             </span>
             <span
-              className={`px-2 py-0.5 rounded-[4px] border font-bold ${
+              className={`px-2 py-0.5 rounded-lg border font-bold ${
                 summary.overdue > 0
                   ? "bg-rose-50 border-rose-300 text-rose-800"
                   : "bg-white border-slate-200 text-slate-600"
@@ -406,20 +406,20 @@ export function QuestionPaperTaskDrawer({
             >
               Overdue: {summary.overdue}
             </span>
-            <span className="px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637]/60 font-bold text-[#010440]">
+            <span className="px-2 py-0.5 rounded-lg bg-[#99A637]/20 border border-[#99A637]/60 font-bold text-[#010440]">
               On Time: {summary.on_time}
             </span>
-            <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-300 font-bold text-amber-900">
+            <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 font-bold text-amber-900">
               Late: {summary.late}
             </span>
-            <span className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 font-bold text-[#010440]">
+            <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-bold text-[#010440]">
               Corrections: {summary.corrections}
             </span>
           </div>
           <button
             type="button"
             onClick={() => (formOpen ? setFormOpen(false) : openNewForm())}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-bold whitespace-nowrap btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-bold whitespace-nowrap btn-tactile"
           >
             <FilePlus2 className="w-3.5 h-3.5" />
             {formOpen ? "Hide Assign Form" : "Assign Question Paper"}
@@ -430,7 +430,7 @@ export function QuestionPaperTaskDrawer({
         {formOpen && (
           <form
             onSubmit={(e) => void handleSaveTask(e)}
-            className="p-3.5 rounded-[4px] bg-[#EEF2FF]/60 border border-[#3B4FBF]/30 space-y-2.5"
+            className="p-3.5 rounded-lg bg-[#EEF2FF]/60 border border-[#3B4FBF]/30 space-y-2.5"
           >
             <div className="font-bold text-[#010440] flex items-center justify-between gap-2">
               <span>{editingTaskId ? "Edit Question Paper Task" : "Assign New Question Paper Task"}</span>
@@ -447,7 +447,7 @@ export function QuestionPaperTaskDrawer({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. NEET Minor Test-08 Chemistry Question Paper"
-                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
                 />
               </label>
               <label className="block space-y-0.5">
@@ -455,7 +455,7 @@ export function QuestionPaperTaskDrawer({
                 <select
                   value={examType}
                   onChange={(e) => setExamType(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
                 >
                   <option value="Minor Test">Minor Test</option>
                   <option value="Major Test">Major Test</option>
@@ -472,7 +472,7 @@ export function QuestionPaperTaskDrawer({
                   required
                   value={dueAt}
                   onChange={(e) => setDueAt(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white font-mono"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
                 />
               </label>
               <div className="block space-y-0.5">
@@ -490,7 +490,7 @@ export function QuestionPaperTaskDrawer({
                     onChange={(val) => setSelectedCampusId(Number(val))}
                   />
                 ) : (
-                  <div className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-slate-600">
+                  <div className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600">
                     Home Wing
                   </div>
                 )}
@@ -541,7 +541,7 @@ export function QuestionPaperTaskDrawer({
                     value={questionCount}
                     onChange={(e) => setQuestionCount(e.target.value)}
                     placeholder="45"
-                    className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white font-mono"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
                   />
                 </label>
               </div>
@@ -552,7 +552,7 @@ export function QuestionPaperTaskDrawer({
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
                   placeholder="Chapters covered, difficulty split, bilingual/answer key requirement..."
-                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
                 />
               </label>
             </div>
@@ -560,14 +560,14 @@ export function QuestionPaperTaskDrawer({
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white font-semibold text-slate-600"
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-600"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-bold disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-bold disabled:opacity-60"
               >
                 <Send className="w-3.5 h-3.5" />
                 {saving ? "Saving..." : editingTaskId ? "Update Deadline" : "Assign & Notify Teacher"}
@@ -580,7 +580,7 @@ export function QuestionPaperTaskDrawer({
         {busy && tasks.length === 0 ? (
           <div className="p-6 text-center text-slate-500">Loading question paper tasks...</div>
         ) : tasks.length === 0 ? (
-          <div className="p-6 rounded-[4px] border border-dashed border-slate-300 text-center text-slate-500">
+          <div className="p-6 rounded-lg border border-dashed border-slate-300 text-center text-slate-500">
             No standalone question paper tasks assigned to {facultyCode} yet. Click{" "}
             <strong>Assign Question Paper</strong> above to assign one.
           </div>
@@ -593,7 +593,7 @@ export function QuestionPaperTaskDrawer({
               return (
                 <div
                   key={t.id}
-                  className={`p-3 rounded-[4px] border space-y-2 ${
+                  className={`p-3 rounded-lg border space-y-2 ${
                     t.effective_status === "OVERDUE"
                       ? "bg-rose-50/50 border-rose-300"
                       : "bg-white border-slate-200"
@@ -602,10 +602,10 @@ export function QuestionPaperTaskDrawer({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-0.5 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${statusChip(t.effective_status)}`}>
+                        <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${statusChip(t.effective_status)}`}>
                           {t.effective_status_label}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
+                        <span className="px-1.5 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
                           {t.exam_type}
                         </span>
                         {t.batch_label && (
@@ -641,13 +641,13 @@ export function QuestionPaperTaskDrawer({
                   </div>
 
                   {t.instructions && (
-                    <div className="text-[11px] text-slate-600 bg-[#F6F8FA] px-2.5 py-1.5 rounded-[4px] border border-slate-200/70">
+                    <div className="text-[11px] text-slate-600 bg-[#F6F8FA] px-2.5 py-1.5 rounded-lg border border-slate-200/70">
                       <strong className="text-[#010440]">Instructions:</strong> {t.instructions}
                     </div>
                   )}
 
                   {(t.submission_note || t.submission_link) && (
-                    <div className="text-[11px] text-[#010440] bg-[#99A637]/10 px-2.5 py-1.5 rounded-[4px] border border-[#99A637]/30 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] text-[#010440] bg-[#99A637]/10 px-2.5 py-1.5 rounded-lg border border-[#99A637]/30 flex flex-wrap items-center justify-between gap-2">
                       <span>
                         <strong>Teacher Submission Note:</strong> {t.submission_note || "Submitted"}
                       </span>
@@ -671,18 +671,18 @@ export function QuestionPaperTaskDrawer({
                   {(t.delay_penalty || t.correction_penalty || t.linked_notice || t.correction_count > 0) && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                       {t.delay_penalty && (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-900 font-bold font-mono">
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold font-mono">
                           {t.delay_penalty.rule_code}: +{t.delay_penalty.total_points} pt ({t.delay_penalty.status})
                         </span>
                       )}
                       {t.correction_count > 0 && (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-300 text-rose-800 font-bold">
+                        <span className="px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 font-bold">
                           Corrections: {t.correction_count}
                           {t.correction_penalty ? ` (${t.correction_penalty.rule_code}: +${t.correction_penalty.total_points} pt)` : ""}
                         </span>
                       )}
                       {t.linked_notice && (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold">
+                        <span className="px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold">
                           Notice {t.linked_notice.reference_no || `#${t.linked_notice.id}`} · {t.linked_notice.reply_status || "SENT"}
                         </span>
                       )}
@@ -690,7 +690,7 @@ export function QuestionPaperTaskDrawer({
                   )}
 
                   {t.correction_note && (
-                    <div className="text-[11px] text-rose-900 bg-rose-50/70 px-2.5 py-1.5 rounded-[4px] border border-rose-200">
+                    <div className="text-[11px] text-rose-900 bg-rose-50/70 px-2.5 py-1.5 rounded-lg border border-rose-200">
                       <strong>Correction Note:</strong> {t.correction_note}
                     </div>
                   )}
@@ -702,7 +702,7 @@ export function QuestionPaperTaskDrawer({
                         <button
                           type="button"
                           onClick={() => openEditForm(t)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440] text-[11px] font-semibold"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440] text-[11px] font-semibold"
                         >
                           <Pencil className="w-3 h-3" /> Edit Deadline
                         </button>
@@ -711,7 +711,7 @@ export function QuestionPaperTaskDrawer({
                         <button
                           type="button"
                           onClick={() => void handleVerify(t)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold"
                         >
                           <ShieldCheck className="w-3.5 h-3.5" /> Mark Verified
                         </button>
@@ -723,7 +723,7 @@ export function QuestionPaperTaskDrawer({
                           setCorrCount(String(Math.max(1, t.correction_count || 1)));
                           setCorrNote(t.correction_note || "");
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
                       >
                         <AlertTriangle className="w-3 h-3" /> Log Corrections
                       </button>
@@ -731,7 +731,7 @@ export function QuestionPaperTaskDrawer({
                         <button
                           type="button"
                           onClick={() => triggerDelayNotice(t)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-[11px] font-bold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-[11px] font-bold"
                         >
                           <FileText className="w-3 h-3" /> Send Delay Notice
                         </button>
@@ -740,7 +740,7 @@ export function QuestionPaperTaskDrawer({
                         <button
                           type="button"
                           onClick={() => triggerCorrectionNotice(t)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-bold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-bold"
                         >
                           <FileText className="w-3 h-3" /> Send Correction Notice
                         </button>
@@ -749,7 +749,7 @@ export function QuestionPaperTaskDrawer({
                         <button
                           type="button"
                           onClick={() => void handleCancel(t)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-rose-300 text-slate-500 text-[11px] font-semibold ml-auto"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-500 text-[11px] font-semibold ml-auto"
                         >
                           <Archive className="w-3 h-3" /> Archive
                         </button>
@@ -760,7 +760,7 @@ export function QuestionPaperTaskDrawer({
                   {corrTaskId === t.id && (
                     <form
                       onSubmit={(e) => void handleSaveCorrection(e, t)}
-                      className="p-2.5 rounded-[4px] bg-rose-50/60 border border-rose-200 space-y-2"
+                      className="p-2.5 rounded-lg bg-rose-50/60 border border-rose-200 space-y-2"
                     >
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                         <label className="block space-y-0.5">
@@ -772,7 +772,7 @@ export function QuestionPaperTaskDrawer({
                             required
                             value={corrCount}
                             onChange={(e) => setCorrCount(e.target.value)}
-                            className="w-full px-2 py-1 rounded-[4px] border border-rose-200 bg-white font-mono"
+                            className="w-full px-2 py-1 rounded-lg border border-rose-200 bg-white font-mono"
                           />
                         </label>
                         <label className="sm:col-span-3 block space-y-0.5">
@@ -783,7 +783,7 @@ export function QuestionPaperTaskDrawer({
                             value={corrNote}
                             onChange={(e) => setCorrNote(e.target.value)}
                             placeholder="e.g. Q.120 option key mismatch, Q.125 unit typo"
-                            className="w-full px-2 py-1 rounded-[4px] border border-rose-200 bg-white"
+                            className="w-full px-2 py-1 rounded-lg border border-rose-200 bg-white"
                           />
                         </label>
                       </div>
@@ -791,14 +791,14 @@ export function QuestionPaperTaskDrawer({
                         <button
                           type="button"
                           onClick={() => setCorrTaskId(null)}
-                          className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold"
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
                           disabled={corrBusy}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-[4px] bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold disabled:opacity-60"
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold disabled:opacity-60"
                         >
                           <CheckCircle2 className="w-3 h-3" />
                           {corrBusy ? "Saving..." : "Save Correction & Rule"}

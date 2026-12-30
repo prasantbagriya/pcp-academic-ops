@@ -349,7 +349,7 @@ export default function CaAccountsPortalPage() {
               type="button"
               disabled={actionBusy}
               onClick={() => void handleApproveMonth()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile disabled:opacity-60"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               Approve All Pending ({s?.sent_to_ca_count})
@@ -360,7 +360,7 @@ export default function CaAccountsPortalPage() {
               type="button"
               disabled={actionBusy}
               onClick={() => void handleSendStaffToCa()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#2f41a3] text-white text-xs font-bold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#2f41a3] text-white text-xs font-bold btn-tactile disabled:opacity-60"
             >
               <Send className="w-3.5 h-3.5" />
               Send Staff to CA ({billingMonth})
@@ -373,7 +373,7 @@ export default function CaAccountsPortalPage() {
         {banner && (
           <div
             role={banner.type === "err" ? "alert" : "status"}
-            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center gap-2 ${
+            className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                 : "bg-rose-50 border-rose-200 text-rose-800"
@@ -393,9 +393,9 @@ export default function CaAccountsPortalPage() {
           <button
             type="button"
             onClick={() => setActiveTab("teacher")}
-            className={`px-3 py-1.5 rounded-[4px] text-xs font-bold border transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
               activeTab === "teacher"
-                ? "bg-[#010440] text-white border-[#010440]"
+                ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                 : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/40"
             }`}
           >
@@ -404,9 +404,9 @@ export default function CaAccountsPortalPage() {
           <button
             type="button"
             onClick={() => setActiveTab("staff")}
-            className={`px-3 py-1.5 rounded-[4px] text-xs font-bold border transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
               activeTab === "staff"
-                ? "bg-[#010440] text-white border-[#010440]"
+                ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                 : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/40"
             }`}
           >
@@ -417,19 +417,19 @@ export default function CaAccountsPortalPage() {
         {activeTab === "staff" && (
           <div className="space-y-3 text-xs">
             {staffOverview && !staffOverview.staff_cl_deduction_enabled && (
-              <div className="px-3.5 py-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-amber-950 font-medium">
+              <div className="px-3.5 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-950 font-medium">
                 <strong>Staff CL Deduction is currently OFF (Tracking Only):</strong> Fault points are recorded and totaled for Floor Incharge, Building Incharge &amp; OCS Scheduler accounts with <strong>0 CL deducted</strong>.
               </div>
             )}
 
-            <div className="card-clean rounded-md bg-white p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="card-clean rounded-xl bg-white p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <label className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Billing Month</span>
                 <input
                   type="month"
                   value={billingMonth}
                   onChange={(e) => setBillingMonth(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
                 />
               </label>
               <label className="space-y-1">
@@ -437,7 +437,7 @@ export default function CaAccountsPortalPage() {
                 <select
                   value={campusId}
                   onChange={(e) => setCampusId(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="">All Wings</option>
                   {campuses.map((c) => (
@@ -452,7 +452,7 @@ export default function CaAccountsPortalPage() {
                 <select
                   value={caStatus}
                   onChange={(e) => setCaStatus(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold"
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="SENT_TO_CA">Sent to CA (Pending)</option>
@@ -463,7 +463,7 @@ export default function CaAccountsPortalPage() {
               </label>
             </div>
 
-            <div className="card-clean rounded-md bg-white overflow-x-auto">
+            <div className="card-clean rounded-xl bg-white overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[10px] uppercase whitespace-nowrap">
@@ -508,7 +508,7 @@ export default function CaAccountsPortalPage() {
                         <td className="px-3 py-2 text-right font-mono font-bold text-rose-700">{row.cl_deducted} CL</td>
                         <td className="px-3 py-2 text-right font-mono">{row.closing_carry_forward_points}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded-[4px] font-mono text-[10px] font-bold border ${
+                          <span className={`px-2 py-0.5 rounded-lg font-mono text-[10px] font-bold border ${
                             row.ca_status === "APPROVED"
                               ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#3F4A0E]"
                               : row.ca_status === "RETURNED"
@@ -530,7 +530,7 @@ export default function CaAccountsPortalPage() {
                             <button
                               type="button"
                               onClick={() => void runDownload(() => downloadStaffClNoticePdf(row.recipient_user_id, row.billing_month, row.recipient_role))}
-                              className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[10px] font-semibold hover:border-[#3B4FBF]/40 inline-flex items-center gap-1"
+                              className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold hover:border-[#3B4FBF]/40 inline-flex items-center gap-1"
                             >
                               <FileText className="w-3 h-3" /> PDF
                             </button>
@@ -543,7 +543,7 @@ export default function CaAccountsPortalPage() {
                                     setStaffReviewRemarks("");
                                     setStaffReviewTarget({ row, decision: "APPROVED" });
                                   }}
-                                  className="px-2 py-1 rounded-[4px] border-0 bg-[#99A637] text-[#010440] text-[10px] font-bold"
+                                  className="px-2 py-1 rounded-lg border-0 bg-[#99A637] text-[#010440] text-[10px] font-bold"
                                 >
                                   Approve
                                 </button>
@@ -554,7 +554,7 @@ export default function CaAccountsPortalPage() {
                                     setStaffReviewRemarks("");
                                     setStaffReviewTarget({ row, decision: "RETURNED" });
                                   }}
-                                  className="px-2 py-1 rounded-[4px] border-0 bg-rose-700 text-white text-[10px] font-bold"
+                                  className="px-2 py-1 rounded-lg border-0 bg-rose-700 text-white text-[10px] font-bold"
                                 >
                                   Query
                                 </button>
@@ -574,7 +574,7 @@ export default function CaAccountsPortalPage() {
         {activeTab === "teacher" && (
         <>
         {/* Filter & Export Controls */}
-        <div className="card-clean rounded-md bg-white p-3.5 space-y-3 text-xs">
+        <div className="card-clean rounded-xl bg-white p-3.5 space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <label className="space-y-1">
               <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Billing Month</span>
@@ -582,7 +582,7 @@ export default function CaAccountsPortalPage() {
                 type="month"
                 value={billingMonth}
                 onChange={(e) => setBillingMonth(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
               />
             </label>
             <label className="space-y-1">
@@ -590,7 +590,7 @@ export default function CaAccountsPortalPage() {
               <select
                 value={campusId}
                 onChange={(e) => setCampusId(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
               >
                 <option value="">All Wings</option>
                 {campuses.map((c) => (
@@ -605,7 +605,7 @@ export default function CaAccountsPortalPage() {
               <select
                 value={caStatus}
                 onChange={(e) => setCaStatus(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="SENT_TO_CA">Sent to CA (Pending)</option>
@@ -621,7 +621,7 @@ export default function CaAccountsPortalPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Name, code, late, paper..."
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
               />
             </label>
           </div>
@@ -658,7 +658,7 @@ export default function CaAccountsPortalPage() {
                 value={customTitle}
                 onChange={(e) => setCustomTitle(e.target.value)}
                 placeholder="Custom PDF Title"
-                className="px-2 py-1 border border-slate-200 rounded-[4px] bg-[#F6F8FA] text-[11px] w-56"
+                className="px-2 py-1 border border-slate-200 rounded-lg bg-[#F6F8FA] text-[11px] w-56"
               />
             </div>
 
@@ -676,7 +676,7 @@ export default function CaAccountsPortalPage() {
                     })
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold btn-tactile"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 CSV
@@ -696,7 +696,7 @@ export default function CaAccountsPortalPage() {
                     })
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile"
               >
                 <Download className="w-3.5 h-3.5" />
                 Summary PDF
@@ -711,13 +711,13 @@ export default function CaAccountsPortalPage() {
                 value={ahDispatchNote}
                 onChange={(e) => setAhDispatchNote(e.target.value)}
                 placeholder="Optional Academic Head note for CA (appears on PDF notices)"
-                className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA]"
+                className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA]"
               />
               <button
                 type="button"
                 disabled={actionBusy}
                 onClick={() => void handleSendMonthToCa()}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
               >
                 <Send className="w-3.5 h-3.5" />
                 Generate &amp; Send {billingMonth} to CA
@@ -737,7 +737,7 @@ export default function CaAccountsPortalPage() {
           <button
             type="button"
             onClick={() => setCaStatus("ALL")}
-            className={`text-left p-3 card-clean rounded-md bg-white hover:border-[#3B4FBF]/45 btn-tactile ${
+            className={`text-left p-3 card-clean rounded-xl bg-white hover:border-[#3B4FBF]/45 btn-tactile ${
               caStatus === "ALL" ? "border-[#010440]" : ""
             }`}
           >
@@ -747,14 +747,14 @@ export default function CaAccountsPortalPage() {
               Rule: {s?.points_per_half_cl ?? 9} pts = {s?.cl_step ?? 0.5} CL
             </div>
           </button>
-          <div className="p-3 card-clean rounded-md bg-white">
+          <div className="p-3 card-clean rounded-xl bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Total CL Deducted</div>
             <div className="text-lg font-bold text-rose-700 mt-0.5">{s?.total_cl_deducted ?? 0} CL</div>
             <div className="text-[10px] text-slate-500">
               Gross: {s?.total_gross_points ?? 0} pts
             </div>
           </div>
-          <div className="p-3 card-clean rounded-md bg-white">
+          <div className="p-3 card-clean rounded-xl bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Next Carry-Forward</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{s?.total_closing_carry ?? 0} pts</div>
             <div className="text-[10px] text-slate-500">
@@ -764,7 +764,7 @@ export default function CaAccountsPortalPage() {
           <button
             type="button"
             onClick={() => setCaStatus("SENT_TO_CA")}
-            className={`text-left p-3 card-clean rounded-md bg-white hover:border-[#3B4FBF]/45 btn-tactile ${
+            className={`text-left p-3 card-clean rounded-xl bg-white hover:border-[#3B4FBF]/45 btn-tactile ${
               caStatus === "SENT_TO_CA" ? "border-[#3B4FBF]" : ""
             }`}
           >
@@ -775,7 +775,7 @@ export default function CaAccountsPortalPage() {
           <button
             type="button"
             onClick={() => setCaStatus("APPROVED")}
-            className={`text-left p-3 card-clean rounded-md bg-white hover:border-[#3B4FBF]/45 btn-tactile ${
+            className={`text-left p-3 card-clean rounded-xl bg-white hover:border-[#3B4FBF]/45 btn-tactile ${
               caStatus === "APPROVED" ? "border-[#99A637]" : ""
             }`}
           >
@@ -786,7 +786,7 @@ export default function CaAccountsPortalPage() {
           <button
             type="button"
             onClick={() => setCaStatus("RETURNED")}
-            className={`text-left p-3 card-clean rounded-md bg-white hover:border-[#3B4FBF]/45 btn-tactile ${
+            className={`text-left p-3 card-clean rounded-xl bg-white hover:border-[#3B4FBF]/45 btn-tactile ${
               caStatus === "RETURNED" ? "border-amber-400" : ""
             }`}
           >
@@ -797,7 +797,7 @@ export default function CaAccountsPortalPage() {
         </div>
 
         {/* Main Statement Table */}
-        <div className="card-clean rounded-md bg-white overflow-hidden">
+        <div className="card-clean rounded-xl bg-white overflow-hidden">
           <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
             <span>
               Teacher Monthly CL Deduction Statements — {billingMonth} ({filteredRows.length} faculty · {s?.total_notices ?? 0} official notices)
@@ -866,7 +866,7 @@ export default function CaAccountsPortalPage() {
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             {(r.notices_count ?? r.notices?.length ?? 0) > 0 ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] text-[10px] font-bold font-mono">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] text-[10px] font-bold font-mono">
                                 <FileText className="w-3 h-3 text-[#3B4FBF]" />
                                 {r.notices_count ?? r.notices?.length ?? 0}
                               </span>
@@ -881,7 +881,7 @@ export default function CaAccountsPortalPage() {
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             <span
-                              className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                              className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                 r.ca_status === "APPROVED"
                                   ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                   : r.ca_status === "RETURNED"
@@ -916,7 +916,7 @@ export default function CaAccountsPortalPage() {
                                   )
                                 }
                                 title="Download CL Notice PDF"
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
                               >
                                 <FileText className="w-3 h-3 text-[#3B4FBF]" />
                                 PDF
@@ -929,7 +929,7 @@ export default function CaAccountsPortalPage() {
                                       setReviewTarget({ row: r, decision: "APPROVED" });
                                       setReviewRemarks("");
                                     }}
-                                    className="px-2 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold"
+                                    className="px-2 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold"
                                   >
                                     Approve
                                   </button>
@@ -939,7 +939,7 @@ export default function CaAccountsPortalPage() {
                                       setReviewTarget({ row: r, decision: "RETURNED" });
                                       setReviewRemarks("");
                                     }}
-                                    className="px-2 py-1 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
+                                    className="px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
                                   >
                                     Query
                                   </button>
@@ -952,7 +952,7 @@ export default function CaAccountsPortalPage() {
                           <tr className="bg-[#F6F8FA]/80">
                             <td colSpan={10} className="px-4 py-3 space-y-2.5">
                               {(r.custom_ah_note || r.ca_remarks) && (
-                                <div className="p-2.5 rounded-[4px] bg-white border border-slate-200 text-[11px] space-y-1">
+                                <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-[11px] space-y-1">
                                   {r.custom_ah_note && (
                                     <div>
                                       <strong className="text-[#010440]">AH Note:</strong>{" "}
@@ -969,7 +969,7 @@ export default function CaAccountsPortalPage() {
                               )}
 
                               {/* Official Notices Issued for this Teacher */}
-                              <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px] bg-white">
+                              <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-lg bg-white">
                                 <div className="px-3 py-1.5 bg-[#EEF2FF] border-b border-slate-200 text-[11px] font-bold text-[#010440] flex items-center justify-between gap-2">
                                   <span className="inline-flex items-center gap-1.5">
                                     <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1027,7 +1027,7 @@ export default function CaAccountsPortalPage() {
                                                   )
                                                 )
                                               }
-                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold btn-tactile"
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold btn-tactile"
                                             >
                                               <Download className="w-3 h-3" />
                                               Notice PDF
@@ -1040,7 +1040,7 @@ export default function CaAccountsPortalPage() {
                                 )}
                               </div>
 
-                              <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px] bg-white">
+                              <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-lg bg-white">
                                 <table className="w-full min-w-[600px] text-[11px] text-left tabular-nums">
                                   <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 font-semibold">
                                     <tr>
@@ -1133,7 +1133,7 @@ export default function CaAccountsPortalPage() {
                   : "Return Staff Statement with Query"}
               </div>
               <div className="p-4 space-y-3 text-xs">
-                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <strong>{staffReviewTarget.row.recipient_name}</strong> — {staffReviewTarget.row.recipient_role_label}
                   <div className="text-[11px] text-slate-600 mt-0.5">
                     Month: {staffReviewTarget.row.billing_month} · CL:{" "}
@@ -1154,7 +1154,7 @@ export default function CaAccountsPortalPage() {
                         ? "Verified against staff tracking sheet."
                         : "Explain which staff fault entry or CL value needs review..."
                     }
-                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
                   />
                 </label>
                 <div className="flex justify-end gap-2">
@@ -1164,7 +1164,7 @@ export default function CaAccountsPortalPage() {
                       setStaffReviewTarget(null);
                       setStaffReviewRemarks("");
                     }}
-                    className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
                   >
                     Cancel
                   </button>
@@ -1172,7 +1172,7 @@ export default function CaAccountsPortalPage() {
                     type="button"
                     disabled={actionBusy}
                     onClick={() => void handleSubmitStaffReview()}
-                    className={`px-3.5 py-1.5 rounded-[4px] border-0 text-white text-xs font-semibold disabled:opacity-60 ${
+                    className={`px-3.5 py-1.5 rounded-lg border-0 text-white text-xs font-semibold disabled:opacity-60 ${
                       staffReviewTarget.decision === "APPROVED"
                         ? "bg-[#99A637] hover:bg-[#7d882c]"
                         : "bg-rose-700 hover:bg-rose-800"
@@ -1196,7 +1196,7 @@ export default function CaAccountsPortalPage() {
                   : "Return Statement with Query"}
               </div>
               <div className="p-4 space-y-3 text-xs">
-                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <strong>{reviewTarget.row.faculty_code}</strong> — {reviewTarget.row.faculty_name}
                   <div className="text-[11px] text-slate-600 mt-0.5">
                     Month: {reviewTarget.row.billing_month} · CL Deducted:{" "}
@@ -1219,7 +1219,7 @@ export default function CaAccountsPortalPage() {
                         ? "Verified against payroll sheet."
                         : "Explain which entry or CL count needs re-verification..."
                     }
-                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
                   />
                 </label>
                 <div className="flex justify-end gap-2">
@@ -1229,7 +1229,7 @@ export default function CaAccountsPortalPage() {
                       setReviewTarget(null);
                       setReviewRemarks("");
                     }}
-                    className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
                   >
                     Cancel
                   </button>
@@ -1237,7 +1237,7 @@ export default function CaAccountsPortalPage() {
                     type="button"
                     disabled={actionBusy}
                     onClick={() => void handleSubmitReview()}
-                    className={`px-3.5 py-1.5 rounded-[4px] border-0 text-white text-xs font-semibold disabled:opacity-60 ${
+                    className={`px-3.5 py-1.5 rounded-lg border-0 text-white text-xs font-semibold disabled:opacity-60 ${
                       reviewTarget.decision === "APPROVED"
                         ? "bg-[#99A637] hover:bg-[#7d882c]"
                         : "bg-rose-700 hover:bg-rose-800"

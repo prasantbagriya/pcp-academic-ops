@@ -163,7 +163,7 @@ export function FloorBuildingOversightView({
       {warnBanner && (
         <div
           role="status"
-          className="p-2.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440] flex items-center justify-between gap-2"
+          className="p-2.5 rounded-lg bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440] flex items-center justify-between gap-2"
         >
           <span>{warnBanner}</span>
           <button type="button" onClick={() => setWarnBanner(null)} aria-label="Dismiss message" className="text-[#010440] p-1">
@@ -172,7 +172,7 @@ export function FloorBuildingOversightView({
         </div>
       )}
       {/* Scope & Redaction Banner */}
-      <div className="p-3 rounded-[4px] bg-indigo-50/70 border border-indigo-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="p-3 rounded-lg bg-indigo-50/70 border border-indigo-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-start gap-2">
           <ShieldCheck className="w-4 h-4 shrink-0 text-[#3B4FBF] mt-0.5" />
           <div>
@@ -197,7 +197,7 @@ export function FloorBuildingOversightView({
             {report.assigned_buildings.slice(0, 6).map((b) => (
               <span
                 key={b.id}
-                className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[10px] font-bold text-[#010440]"
+                className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-[#010440]"
               >
                 {b.campus_code ? `${b.campus_code}·` : ""}
                 {b.code}
@@ -213,14 +213,14 @@ export function FloorBuildingOversightView({
       </div>
 
       {/* Individual Floor/Building Manager Selectors + PDF/CSV Exports Toolbar */}
-      <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+      <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           {!isAnonymousSelf && report.building_incharges_comparison.length > 0 && onSelectBuildingInchargeId && (
             <select
               value={selectedBuildingInchargeId}
               onChange={(e) => onSelectBuildingInchargeId(Number(e.target.value))}
               aria-label="Filter by Building Manager"
-              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440] font-semibold text-xs max-w-[230px]"
+              className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[#010440] font-semibold text-xs max-w-[230px]"
             >
               <option value={0}>All Building Managers ({report.building_incharges_comparison.length})</option>
               {report.building_incharges_comparison.map((bi) => (
@@ -235,7 +235,7 @@ export function FloorBuildingOversightView({
               value={selectedFloorUserId}
               onChange={(e) => onSelectFloorUserId(Number(e.target.value))}
               aria-label="Filter by Floor Manager"
-              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440] font-semibold text-xs max-w-[230px]"
+              className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[#010440] font-semibold text-xs max-w-[230px]"
             >
               <option value={0}>All Floor Managers ({report.floor_incharges_comparison.length})</option>
               {report.floor_incharges_comparison.map((fi) => (
@@ -249,7 +249,7 @@ export function FloorBuildingOversightView({
             <button
               type="button"
               onClick={() => onSelectBuildingInchargeId(0)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-indigo-50 border border-[#3B4FBF]/35 text-[11px] font-bold text-[#010440] whitespace-nowrap btn-tactile"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-[#3B4FBF]/35 text-[11px] font-bold text-[#010440] whitespace-nowrap btn-tactile"
             >
               <span>BI: {report.selected_building_incharge.name}</span>
               <X className="w-3 h-3" />
@@ -259,7 +259,7 @@ export function FloorBuildingOversightView({
             <button
               type="button"
               onClick={() => onSelectFloorUserId(0)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] font-bold text-[#010440] whitespace-nowrap btn-tactile"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-bold text-[#010440] whitespace-nowrap btn-tactile"
             >
               <span>FI: {report.selected_incharge.name}</span>
               <X className="w-3 h-3" />
@@ -272,7 +272,7 @@ export function FloorBuildingOversightView({
             type="button"
             disabled={exportBusy}
             onClick={() => void runOversightExport(() => downloadFloorBuildingPdf(exportQuery))}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
           >
             <FileText className="w-3.5 h-3.5" />
             Oversight PDF
@@ -282,7 +282,7 @@ export function FloorBuildingOversightView({
             value={csvSubType}
             onChange={(e) => setCsvSubType(e.target.value as FloorOversightCsvSubType)}
             aria-label="Oversight CSV Sheet"
-            className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440] text-xs font-semibold shrink-0"
+            className="px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-[#010440] text-xs font-semibold shrink-0"
           >
             {!isAnonymousSelf && <option value="floor_incharges">CSV: Floor Managers</option>}
             {!isAnonymousSelf && <option value="building_incharges">CSV: Building Managers</option>}
@@ -298,7 +298,7 @@ export function FloorBuildingOversightView({
             type="button"
             disabled={exportBusy}
             onClick={() => void runOversightExport(() => downloadFloorBuildingCsv(csvSubType, exportQuery))}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
           >
             <Download className="w-3.5 h-3.5" />
             Export CSV
@@ -317,7 +317,7 @@ export function FloorBuildingOversightView({
                   })
                 )
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-slate-50 text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
             >
               <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
               Workbook .xlsx
@@ -332,7 +332,7 @@ export function FloorBuildingOversightView({
           <button
             type="button"
             onClick={() => onSelectBuildingId(0)}
-            className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
+            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
               selectedBuildingId === 0
                 ? "bg-[#010440] !text-white border-[#010440]"
                 : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -345,7 +345,7 @@ export function FloorBuildingOversightView({
               key={b.id}
               type="button"
               onClick={() => onSelectBuildingId(b.id)}
-              className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
                 selectedBuildingId === b.id
                   ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
                   : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -360,7 +360,7 @@ export function FloorBuildingOversightView({
 
       {/* 6 Accountability KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 text-xs">
-        <div className="card-clean rounded-[4px] p-3 bg-white">
+        <div className="card-clean rounded-xl p-3 bg-white">
           <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Assigned Slots</div>
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.total_assigned_slots}
@@ -370,7 +370,7 @@ export function FloorBuildingOversightView({
           </div>
         </div>
 
-        <div className="card-clean rounded-[4px] p-3 bg-white">
+        <div className="card-clean rounded-xl p-3 bg-white">
           <div className="text-[10px] font-bold uppercase text-emerald-700">
             {isAnonymousSelf ? "Logs Completed" : "Completed Exits"}
           </div>
@@ -382,7 +382,7 @@ export function FloorBuildingOversightView({
           </div>
         </div>
 
-        <div className="card-clean rounded-[4px] p-3 bg-white">
+        <div className="card-clean rounded-xl p-3 bg-white">
           <div className="text-[10px] font-bold uppercase text-rose-700">Not Submitted</div>
           <div className="text-xl font-bold text-rose-700 mt-1 tabular-nums">
             {report.kpis.not_submitted_count}
@@ -390,7 +390,7 @@ export function FloorBuildingOversightView({
           <div className="text-[10px] text-slate-500">Missed · zero log</div>
         </div>
 
-        <div className="card-clean rounded-[4px] p-3 bg-white">
+        <div className="card-clean rounded-xl p-3 bg-white">
           <div className="text-[10px] font-bold uppercase text-amber-700">Out-Time Pending</div>
           <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">
             {report.kpis.missing_exit_count}
@@ -398,7 +398,7 @@ export function FloorBuildingOversightView({
           <div className="text-[10px] text-slate-500">Class exit not submitted</div>
         </div>
 
-        <div className="card-clean rounded-[4px] p-3 bg-white">
+        <div className="card-clean rounded-xl p-3 bg-white">
           <div className="text-[10px] font-bold uppercase text-rose-700">Floor Defaults ({report.floor_submission_window_minutes ?? 30}m Window)</div>
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.floor_defaults_count ?? 0}
@@ -408,7 +408,7 @@ export function FloorBuildingOversightView({
           </div>
         </div>
 
-        <div className="card-clean rounded-[4px] p-3 bg-white">
+        <div className="card-clean rounded-xl p-3 bg-white">
           <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Resolutions Received</div>
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.resolutions_raised_count}
@@ -420,7 +420,7 @@ export function FloorBuildingOversightView({
       </div>
 
       {/* Submitted Error Breakdown & Accuracy */}
-      <div className="card-clean rounded-[4px] p-3.5 bg-white grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+      <div className="card-clean rounded-xl p-3.5 bg-white grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <div className="space-y-2">
           <div className="font-bold text-[#010440]">
             {isAnonymousSelf
@@ -428,19 +428,19 @@ export function FloorBuildingOversightView({
               : "Submitted Error Categories (Redacted)"}
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
+            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
               <span className="font-medium text-slate-700">Wrong Time Logged</span>
               <strong className="text-[#3B4FBF] tabular-nums">{report.kpis.timing_objections_count}</strong>
             </div>
-            <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
+            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
               <span className="font-medium text-slate-700">Wrong Status Logged</span>
               <strong className="text-[#010440] tabular-nums">{report.kpis.status_objections_count}</strong>
             </div>
-            <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
+            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
               <span className="font-medium text-slate-700">Slot / Room Errors</span>
               <strong className="text-[#010440] tabular-nums">{report.kpis.schedule_objections_count}</strong>
             </div>
-            <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
+            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
               <span className="font-medium text-slate-700">Duration Errors</span>
               <strong className="text-[#010440] tabular-nums">{report.kpis.credit_disputes_count}</strong>
             </div>
@@ -483,7 +483,7 @@ export function FloorBuildingOversightView({
         <div className="space-y-3">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
             {/* Status Split Multi-Segment SVG Donut */}
-            <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2.5">
+            <div className="card-clean rounded-xl p-3.5 bg-white space-y-2.5">
               <div className="text-xs font-bold text-[#010440] flex items-center gap-1.5">
                 <PieChart className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Floor Slot Status Breakdown
@@ -554,7 +554,7 @@ export function FloorBuildingOversightView({
             </div>
 
             {/* Daily Compliance Trend SVG Line Chart */}
-            <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2 lg:col-span-2">
+            <div className="card-clean rounded-xl p-3.5 bg-white space-y-2 lg:col-span-2">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-[#010440] flex items-center gap-1.5">
                   <TrendingUp className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -620,7 +620,7 @@ export function FloorBuildingOversightView({
               report.visual_series.building_manager_bars.length > 0) && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
                 {report.visual_series.building_bars.length > 0 && (
-                  <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2.5 text-xs">
+                  <div className="card-clean rounded-xl p-3.5 bg-white space-y-2.5 text-xs">
                     <div className="font-bold text-[#010440] flex items-center gap-1.5">
                       <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       Building Compliance (%)
@@ -647,7 +647,7 @@ export function FloorBuildingOversightView({
                 )}
 
                 {report.visual_series.floor_manager_bars.length > 0 && (
-                  <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2.5 text-xs">
+                  <div className="card-clean rounded-xl p-3.5 bg-white space-y-2.5 text-xs">
                     <div className="font-bold text-[#010440] flex items-center gap-1.5">
                       <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       Floor Manager Accuracy &amp; Compliance
@@ -674,7 +674,7 @@ export function FloorBuildingOversightView({
                 )}
 
                 {report.visual_series.building_manager_bars.length > 0 && (
-                  <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2.5 text-xs">
+                  <div className="card-clean rounded-xl p-3.5 bg-white space-y-2.5 text-xs">
                     <div className="font-bold text-[#010440] flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       Building Manager Comparison
@@ -708,7 +708,7 @@ export function FloorBuildingOversightView({
 
       {/* Building Incharges Comparison (Admin Head sees all Building Incharges; BI sees self scope) */}
       {report.building_incharges_comparison.length > 0 && (
-        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="card-clean rounded-xl overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440] flex items-center gap-1.5">
             <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
             <span>Building Incharge Supervision Summary</span>
@@ -783,7 +783,7 @@ export function FloorBuildingOversightView({
                       </span>{" "}
                       <span className="text-[#3B4FBF]">· {row.kpis.warnings_issued_count ?? 0}W</span>
                       {(row.uncovered_floor_faults_count ?? 0) > 0 && (
-                        <span className="block mt-0.5 px-1.5 py-0.5 rounded-[3px] bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
+                        <span className="block mt-0.5 px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
                           {row.uncovered_floor_faults_count} Uncovered Fault
                         </span>
                       )}
@@ -819,7 +819,7 @@ export function FloorBuildingOversightView({
                                       : "",
                                 })
                               }
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 btn-tactile"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 btn-tactile"
                             >
                               <ShieldAlert className="w-3 h-3" />
                               Warn
@@ -828,7 +828,7 @@ export function FloorBuildingOversightView({
                           {canIssueNotices && (
                             <Link
                               href={`/notices?compose=1&role=BUILDING_INCHARGE&recipient_user_id=${row.incharge.id}`}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] btn-tactile"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] btn-tactile"
                             >
                               <FileText className="w-3 h-3" />
                               Notice
@@ -848,7 +848,7 @@ export function FloorBuildingOversightView({
 
       {/* Building-Wise Summary Table */}
       {report.building_summary.length > 0 && (
-        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="card-clean rounded-xl overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440] flex items-center gap-1.5">
             <Layers className="w-3.5 h-3.5 text-[#3B4FBF]" />
             <span>Building-Wise Floor Accountability</span>
@@ -919,7 +919,7 @@ export function FloorBuildingOversightView({
 
       {/* Floor Incharges Comparison Table */}
       {report.floor_incharges_comparison.length > 0 && (
-        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="card-clean rounded-xl overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
             Floor Incharges Summary (Click row to inspect individual Floor Incharge logs)
           </div>
@@ -1027,7 +1027,7 @@ export function FloorBuildingOversightView({
                                       : "",
                                 })
                               }
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 whitespace-nowrap btn-tactile"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 whitespace-nowrap btn-tactile"
                             >
                               <ShieldAlert className="w-3 h-3" />
                               Warn
@@ -1035,7 +1035,7 @@ export function FloorBuildingOversightView({
                             {canIssueNotices && (
                               <Link
                                 href={`/notices?compose=1&role=FLOOR_INCHARGE&recipient_user_id=${row.incharge.id}`}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] whitespace-nowrap btn-tactile"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] whitespace-nowrap btn-tactile"
                               >
                                 <FileText className="w-3 h-3" />
                                 Notice
@@ -1054,7 +1054,7 @@ export function FloorBuildingOversightView({
       )}
 
       {/* Day-Wise Breakdown Table */}
-      <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+      <div className="card-clean rounded-xl overflow-hidden bg-white">
         <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
           {isAnonymousSelf
             ? `Day-Wise Floor Submission & Error Summary (${report.week_label})`
@@ -1114,7 +1114,7 @@ export function FloorBuildingOversightView({
 
       {/* Room-by-Room Submissions Ledger (Strict for Building Incharge / Admin Head; always redacted of teacher names) */}
       {showLedger && !isAnonymousSelf && report.floor_logs_ledger.length > 0 && (
-        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="card-clean rounded-xl overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
             Floor Submissions &amp; Out-Time Ledger (Latest {report.floor_logs_ledger.length} entries)
           </div>
@@ -1181,7 +1181,7 @@ export function FloorBuildingOversightView({
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       {item.objections_count > 0 ? (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-[#3B4FBF]">
+                        <span className="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-[#3B4FBF]">
                           {item.objections_count} ({item.timing_objections_count}T)
                         </span>
                       ) : (
@@ -1198,7 +1198,7 @@ export function FloorBuildingOversightView({
 
       {/* Room Transition Delays (Teacher On Time, Classroom Joined Later) — Redacted of Teacher Names */}
       {(report.room_delay_events?.length ?? 0) > 0 && (
-        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="card-clean rounded-xl overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
             Delayed Room Joins — Teacher Arrived On Time ({report.room_delay_events?.length})
           </div>
@@ -1230,7 +1230,7 @@ export function FloorBuildingOversightView({
                       </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/50 text-[10px] font-bold text-[#010440]">
+                      <span className="px-2 py-0.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]/50 text-[10px] font-bold text-[#010440]">
                         On Time ({ev.teacher_arrived_at || ev.scheduled_start})
                       </span>
                     </td>
@@ -1254,7 +1254,7 @@ export function FloorBuildingOversightView({
 
       {/* Permanent Floor Defaults Log (Retained even after Building Incharge restores Teacher attendance) */}
       {(report.floor_default_events?.length ?? 0) > 0 && (
-        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="card-clean rounded-xl overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-rose-50/60 text-xs font-bold text-rose-900 flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
@@ -1293,7 +1293,7 @@ export function FloorBuildingOversightView({
                       </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-800">
+                      <span className="px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-800">
                         {ev.floor_default_type === "MISSED_ENTRY" ? "MISSED ENTRY" : "MISSED EXIT"}
                       </span>
                     </td>
@@ -1332,7 +1332,7 @@ export function FloorBuildingOversightView({
                                   defaultReason: `${ev.date} ${ev.scheduled_slot} (${ev.room_no}): ${ev.floor_miss_reason || ev.floor_default_type}`,
                                 })
                               }
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 btn-tactile"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 btn-tactile"
                             >
                               <ShieldAlert className="w-3 h-3" />
                               Warn
@@ -1340,7 +1340,7 @@ export function FloorBuildingOversightView({
                             {canIssueNotices && (
                               <Link
                                 href={`/notices?compose=1&role=FLOOR_INCHARGE&recipient_user_id=${ev.logged_by_user_id}`}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] btn-tactile"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-semibold text-[#010440] btn-tactile"
                               >
                                 <FileText className="w-3 h-3" />
                                 Notice
@@ -1362,7 +1362,7 @@ export function FloorBuildingOversightView({
 
       {/* Issued Floor Incharge Warnings Table */}
       {(report.floor_warnings?.length ?? 0) > 0 && (
-        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="card-clean rounded-xl overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440] flex items-center gap-1.5">
             <ShieldAlert className="w-3.5 h-3.5 text-rose-700" />
             Floor Warnings Log ({report.floor_warnings?.length})
@@ -1401,7 +1401,7 @@ export function FloorBuildingOversightView({
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       {w.status === "ACKNOWLEDGED" ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/50 text-[10px] font-bold text-[#010440]">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]/50 text-[10px] font-bold text-[#010440]">
                           <CheckCircle2 className="w-3 h-3" />
                           Acknowledged
                         </span>
@@ -1410,12 +1410,12 @@ export function FloorBuildingOversightView({
                           type="button"
                           disabled={ackBusyId === w.id}
                           onClick={() => void acknowledgeFloorWarning(w.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[10px] font-semibold btn-tactile disabled:opacity-60"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[10px] font-semibold btn-tactile disabled:opacity-60"
                         >
                           {ackBusyId === w.id ? "..." : "Acknowledge"}
                         </button>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
+                        <span className="px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
                           OPEN
                         </span>
                       )}
@@ -1441,7 +1441,7 @@ export function FloorBuildingOversightView({
               <select
                 value={warnCategory}
                 onChange={(e) => setWarnCategory(e.target.value as WarnDraftTarget["category"])}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white font-semibold text-[#010440]"
               >
                 <option value="MISSED_ENTRY">MISSED_ENTRY (Missed 30m Class Start)</option>
                 <option value="MISSED_EXIT">MISSED_EXIT (Missed 30m Class Exit)</option>
@@ -1460,12 +1460,12 @@ export function FloorBuildingOversightView({
                 value={warnReason}
                 onChange={(e) => setWarnReason(e.target.value)}
                 placeholder="Explain the missed submission window or supervision issue..."
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
             {warnError && (
-              <div role="alert" className="p-2 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+              <div role="alert" className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
                 {warnError}
               </div>
             )}
@@ -1474,14 +1474,14 @@ export function FloorBuildingOversightView({
               <button
                 type="button"
                 onClick={() => setWarnTarget(null)}
-                className="px-3.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold text-[#010440] btn-tactile"
+                className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#010440] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={warnBusy}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[4px] border-0 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg border-0 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold btn-tactile disabled:opacity-60"
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
                 {warnBusy ? "Sending..." : "Send Floor Warning"}

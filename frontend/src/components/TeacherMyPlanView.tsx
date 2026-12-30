@@ -206,7 +206,7 @@ export function TeacherMyPlanView({
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-300 bg-[#F6F8FA] hover:bg-white text-xs font-bold text-[#010440] btn-tactile"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-[#F6F8FA] hover:bg-white text-xs font-bold text-[#010440] btn-tactile"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               {backLabel || "Back to Faculty Home"}
@@ -230,13 +230,13 @@ export function TeacherMyPlanView({
         <div className="flex flex-wrap items-center gap-2">
           {extraHeaderActions}
           {hasOwnedPlans && hasOtherPlans && (
-            <div className="inline-flex rounded-[4px] border border-slate-200 bg-[#F6F8FA] p-0.5 text-[11px]">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-[#F6F8FA] p-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setScopeFilter("MINE")}
-                className={`px-2.5 py-1 rounded-[3px] font-bold ${
+                className={`px-2.5 py-1 rounded-md font-bold ${
                   scopeFilter === "MINE"
-                    ? "bg-[#010440] text-white"
+                    ? "bg-[#3B4FBF]/[0.10] text-[#010440]"
                     : "text-slate-600 hover:text-[#010440]"
                 }`}
               >
@@ -245,9 +245,9 @@ export function TeacherMyPlanView({
               <button
                 type="button"
                 onClick={() => setScopeFilter("ALL")}
-                className={`px-2.5 py-1 rounded-[3px] font-bold ${
+                className={`px-2.5 py-1 rounded-md font-bold ${
                   scopeFilter === "ALL"
-                    ? "bg-[#010440] text-white"
+                    ? "bg-[#3B4FBF]/[0.10] text-[#010440]"
                     : "text-slate-600 hover:text-[#010440]"
                 }`}
               >
@@ -260,7 +260,7 @@ export function TeacherMyPlanView({
             <button
               type="button"
               onClick={() => openRevisionModal(activePlan?.id || plans[0].id)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
             >
               <Plus className="w-3.5 h-3.5" />
               Request Extra Session{requests.length > 0 ? ` (${requests.length})` : ""}
@@ -285,16 +285,16 @@ export function TeacherMyPlanView({
                     key={p.id}
                     type="button"
                     onClick={() => setSelectedPlanId(p.id)}
-                    className={`px-3 py-2 rounded-[6px] border text-left text-xs transition-colors ${
+                    className={`px-3.5 py-2 rounded-xl border-[0.5px] text-left text-xs transition-colors ${
                       isSel
-                        ? "bg-[#010440] border-[#010440] text-white shadow-sm"
-                        : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
+                        ? "bg-[#3B4FBF]/[0.09] border-[#3B4FBF]/40 text-[#010440]"
+                        : "bg-white border-[#CCD3D9]/65 text-[#010440] hover:border-[#3B4FBF]/35 hover:bg-[#F6F8FA]"
                     }`}
                   >
-                    <div className="font-bold">
+                    <div className="font-semibold">
                       {p.batch_display} · {p.subject}
                     </div>
-                    <div className={`text-[10px] tabular-nums ${isSel ? "text-[#CCD3D9]" : "text-slate-500"}`}>
+                    <div className={`text-[10.5px] tabular-nums ${isSel ? "text-[#3B4FBF]" : "text-slate-500"}`}>
                       {p.completed_lectures ?? 0}/{p.total_lectures} done · {p.title}
                     </div>
                   </button>
@@ -313,12 +313,12 @@ export function TeacherMyPlanView({
                       {activePlan.batch_display} · {activePlan.subject} — {activePlan.title}
                     </span>
                     {activePlan.class_label && (
-                      <span className="px-1.5 py-0.5 rounded-[4px] bg-white/15 text-[10px] font-semibold text-white">
+                      <span className="px-1.5 py-0.5 rounded-lg bg-white/15 text-[10px] font-semibold text-white">
                         {activePlan.class_label}
                       </span>
                     )}
                     {activePlan.master_plan_id && (
-                      <span className="px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/30 border border-[#99A637]/70 text-[10px] font-semibold text-white">
+                      <span className="px-1.5 py-0.5 rounded-lg bg-[#99A637]/30 border border-[#99A637]/70 text-[10px] font-semibold text-white">
                         Linked Master Plan
                       </span>
                     )}
@@ -331,16 +331,16 @@ export function TeacherMyPlanView({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="px-3 py-1 rounded-[4px] bg-white/10 text-xs tabular-nums font-bold">
+                  <div className="px-3 py-1 rounded-lg bg-white/10 text-xs tabular-nums font-bold">
                     {counts.completed}/{counts.all} Lectures ({overallPct}%)
                   </div>
                   {(activePlan.all_lectures_completed || (counts.all > 0 && counts.completed >= counts.all)) && (
-                    <div className="px-2.5 py-1 rounded-[4px] bg-[#99A637] text-[#010440] text-[11px] font-bold">
+                    <div className="px-2.5 py-1 rounded-lg bg-[#99A637] text-[#010440] text-[11px] font-bold">
                       ✓ Plan Complete — Next Plan Ready
                     </div>
                   )}
                   {(activePlan.flagged_lectures ?? 0) > 0 && (
-                    <div className="px-2.5 py-1 rounded-[4px] bg-rose-100 text-rose-800 text-[11px] font-bold">
+                    <div className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 text-[11px] font-bold">
                       {activePlan.flagged_lectures} Flagged
                     </div>
                   )}
@@ -362,7 +362,7 @@ export function TeacherMyPlanView({
                       key={key}
                       type="button"
                       onClick={() => setStatusFilter(key)}
-                      className={`px-2.5 py-1 rounded-[4px] border font-bold ${
+                      className={`px-2.5 py-1 rounded-lg border font-bold ${
                         statusFilter === key
                           ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
                           : "bg-white border-slate-200 text-slate-700 hover:border-[#3B4FBF]"
@@ -379,7 +379,7 @@ export function TeacherMyPlanView({
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     placeholder="Search L#, topic, subtopic..."
-                    className="w-full pl-8 pr-2.5 py-1 text-xs rounded-[4px] border border-slate-200 bg-white focus:border-[#3B4FBF] outline-none"
+                    className="w-full pl-8 pr-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#3B4FBF] outline-none"
                   />
                 </div>
               </div>
@@ -387,7 +387,7 @@ export function TeacherMyPlanView({
               {/* Week-by-Week Lecture Cards (Matches Admin Governance View Identically) */}
               <div className="p-4 space-y-4">
                 {groupedByWeek.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-slate-500 border border-slate-200 rounded-[6px]">
+                  <div className="py-8 text-center text-xs text-slate-500 border border-slate-200 rounded-lg">
                     No lectures match this filter or search.
                   </div>
                 ) : (
@@ -403,9 +403,9 @@ export function TeacherMyPlanView({
                     );
                     return (
                       <div key={weekNo} className="space-y-2.5">
-                        <div className="px-3.5 py-2 rounded-[5px] bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-bold">Week {weekNo}</span>
-                          <span className="tabular-nums text-[11px]">
+                        <div className="px-3.5 py-2.5 rounded-xl bg-[#F1F4F7] text-[#010440] flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold">Week {weekNo}</span>
+                          <span className="tabular-nums text-[11px] font-medium text-slate-600">
                             {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
                           </span>
                         </div>
@@ -426,12 +426,12 @@ export function TeacherMyPlanView({
                           return (
                             <div
                               key={l.id}
-                              className="p-3.5 rounded-[6px] border border-slate-200 bg-[#F6F8FA]/50 space-y-2.5 text-xs"
+                              className="p-3.5 rounded-lg border border-slate-200 bg-[#F6F8FA]/50 space-y-2.5 text-xs"
                             >
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-2">
-                                    <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white tabular-nums font-bold text-[10px]">
+                                    <span className="inline-flex px-2 py-0.5 rounded-lg bg-[#010440] text-white tabular-nums font-bold text-[10px]">
                                       L{l.lecture_no}
                                     </span>
                                     <strong className="text-[#010440]">
@@ -453,7 +453,7 @@ export function TeacherMyPlanView({
 
                                 <div className="flex items-center gap-2 shrink-0">
                                   <span
-                                    className={`px-2 py-0.5 rounded-[4px] border tabular-nums text-[11px] font-bold ${
+                                    className={`px-2 py-0.5 rounded-lg border tabular-nums text-[11px] font-bold ${
                                       isDone
                                         ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                         : isRunning
@@ -467,7 +467,7 @@ export function TeacherMyPlanView({
                                     <button
                                       type="button"
                                       onClick={() => openRevisionModal(activePlan.id, l.id)}
-                                      className="px-2 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[10px] font-semibold text-[#3B4FBF]"
+                                      className="px-2 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF] bg-white text-[10px] font-semibold text-[#3B4FBF]"
                                     >
                                       + Extra Class
                                     </button>
@@ -506,7 +506,7 @@ export function TeacherMyPlanView({
                               )}
 
                               {l.remaining_subtopic && !isDone && (
-                                <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                                <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
                                   <strong>Remaining for Next Class:</strong> {l.remaining_subtopic}
                                 </div>
                               )}
@@ -546,7 +546,7 @@ export function TeacherMyPlanView({
                 setReqPlanId(Number(e.target.value));
                 setReqLecId("");
               }}
-              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
             >
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -560,7 +560,7 @@ export function TeacherMyPlanView({
             <select
               value={reqLecId}
               onChange={(e) => setReqLecId(e.target.value)}
-              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
             >
               <option value="">Entire plan</option>
               {(plans.find((p) => p.id === (reqPlanId || activePlan?.id))?.lectures || []).map((l) => (
@@ -576,7 +576,7 @@ export function TeacherMyPlanView({
               onChange={(e) =>
                 setReqType(e.target.value as "EXTENSION" | "REORDER" | "PACE_ADJUST" | "OTHER")
               }
-              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+              className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
             >
               <option value="EXTENSION">Extra Class Needed</option>
               <option value="PACE_ADJUST">Pace Adjustment</option>
@@ -590,7 +590,7 @@ export function TeacherMyPlanView({
               value={reqExtraSessions}
               onChange={(e) => setReqExtraSessions(e.target.value)}
               placeholder="Extra classes"
-              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+              className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums"
             />
           </div>
           <textarea
@@ -599,12 +599,12 @@ export function TeacherMyPlanView({
             value={reqReason}
             onChange={(e) => setReqReason(e.target.value)}
             placeholder="Reason (e.g. numerical doubts required 1 more class)..."
-            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
           />
           <button
             type="submit"
             disabled={savingRequest}
-            className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-bold disabled:opacity-60"
+            className="w-full px-3 py-2 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-bold disabled:opacity-60"
           >
             {savingRequest ? "Sending..." : "Submit Request"}
           </button>
@@ -617,7 +617,7 @@ export function TeacherMyPlanView({
               {requests.slice(0, 6).map((rq) => (
                 <div
                   key={rq.id}
-                  className="p-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA] flex items-center justify-between gap-2 text-[11px]"
+                  className="p-2 rounded-lg border border-slate-200 bg-[#F6F8FA] flex items-center justify-between gap-2 text-[11px]"
                 >
                   <div className="min-w-0">
                     <div className="font-semibold truncate">

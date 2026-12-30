@@ -69,18 +69,20 @@ export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
   }
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[#010440]/60 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] bg-[#010440]/35 backdrop-blur-[2px] flex items-center justify-center p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="force-pw-title"
-        className="bg-white rounded-xl border border-slate-200 max-w-md w-full overflow-hidden"
+        className="popover-surface rounded-2xl max-w-md w-full overflow-hidden"
       >
-        <div className="bg-[#010440] text-white px-5 py-4 flex items-center gap-2.5">
-          <KeyRound className="w-5 h-5 text-[#99A637] shrink-0" />
+        <div className="bg-white border-b border-[#CCD3D9]/55 px-5 py-4 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#3B4FBF]/[0.09] flex items-center justify-center shrink-0">
+            <KeyRound className="w-4 h-4 text-[#3B4FBF]" />
+          </div>
           <div>
-            <h2 id="force-pw-title" className="text-sm font-bold">Change Temporary Password</h2>
-            <p className="text-[11px] text-[#CCD3D9]">
+            <h2 id="force-pw-title" className="text-[15px] font-semibold text-[#010440]">Change Temporary Password</h2>
+            <p className="text-xs text-slate-500">
               First-login security step required to continue.
             </p>
           </div>

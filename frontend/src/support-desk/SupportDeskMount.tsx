@@ -29,11 +29,11 @@ class SupportErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <div className="min-h-screen bg-[#F6F8FA] flex items-center justify-center p-6">
-          <div className="card-clean rounded-md max-w-md w-full p-5 bg-white space-y-3 text-xs">
+          <div className="card-clean rounded-xl max-w-md w-full p-5 bg-white space-y-3 text-xs">
             <div className="font-bold text-sm text-[#010440]">
               A technical rendering issue occurred
             </div>
-            <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 font-mono text-rose-800">
+            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 font-mono text-rose-800">
               {this.state.message}
             </div>
             <p className="text-slate-600">
@@ -43,7 +43,7 @@ class SupportErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded-[4px] bg-[#010440] text-white font-semibold border-0 btn-tactile"
+              className="px-4 py-2 rounded-lg bg-[#010440] text-white font-semibold border-0 btn-tactile"
             >
               Reload Page
             </button>

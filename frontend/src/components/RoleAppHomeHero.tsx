@@ -45,9 +45,9 @@ const STAT_DOT_CLASSES: Record<NonNullable<HeroStatTile["tone"]>, string> = {
 
 const ACTION_TONE_CLASSES: Record<NonNullable<HeroActionItem["tone"]>, string> = {
   default:
-    "bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:bg-white hover:border-[#3B4FBF]/45",
+    "bg-[#F6F8FA] text-[#010440] border border-[#CCD3D9]/60 hover:bg-[#F1F4F7]",
   cobalt: "bg-[#3B4FBF] text-white border-0 hover:bg-[#010440]",
-  olive: "bg-[#99A637] text-[#010440] border-0 hover:bg-[#88942e] font-semibold",
+  olive: "bg-[#99A637]/20 text-[#3F460F] border border-[#99A637]/30 hover:bg-[#99A637]/30 font-semibold",
   navy: "bg-[#010440] text-white border-0 hover:bg-[#3B4FBF]",
 };
 
@@ -77,11 +77,11 @@ export function RoleAppHomeHero({
   const router = useRouter();
 
   return (
-    <section className="card-clean rounded-lg overflow-hidden bg-white border-t-2 border-t-[#3B4FBF]">
-      {/* Unified Light Mobile/Desktop App Identity Header */}
-      <div className="bg-white border-b border-slate-200/80 px-3.5 py-3 sm:px-5 sm:py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-[#EEF2FF] ring-1 ring-black/10 ring-inset flex items-center justify-center font-mono text-sm font-semibold text-[#3B4FBF] shrink-0 overflow-hidden">
+    <section className="card-clean rounded-2xl overflow-hidden bg-white">
+      {/* Calm Identity Header */}
+      <div className="bg-white px-4 py-4 sm:px-6 sm:py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#3B4FBF]/[0.08] flex items-center justify-center font-mono text-sm font-semibold text-[#3B4FBF] shrink-0 overflow-hidden">
             {avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={avatarUrl} alt={title} className="w-full h-full object-cover" />
@@ -96,12 +96,12 @@ export function RoleAppHomeHero({
               {badges.map((b, idx) => (
                 <span
                   key={`${b.label}-${idx}`}
-                  className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold leading-none border ${
+                  className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-medium leading-none ${
                     b.accent === "olive"
-                      ? "bg-[#99A637]/15 text-[#495113] border-[#99A637]/35"
+                      ? "bg-[#99A637]/15 text-[#495113]"
                       : b.accent === "cobalt"
-                      ? "bg-[#3B4FBF]/10 text-[#3B4FBF] border-[#3B4FBF]/20"
-                      : "bg-slate-100 text-slate-600 border-slate-200"
+                      ? "bg-[#3B4FBF]/[0.08] text-[#3B4FBF]"
+                      : "bg-[#F1F4F7] text-slate-600"
                   }`}
                 >
                   {b.label}
@@ -109,12 +109,12 @@ export function RoleAppHomeHero({
               ))}
             </div>
 
-            <h2 className="text-base sm:text-lg font-bold text-[#010440] leading-snug line-clamp-2 break-words mt-0.5">
+            <h2 className="text-base sm:text-lg font-semibold tracking-[-0.015em] text-[#010440] heading-balance leading-snug line-clamp-2 break-words mt-0.5">
               {title}
             </h2>
 
             {subtitle && (
-              <p className="text-[11px] sm:text-xs text-slate-500 line-clamp-2 sm:truncate mt-0.5">
+              <p className="text-xs text-slate-500 text-pretty line-clamp-2 sm:truncate mt-0.5">
                 {subtitle}
               </p>
             )}
@@ -124,13 +124,15 @@ export function RoleAppHomeHero({
         {rightSlot && <div className="shrink-0 w-full lg:w-auto">{rightSlot}</div>}
       </div>
 
-      {/* App KPI Grid */}
+      {/* Seamless Hairline KPI Strip (zero nested boxed cards) */}
       {stats.length > 0 && (
-        <div className="p-3 sm:p-4 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5 bg-[#F6F8FA] border-b border-slate-200/80 tabular-nums">
-          {stats.map((s) => (
+        <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-[#CCD3D9]/55 bg-[#F6F8FA]/50 divide-y lg:divide-y-0 divide-[#CCD3D9]/45 tabular-nums">
+          {stats.map((s, idx) => (
             <div
               key={s.label}
-              className="rounded-md px-3 py-2.5 bg-white border border-slate-200 min-w-0"
+              className={`px-4 py-3.5 sm:px-6 sm:py-4 min-w-0 ${
+                idx % 2 === 1 ? "border-l border-[#CCD3D9]/45" : ""
+              } ${idx >= 2 ? "lg:border-l lg:border-[#CCD3D9]/45" : ""}`}
             >
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
@@ -138,23 +140,23 @@ export function RoleAppHomeHero({
                     STAT_DOT_CLASSES[s.tone || "default"]
                   }`}
                 />
-                <span className="text-xs font-medium text-slate-500 truncate">{s.label}</span>
+                <span className="text-[11.5px] font-medium text-slate-500 truncate">{s.label}</span>
               </div>
-              <div className="text-base font-semibold text-[#010440] truncate mt-1">
+              <div className="text-lg font-semibold tracking-[-0.01em] text-[#010440] truncate mt-1">
                 {s.value}
               </div>
               {s.sub && (
-                <div className="text-[11px] text-slate-500 truncate mt-0.5">{s.sub}</div>
+                <div className="text-[11px] text-slate-400 truncate mt-0.5">{s.sub}</div>
               )}
             </div>
           ))}
         </div>
       )}
 
-      {/* Single-Row Responsive Quick Action Strip (Fits 3 items without mobile horizontal scroll) */}
+      {/* Quiet Quick Action Strip */}
       {actions.length > 0 && (
         <div
-          className={`px-3 py-2.5 sm:px-4 bg-white border-b border-slate-200/60 gap-1.5 ${
+          className={`px-4 py-3 sm:px-6 bg-white border-t border-[#CCD3D9]/50 gap-2 ${
             actions.length <= 3
               ? `grid ${
                   actions.length === 1
@@ -167,7 +169,7 @@ export function RoleAppHomeHero({
           }`}
         >
           {actions.map((act) => {
-            const cls = `inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap min-w-0 btn-tactile ${
+            const cls = `inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 rounded-lg text-xs font-medium whitespace-nowrap min-w-0 btn-tactile ${
               act.active ? ACTION_TONE_CLASSES.cobalt : ACTION_TONE_CLASSES[act.tone || "default"]
             }`;
 
@@ -197,7 +199,7 @@ export function RoleAppHomeHero({
       )}
 
       {footerNote && (
-        <div className="px-3 py-2 sm:px-4 bg-[#F6F8FA] text-[11px] text-[#010440]">
+        <div className="px-4 py-2.5 sm:px-6 bg-[#F6F8FA]/70 border-t border-[#CCD3D9]/45 text-[11px] text-slate-600">
           {footerNote}
         </div>
       )}

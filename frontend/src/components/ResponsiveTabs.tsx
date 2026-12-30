@@ -25,7 +25,7 @@ export function ResponsiveTabs<T extends string>({
     return (
       <div
         role="tablist"
-        className={`flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center border-b border-slate-200 bg-[#F6F8FA] p-1.5 sm:px-3 sm:pt-2 sm:pb-1.5 gap-1.5 ${className}`}
+        className={`flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center border-b border-[#CCD3D9]/60 bg-white px-2 sm:px-4 gap-1 ${className}`}
       >
         {items.map((item) => {
           const active = activeId === item.id;
@@ -36,14 +36,17 @@ export function ResponsiveTabs<T extends string>({
               role="tab"
               aria-selected={active}
               onClick={() => onChange(item.id)}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 text-xs font-semibold rounded-[4px] border whitespace-nowrap shrink-0 btn-tactile ${
+              className={`relative inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] py-2 text-xs whitespace-nowrap shrink-0 border-0 transition-colors ${
                 active
-                  ? "bg-white text-[#3B4FBF] border-[#3B4FBF]"
-                  : "bg-white/80 text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white"
+                  ? "text-[#010440] font-semibold"
+                  : "text-slate-500 font-medium hover:text-[#010440]"
               }`}
             >
               {item.icon}
               <span>{item.label}</span>
+              {active && (
+                <span className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-[#3B4FBF]" />
+              )}
             </button>
           );
         })}
@@ -54,7 +57,7 @@ export function ResponsiveTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`card-clean rounded-md p-1.5 flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1.5 bg-white ${className}`}
+      className={`rounded-xl bg-[#EEF1F5] p-1 flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1 border-[0.5px] border-[#CCD3D9]/50 w-full sm:w-fit max-w-full ${className}`}
     >
       {items.map((item) => {
         const active = activeId === item.id;
@@ -65,10 +68,10 @@ export function ResponsiveTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[34px] py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 btn-tactile ${
               active
-                ? "bg-[#3B4FBF] !text-white border-0"
-                : "bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white"
+                ? "bg-white text-[#010440] font-semibold border border-[#CCD3D9]/65 shadow-[0_1px_2px_rgba(1,4,64,0.06)]"
+                : "bg-transparent text-slate-600 font-medium border-0 hover:text-[#010440] hover:bg-white/60"
             }`}
           >
             {item.icon}

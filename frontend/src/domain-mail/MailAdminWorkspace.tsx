@@ -845,7 +845,7 @@ export function MailAdminWorkspace() {
         <div className="flex items-center gap-2">
           <Link
             href="/mail"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[4px] border border-slate-200 bg-white text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile"
           >
             <Inbox className="w-3.5 h-3.5" />
             <span>Open Inbox</span>
@@ -854,7 +854,7 @@ export function MailAdminWorkspace() {
             type="button"
             disabled={busySync}
             onClick={() => void handleSyncProvider()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[4px] border border-slate-200 bg-white text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busySync ? "animate-spin" : ""}`} />
             <span>Sync cPanel</span>
@@ -862,7 +862,7 @@ export function MailAdminWorkspace() {
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[4px] bg-[#3B4FBF] text-white border border-[#3B4FBF] hover:bg-[#2f41a5] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#3B4FBF] text-white border border-[#3B4FBF] hover:bg-[#2f41a5] btn-tactile"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Create Mailbox</span>
@@ -892,7 +892,7 @@ export function MailAdminWorkspace() {
         )}
 
         {revealedSecret && (
-          <div className="card-clean rounded-md p-3.5 border-amber-300 bg-amber-50 flex flex-wrap items-center justify-between gap-3">
+          <div className="card-clean rounded-xl p-3.5 border-amber-300 bg-amber-50 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-xs font-bold text-[#010440] flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-amber-700" />
@@ -901,7 +901,7 @@ export function MailAdminWorkspace() {
               <p className="text-[11px] text-amber-900 mt-0.5">{revealedSecret.note}</p>
             </div>
             <div className="flex items-center gap-2">
-              <code className="px-2.5 py-1 rounded-[4px] bg-white border border-amber-300 text-xs font-mono font-bold text-[#010440]">
+              <code className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-mono font-bold text-[#010440]">
                 {revealedSecret.password}
               </code>
               <button
@@ -916,7 +916,7 @@ export function MailAdminWorkspace() {
                     .then(() => setCopiedSecret(true))
                     .catch(() => showToast("err", "Clipboard copy failed. Please copy manually."));
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-amber-300 bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
               >
                 {copiedSecret ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedSecret ? "Copied" : "Copy"}</span>
@@ -951,7 +951,7 @@ export function MailAdminWorkspace() {
             { label: "Suspended", value: stats?.suspended ?? 0, sub: "History preserved" },
             { label: "In-App Connected", value: stats?.inapp_connected ?? 0, sub: stats?.last_synced_at ? `Synced ${formatMailDate(stats.last_synced_at)}` : "Not synced yet" },
           ].map((k) => (
-            <div key={k.label} className="card-clean rounded-md p-3">
+            <div key={k.label} className="card-clean rounded-xl p-3">
               <div className="text-[11px] text-[#64748B] font-medium">{k.label}</div>
               <div className={`text-lg font-bold tabular-nums mt-0.5 ${k.warn ? "text-amber-700" : "text-[#010440]"}`}>
                 {k.value}
@@ -963,14 +963,14 @@ export function MailAdminWorkspace() {
 
         {/* Provider + DNS Health */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-5 card-clean rounded-md p-3.5 space-y-2">
+          <div className="lg:col-span-5 card-clean rounded-xl p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#010440]">
                 <Server className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 <span>Mail Engine Status</span>
               </div>
               <span
-                className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
                   prov?.available
                     ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                     : "bg-amber-50 text-amber-800 border-amber-200"
@@ -980,21 +980,21 @@ export function MailAdminWorkspace() {
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="bg-[#F6F8FA] border border-slate-200 rounded-[4px] px-2.5 py-1.5">
+              <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
                 <div className="text-[#64748B]">Driver</div>
                 <div className="font-semibold text-[#010440]">{prov?.name ?? "CPANEL_UAPI"}</div>
               </div>
-              <div className="bg-[#F6F8FA] border border-slate-200 rounded-[4px] px-2.5 py-1.5">
+              <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
                 <div className="text-[#64748B]">Auth Mode</div>
                 <div className="font-semibold text-[#010440]">
                   {prov?.http_token_configured ? "API Token" : prov?.cli_fallback_available ? "cPanel CLI" : "Configure .env"}
                 </div>
               </div>
-              <div className="bg-[#F6F8FA] border border-slate-200 rounded-[4px] px-2.5 py-1.5">
+              <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
                 <div className="text-[#64748B]">IMAP Host</div>
                 <div className="font-mono text-[10.5px] font-semibold text-[#010440] truncate">{prov?.imap_host}</div>
               </div>
-              <div className="bg-[#F6F8FA] border border-slate-200 rounded-[4px] px-2.5 py-1.5">
+              <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
                 <div className="text-[#64748B]">SMTP Host</div>
                 <div className="font-mono text-[10.5px] font-semibold text-[#010440] truncate">{prov?.smtp_host}</div>
               </div>
@@ -1004,7 +1004,7 @@ export function MailAdminWorkspace() {
             </p>
           </div>
 
-          <div className="lg:col-span-7 card-clean rounded-md p-3.5 space-y-2.5">
+          <div className="lg:col-span-7 card-clean rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#010440]">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1025,7 +1025,7 @@ export function MailAdminWorkspace() {
                   type="button"
                   disabled={dnsLoading}
                   onClick={() => void loadDns(dnsDomain)}
-                  className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
                 >
                   {dnsLoading ? "Checking..." : "Check"}
                 </button>
@@ -1033,11 +1033,11 @@ export function MailAdminWorkspace() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {dnsChecks.map((c) => (
-                <div key={c.key} className="border border-slate-200 rounded-[4px] px-2.5 py-2 bg-[#F6F8FA]">
+                <div key={c.key} className="border border-slate-200 rounded-lg px-2.5 py-2 bg-[#F6F8FA]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-[#010440]">{c.label}</span>
                     <span
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold border ${
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
                         c.status === "OK"
                           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                           : c.status === "WARN"
@@ -1075,7 +1075,7 @@ export function MailAdminWorkspace() {
 
         {/* TAB 1: Mailboxes */}
         {activeTab === "mailboxes" && (
-          <div className="card-clean rounded-md overflow-hidden">
+          <div className="card-clean rounded-xl overflow-hidden">
             <div className="p-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -1083,7 +1083,7 @@ export function MailAdminWorkspace() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search email, teacher, code, campus..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-[4px] border border-slate-200 bg-white text-[#010440]"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-[#010440]"
                 />
               </div>
               <div className="w-48">
@@ -1163,7 +1163,7 @@ export function MailAdminWorkspace() {
                           <td className="px-3 py-2.5 align-top">
                             <div className="flex flex-wrap items-center gap-1">
                               <span
-                                className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold border ${
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
                                   mb.mailbox_type === "SHARED"
                                     ? "bg-indigo-50 text-[#3B4FBF] border-indigo-200"
                                     : "bg-slate-50 text-[#334155] border-slate-200"
@@ -1172,12 +1172,12 @@ export function MailAdminWorkspace() {
                                 {mb.mailbox_type}
                               </span>
                               {mb.has_inapp_credentials && (
-                                <span className="px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
                                   IN-APP
                                 </span>
                               )}
                               {mb.campus_code && (
-                                <span className="px-1.5 py-0.5 rounded-[3px] text-[10px] font-semibold border bg-white text-[#475569] border-slate-200">
+                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold border bg-white text-[#475569] border-slate-200">
                                   {mb.campus_code}
                                 </span>
                               )}
@@ -1202,7 +1202,7 @@ export function MailAdminWorkspace() {
                           <td className="px-3 py-2.5 align-top">
                             <div className="flex flex-col gap-1 items-start">
                               <span
-                                className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold border ${
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
                                   mb.status === "ACTIVE"
                                     ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                                     : mb.status === "ARCHIVED"
@@ -1224,7 +1224,7 @@ export function MailAdminWorkspace() {
                                 disabled={busyId === mb.id}
                                 onClick={() => void handleOpenWebmailSso(mb)}
                                 title="Open Webmail (1-click SSO)"
-                                className="px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
+                                className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
                               >
                                 <ExternalLink className="w-3 h-3" />
                                 <span>SSO</span>
@@ -1235,7 +1235,7 @@ export function MailAdminWorkspace() {
                                     type="button"
                                     onClick={() => void openMembers(mb)}
                                     title="Assign team members"
-                                    className="px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
+                                    className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
                                   >
                                     <Users className="w-3 h-3" />
                                     <span>Team</span>
@@ -1245,7 +1245,7 @@ export function MailAdminWorkspace() {
                                     disabled={busyId === mb.id}
                                     onClick={() => void handleSyncSharedInbox(mb)}
                                     title="Pull new emails from IMAP"
-                                    className="px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile"
+                                    className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile"
                                   >
                                     Sync
                                   </button>
@@ -1258,7 +1258,7 @@ export function MailAdminWorkspace() {
                                   setQuotaValue(String(mb.quota_mb));
                                 }}
                                 title="Resize storage quota"
-                                className="px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
+                                className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
                               >
                                 <HardDrive className="w-3 h-3" />
                                 <span>Quota</span>
@@ -1271,7 +1271,7 @@ export function MailAdminWorkspace() {
                                   setTestSubject("");
                                 }}
                                 title="Send live test email"
-                                className="px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
+                                className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
                               >
                                 <Send className="w-3 h-3" />
                                 <span>Test</span>
@@ -1284,7 +1284,7 @@ export function MailAdminWorkspace() {
                                   setResetEnableInApp(mb.has_inapp_credentials);
                                 }}
                                 title="Reset mailbox password"
-                                className="px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
+                                className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-[#010440] hover:border-[#3B4FBF]/45 btn-tactile inline-flex items-center gap-1"
                               >
                                 <KeyRound className="w-3 h-3" />
                                 <span>Reset</span>
@@ -1293,7 +1293,7 @@ export function MailAdminWorkspace() {
                                 type="button"
                                 disabled={busyId === mb.id}
                                 onClick={() => void handleToggleSuspension(mb, "LOGIN", !mb.suspended_login)}
-                                className={`px-2 py-1 rounded-[3px] border text-[11px] font-medium btn-tactile ${
+                                className={`px-2 py-1 rounded-md border text-[11px] font-medium btn-tactile ${
                                   mb.suspended_login
                                     ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                                     : "bg-amber-50 text-amber-900 border-amber-200"
@@ -1304,7 +1304,7 @@ export function MailAdminWorkspace() {
                               <button
                                 type="button"
                                 onClick={() => openEdit(mb)}
-                                className="px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[11px] font-medium text-[#3B4FBF] hover:border-[#3B4FBF]/45 btn-tactile"
+                                className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-[#3B4FBF] hover:border-[#3B4FBF]/45 btn-tactile"
                               >
                                 Edit
                               </button>
@@ -1323,7 +1323,7 @@ export function MailAdminWorkspace() {
         {/* TAB 2: Forwarders */}
         {activeTab === "forwarders" && (
           <div className="space-y-3">
-            <form onSubmit={handleAddForwarder} className="card-clean rounded-md p-3.5 grid grid-cols-1 md:grid-cols-4 gap-2.5 items-end">
+            <form onSubmit={handleAddForwarder} className="card-clean rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-4 gap-2.5 items-end">
               <div>
                 <label className="block text-[11px] font-semibold text-[#010440] mb-1">Alias / Email prefix</label>
                 <input
@@ -1331,7 +1331,7 @@ export function MailAdminWorkspace() {
                   value={fwdLocal}
                   onChange={(e) => setFwdLocal(e.target.value)}
                   placeholder="e.g. admissions"
-                  className="w-full px-2.5 py-1.5 text-xs rounded-[4px] border border-slate-200 bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
                 />
               </div>
               <div>
@@ -1346,19 +1346,19 @@ export function MailAdminWorkspace() {
                   value={fwdTarget}
                   onChange={(e) => setFwdTarget(e.target.value)}
                   placeholder="target@coachingsinsikar.com"
-                  className="w-full px-2.5 py-1.5 text-xs rounded-[4px] border border-slate-200 bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
                 />
               </div>
               <button
                 type="submit"
                 disabled={fwdSaving}
-                className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] text-white text-xs font-semibold border border-[#3B4FBF] btn-tactile"
+                className="px-3 py-1.5 rounded-lg bg-[#3B4FBF] text-white text-xs font-semibold border border-[#3B4FBF] btn-tactile"
               >
                 {fwdSaving ? "Adding..." : "Add Forwarder"}
               </button>
             </form>
 
-            <div className="card-clean rounded-md overflow-hidden">
+            <div className="card-clean rounded-xl overflow-hidden">
               {forwarders.length === 0 ? (
                 <div className="p-8 text-center text-xs text-[#64748B]">No email forwarders configured on cPanel yet.</div>
               ) : (
@@ -1380,7 +1380,7 @@ export function MailAdminWorkspace() {
                           <button
                             type="button"
                             onClick={() => void handleRemoveForwarder(f)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border border-red-200 bg-red-50 text-red-700 text-[11px] font-medium"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-red-200 bg-red-50 text-red-700 text-[11px] font-medium"
                           >
                             <Trash2 className="w-3 h-3" />
                             <span>Remove</span>
@@ -1399,7 +1399,7 @@ export function MailAdminWorkspace() {
         {/* TAB 3: Reply Templates */}
         {activeTab === "templates" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-            <form onSubmit={handleSaveTemplate} className="lg:col-span-5 card-clean rounded-md p-3.5 space-y-2.5">
+            <form onSubmit={handleSaveTemplate} className="lg:col-span-5 card-clean rounded-xl p-3.5 space-y-2.5">
               <div className="text-xs font-bold text-[#010440]">Create Canned Reply Template</div>
               <div>
                 <label className="block text-[11px] font-semibold text-[#010440] mb-1">Template Name</label>
@@ -1408,7 +1408,7 @@ export function MailAdminWorkspace() {
                   value={tplName}
                   onChange={(e) => setTplName(e.target.value)}
                   placeholder="e.g. Admission Fee Receipt Reply"
-                  className="w-full px-2.5 py-1.5 text-xs rounded-[4px] border border-slate-200 bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
                 />
               </div>
               <div>
@@ -1427,7 +1427,7 @@ export function MailAdminWorkspace() {
                   value={tplSubject}
                   onChange={(e) => setTplSubject(e.target.value)}
                   placeholder="Re: Admission Enquiry"
-                  className="w-full px-2.5 py-1.5 text-xs rounded-[4px] border border-slate-200 bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
                 />
               </div>
               <div>
@@ -1438,19 +1438,19 @@ export function MailAdminWorkspace() {
                   value={tplBody}
                   onChange={(e) => setTplBody(e.target.value)}
                   placeholder="Dear Sir/Ma'am, Thank you for contacting PCP..."
-                  className="w-full px-2.5 py-1.5 text-xs rounded-[4px] border border-slate-200 bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
                 />
               </div>
               <button
                 type="submit"
                 disabled={tplSaving}
-                className="w-full py-1.5 rounded-[4px] bg-[#3B4FBF] text-white text-xs font-semibold border border-[#3B4FBF] btn-tactile"
+                className="w-full py-1.5 rounded-lg bg-[#3B4FBF] text-white text-xs font-semibold border border-[#3B4FBF] btn-tactile"
               >
                 {tplSaving ? "Saving..." : "Save Template"}
               </button>
             </form>
 
-            <div className="lg:col-span-7 card-clean rounded-md divide-y divide-slate-100">
+            <div className="lg:col-span-7 card-clean rounded-xl divide-y divide-slate-100">
               {templates.length === 0 ? (
                 <div className="p-8 text-center text-xs text-[#64748B]">No canned templates yet.</div>
               ) : (
@@ -1459,11 +1459,11 @@ export function MailAdminWorkspace() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-[#010440]">{t.name}</span>
-                        <span className="px-1.5 py-0.5 text-[10px] rounded-[3px] border border-slate-200 bg-[#F6F8FA] text-[#475569]">
+                        <span className="px-1.5 py-0.5 text-[10px] rounded-md border border-slate-200 bg-[#F6F8FA] text-[#475569]">
                           {t.mailbox_email || "Global"}
                         </span>
                         {!t.is_active && (
-                          <span className="px-1.5 py-0.5 text-[10px] rounded-[3px] border border-slate-300 bg-slate-100 text-slate-600">
+                          <span className="px-1.5 py-0.5 text-[10px] rounded-md border border-slate-300 bg-slate-100 text-slate-600">
                             Archived
                           </span>
                         )}
@@ -1473,7 +1473,7 @@ export function MailAdminWorkspace() {
                     <button
                       type="button"
                       onClick={() => void handleToggleTemplate(t)}
-                      className="px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[11px] font-medium text-[#010440] shrink-0"
+                      className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-[#010440] shrink-0"
                     >
                       <Archive className="w-3 h-3 inline mr-1" />
                       {t.is_active ? "Archive" : "Restore"}
@@ -1488,7 +1488,7 @@ export function MailAdminWorkspace() {
         {/* TAB 4: Logs */}
         {activeTab === "logs" && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div className="card-clean rounded-md overflow-hidden">
+            <div className="card-clean rounded-xl overflow-hidden">
               <div className="px-3.5 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
                 Sync & Provider Logs
               </div>
@@ -1501,7 +1501,7 @@ export function MailAdminWorkspace() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-[#010440]">{l.action}</span>
                         <span
-                          className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold border ${
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
                             l.status === "OK"
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                               : l.status === "WARN"
@@ -1522,7 +1522,7 @@ export function MailAdminWorkspace() {
               </div>
             </div>
 
-            <div className="card-clean rounded-md overflow-hidden">
+            <div className="card-clean rounded-xl overflow-hidden">
               <div className="px-3.5 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
                 Admin Security Audit Trail
               </div>
@@ -1564,7 +1564,7 @@ export function MailAdminWorkspace() {
                 value={createForm.local_part}
                 onChange={(e) => setCreateForm((p) => ({ ...p, local_part: e.target.value }))}
                 placeholder="e.g. rsz or admissions"
-                className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white font-mono"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
               />
             </div>
             <div>
@@ -1576,7 +1576,7 @@ export function MailAdminWorkspace() {
               />
             </div>
           </div>
-          <div className="text-[11px] text-[#3B4FBF] font-mono bg-[#F6F8FA] border border-slate-200 rounded-[4px] px-2.5 py-1.5">
+          <div className="text-[11px] text-[#3B4FBF] font-mono bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
             {(createForm.local_part || "username").toLowerCase()}@{createForm.domain}
           </div>
 
@@ -1587,7 +1587,7 @@ export function MailAdminWorkspace() {
                 value={createForm.display_name}
                 onChange={(e) => setCreateForm((p) => ({ ...p, display_name: e.target.value }))}
                 placeholder="e.g. Admissions Desk"
-                className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
               />
             </div>
             <div>
@@ -1612,7 +1612,7 @@ export function MailAdminWorkspace() {
                 max={102400}
                 value={createForm.quota_mb}
                 onChange={(e) => setCreateForm((p) => ({ ...p, quota_mb: e.target.value }))}
-                className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white tabular-nums"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white tabular-nums"
               />
             </div>
             <div>
@@ -1622,7 +1622,7 @@ export function MailAdminWorkspace() {
                 value={createForm.password}
                 onChange={(e) => setCreateForm((p) => ({ ...p, password: e.target.value }))}
                 placeholder="Min 12 chars or leave blank"
-                className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
               />
             </div>
           </div>
@@ -1661,7 +1661,7 @@ export function MailAdminWorkspace() {
             />
           </div>
 
-          <label className="flex items-start gap-2 bg-[#F6F8FA] border border-slate-200 rounded-[4px] p-2.5 cursor-pointer">
+          <label className="flex items-start gap-2 bg-[#F6F8FA] border border-slate-200 rounded-lg p-2.5 cursor-pointer">
             <input
               type="checkbox"
               checked={createForm.enable_inapp_inbox}
@@ -1683,14 +1683,14 @@ export function MailAdminWorkspace() {
               value={createForm.signature_text}
               onChange={(e) => setCreateForm((p) => ({ ...p, signature_text: e.target.value }))}
               placeholder="Regards,&#10;PCP - Prince Eduhub, Sikar"
-              className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
 
           <button
             type="submit"
             disabled={createSaving}
-            className="w-full py-2 rounded-[4px] bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
+            className="w-full py-2 rounded-lg bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
           >
             {createSaving ? "Creating on cPanel..." : "Create Mailbox"}
           </button>
@@ -1711,7 +1711,7 @@ export function MailAdminWorkspace() {
               required
               value={editForm.display_name}
               onChange={(e) => setEditForm((p) => ({ ...p, display_name: e.target.value }))}
-              className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -1771,7 +1771,7 @@ export function MailAdminWorkspace() {
               rows={3}
               value={editForm.signature_text}
               onChange={(e) => setEditForm((p) => ({ ...p, signature_text: e.target.value }))}
-              className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
           <div>
@@ -1780,7 +1780,7 @@ export function MailAdminWorkspace() {
               rows={2}
               value={editForm.notes}
               onChange={(e) => setEditForm((p) => ({ ...p, notes: e.target.value }))}
-              className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
           {editMb && (
@@ -1788,14 +1788,14 @@ export function MailAdminWorkspace() {
               <button
                 type="button"
                 onClick={() => void handleToggleSuspension(editMb, "INCOMING", !editMb.suspended_incoming)}
-                className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
               >
                 {editMb.suspended_incoming ? "Restore Incoming" : "Suspend Incoming"}
               </button>
               <button
                 type="button"
                 onClick={() => void handleToggleSuspension(editMb, "OUTGOING", !editMb.suspended_outgoing)}
-                className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
               >
                 {editMb.suspended_outgoing ? "Restore Outgoing" : "Hold Outgoing"}
               </button>
@@ -1804,7 +1804,7 @@ export function MailAdminWorkspace() {
           <button
             type="submit"
             disabled={editSaving}
-            className="w-full py-2 rounded-[4px] bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
+            className="w-full py-2 rounded-lg bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
           >
             {editSaving ? "Saving..." : "Save Changes"}
           </button>
@@ -1826,10 +1826,10 @@ export function MailAdminWorkspace() {
               value={resetPassword}
               onChange={(e) => setResetPassword(e.target.value)}
               placeholder="Min 8 characters"
-              className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
-          <label className="flex items-start gap-2 bg-[#F6F8FA] border border-slate-200 rounded-[4px] p-2.5 cursor-pointer">
+          <label className="flex items-start gap-2 bg-[#F6F8FA] border border-slate-200 rounded-lg p-2.5 cursor-pointer">
             <input
               type="checkbox"
               checked={resetEnableInApp}
@@ -1846,7 +1846,7 @@ export function MailAdminWorkspace() {
           <button
             type="submit"
             disabled={resetSaving}
-            className="w-full py-2 rounded-[4px] bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
+            className="w-full py-2 rounded-lg bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
           >
             {resetSaving ? "Updating..." : "Reset Password"}
           </button>
@@ -1870,7 +1870,7 @@ export function MailAdminWorkspace() {
               required
               value={quotaValue}
               onChange={(e) => setQuotaValue(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white tabular-nums"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white tabular-nums"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -1879,7 +1879,7 @@ export function MailAdminWorkspace() {
                 key={mb}
                 type="button"
                 onClick={() => setQuotaValue(String(mb))}
-                className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
+                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
               >
                 {mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`}
               </button>
@@ -1888,7 +1888,7 @@ export function MailAdminWorkspace() {
           <button
             type="submit"
             disabled={quotaSaving}
-            className="w-full py-2 rounded-[4px] bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
+            className="w-full py-2 rounded-lg bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
           >
             {quotaSaving ? "Saving..." : "Update Quota"}
           </button>
@@ -1911,7 +1911,7 @@ export function MailAdminWorkspace() {
               value={testTo}
               onChange={(e) => setTestTo(e.target.value)}
               placeholder="admin@coachingsinsikar.com"
-              className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
           <div>
@@ -1920,7 +1920,7 @@ export function MailAdminWorkspace() {
               value={testSubject}
               onChange={(e) => setTestSubject(e.target.value)}
               placeholder="Auto-filled verification subject"
-              className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
           <p className="text-[11px] text-[#64748B]">
@@ -1929,7 +1929,7 @@ export function MailAdminWorkspace() {
           <button
             type="submit"
             disabled={testSending}
-            className="w-full py-2 rounded-[4px] bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile inline-flex items-center justify-center gap-1.5"
+            className="w-full py-2 rounded-lg bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile inline-flex items-center justify-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />
             <span>{testSending ? "Sending..." : "Send Test Email"}</span>
@@ -1957,13 +1957,13 @@ export function MailAdminWorkspace() {
             <button
               type="button"
               onClick={addMemberDraft}
-              className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] text-white font-semibold text-xs border border-[#3B4FBF]"
+              className="px-3 py-1.5 rounded-lg bg-[#3B4FBF] text-white font-semibold text-xs border border-[#3B4FBF]"
             >
               Add
             </button>
           </div>
 
-          <div className="divide-y divide-slate-200 border border-slate-200 rounded-[4px]">
+          <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg">
             {memberDrafts.length === 0 ? (
               <div className="p-4 text-center text-[#64748B]">No team members assigned (Super Admins can still access).</div>
             ) : (
@@ -2010,7 +2010,7 @@ export function MailAdminWorkspace() {
             type="button"
             disabled={membersSaving}
             onClick={() => void saveMembers()}
-            className="w-full py-2 rounded-[4px] bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
+            className="w-full py-2 rounded-lg bg-[#3B4FBF] text-white font-semibold border border-[#3B4FBF] btn-tactile"
           >
             {membersSaving ? "Saving..." : "Save Team Permissions"}
           </button>

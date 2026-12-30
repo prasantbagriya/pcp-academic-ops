@@ -357,7 +357,7 @@ export function FloatingSupportWidget() {
           <button
             type="button"
             onClick={openBugReportDrawer}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-[4px] bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#3B4FBF]/45 text-xs font-bold btn-tactile"
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#3B4FBF]/45 text-xs font-bold btn-tactile"
           >
             <Bug className="w-3.5 h-3.5 text-rose-400" />
             <span>Report Bug</span>
@@ -366,7 +366,7 @@ export function FloatingSupportWidget() {
             type="button"
             onClick={dismissRuntimeBug}
             aria-label="Dismiss bug alert"
-            className="p-2 rounded-[4px] bg-white text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 btn-tactile"
+            className="p-2 rounded-lg bg-white text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 btn-tactile"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -393,8 +393,8 @@ export function FloatingSupportWidget() {
         widthClass="max-w-lg"
       >
         {submitted ? (
-          <div className="card-clean rounded-[4px] p-4 bg-white space-y-4 text-xs">
-            <div className="p-3 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-[#010440] flex items-start gap-2.5">
+          <div className="card-clean rounded-xl p-4 bg-white space-y-4 text-xs">
+            <div className="p-3 rounded-lg bg-[#99A637]/15 border border-[#99A637] text-[#010440] flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-[#495113] shrink-0 mt-0.5" />
               <div className="space-y-0.5">
                 <div className="font-bold">
@@ -407,9 +407,9 @@ export function FloatingSupportWidget() {
               </div>
             </div>
 
-            <div className="p-3.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-3">
+            <div className="p-3.5 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-3">
               <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-[4px] bg-[#010440] text-white flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-[#010440] text-white flex items-center justify-center shrink-0">
                   <Headset className="w-4 h-4 text-[#99A637]" />
                 </div>
                 <div>
@@ -427,7 +427,7 @@ export function FloatingSupportWidget() {
                   {submitted.ownerPhone && (
                     <a
                       href={`tel:+91${submitted.ownerPhone}`}
-                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white text-xs font-bold btn-tactile"
+                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#010440] hover:bg-[#3B4FBF] !text-white text-xs font-bold btn-tactile"
                     >
                       <PhoneCall className="w-3.5 h-3.5" />
                       Call {submitted.ownerPhone}
@@ -442,7 +442,7 @@ export function FloatingSupportWidget() {
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882b] !text-[#010440] text-xs font-bold btn-tactile"
+                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#99A637] hover:bg-[#7d882b] !text-[#010440] text-xs font-bold btn-tactile"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
                       WhatsApp Support
@@ -455,7 +455,7 @@ export function FloatingSupportWidget() {
             <button
               type="button"
               onClick={dismissRuntimeBug}
-              className="w-full py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold btn-tactile"
+              className="w-full py-2 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold btn-tactile"
             >
               Done &amp; Close
             </button>
@@ -463,13 +463,13 @@ export function FloatingSupportWidget() {
         ) : (
           <form onSubmit={handleSubmit} onPaste={handlePaste} className="space-y-3.5 text-xs">
             {submitErr && (
-              <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+              <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
                 {submitErr}
               </div>
             )}
 
             {state.sourceType === "RUNTIME_BUG" && state.bugInfo && (
-              <div className="p-3 rounded-[4px] bg-rose-50/70 border border-rose-200 space-y-1">
+              <div className="p-3 rounded-lg bg-rose-50/70 border border-rose-200 space-y-1">
                 <div className="text-[10px] font-bold uppercase text-rose-800">
                   Auto-Captured Error · {state.bugInfo.pageUrl}
                 </div>
@@ -499,7 +499,7 @@ export function FloatingSupportWidget() {
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                       placeholder="Optional"
-                      className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                      className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white"
                     />
                   </label>
                   <label className="space-y-1">
@@ -509,7 +509,7 @@ export function FloatingSupportWidget() {
                       value={guestPhone}
                       onChange={(e) => setGuestPhone(e.target.value)}
                       placeholder="Optional"
-                      className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                      className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white"
                     />
                   </label>
                 </div>
@@ -533,7 +533,7 @@ export function FloatingSupportWidget() {
                     ? "e.g., Need help with timetable / report / login"
                     : "Brief summary of error"
                 }
-                className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white"
               />
             </label>
 
@@ -544,7 +544,7 @@ export function FloatingSupportWidget() {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Explain what you clicked or need help with (you can also press Ctrl+V to paste a screenshot)..."
-                className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white"
               />
             </label>
 
@@ -563,7 +563,7 @@ export function FloatingSupportWidget() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440] font-semibold btn-tactile"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6F8FA] border border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440] font-semibold btn-tactile"
                 >
                   <ImagePlus className="w-3.5 h-3.5 text-[#3B4FBF]" />
                   {screenshotFile ? "Change Screenshot" : "Attach Screenshot"}
@@ -572,7 +572,7 @@ export function FloatingSupportWidget() {
                   <button
                     type="button"
                     onClick={() => attachScreenshot(null)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 text-rose-700 font-semibold btn-tactile"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 hover:border-rose-400 text-rose-700 font-semibold btn-tactile"
                   >
                     <Trash2 className="w-3 h-3" />
                     Remove
@@ -580,12 +580,12 @@ export function FloatingSupportWidget() {
                 )}
               </div>
               {screenshotPreview && (
-                <div className="p-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                <div className="p-2 rounded-lg border border-slate-200 bg-[#F6F8FA]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={screenshotPreview}
                     alt="Attached bug screenshot"
-                    className="max-h-44 rounded-[4px] object-contain mx-auto"
+                    className="max-h-44 rounded-lg object-contain mx-auto"
                   />
                 </div>
               )}
@@ -595,14 +595,14 @@ export function FloatingSupportWidget() {
               <button
                 type="button"
                 onClick={closeSupportDrawer}
-                className="px-4 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold btn-tactile"
+                className="px-4 py-2 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 font-bold btn-tactile disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 font-bold btn-tactile disabled:opacity-60"
               >
                 <Send className="w-3.5 h-3.5" />
                 {submitting ? "Submitting..." : "Submit Report"}

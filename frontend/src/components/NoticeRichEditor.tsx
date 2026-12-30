@@ -263,14 +263,14 @@ export function NoticeRichEditor({
   }
 
   return (
-    <div className="border border-slate-200 rounded-[4px] bg-white overflow-hidden">
+    <div className="border border-slate-200 rounded-lg bg-white overflow-hidden">
       {/* Formatting Toolbar */}
       <div className="px-2 py-1.5 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center gap-1">
         <button
           type="button"
           onClick={() => applyCommand("formatBlock", "<h3>")}
           title="Section Heading"
-          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440] text-[11px] font-semibold inline-flex items-center gap-1"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440] text-[11px] font-semibold inline-flex items-center gap-1"
         >
           <Heading3 className="w-3.5 h-3.5" />
         </button>
@@ -278,7 +278,7 @@ export function NoticeRichEditor({
           type="button"
           onClick={() => applyCommand("bold")}
           title="Bold"
-          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
         >
           <Bold className="w-3.5 h-3.5" />
         </button>
@@ -286,7 +286,7 @@ export function NoticeRichEditor({
           type="button"
           onClick={() => applyCommand("italic")}
           title="Italic"
-          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
         >
           <Italic className="w-3.5 h-3.5" />
         </button>
@@ -294,7 +294,7 @@ export function NoticeRichEditor({
           type="button"
           onClick={() => applyCommand("underline")}
           title="Underline"
-          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
         >
           <Underline className="w-3.5 h-3.5" />
         </button>
@@ -302,7 +302,7 @@ export function NoticeRichEditor({
           type="button"
           onClick={() => applyCommand("insertUnorderedList")}
           title="Bullet List"
-          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
         >
           <List className="w-3.5 h-3.5" />
         </button>
@@ -310,7 +310,7 @@ export function NoticeRichEditor({
           type="button"
           onClick={() => applyCommand("insertOrderedList")}
           title="Numbered List"
-          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
         >
           <ListOrdered className="w-3.5 h-3.5" />
         </button>
@@ -318,7 +318,7 @@ export function NoticeRichEditor({
           type="button"
           onClick={() => applyCommand("formatBlock", "<blockquote>")}
           title="Highlight Callout Quote"
-          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440]"
         >
           <Quote className="w-3.5 h-3.5" />
         </button>
@@ -326,7 +326,7 @@ export function NoticeRichEditor({
           type="button"
           onClick={() => applyCommand("removeFormat")}
           title="Clear Formatting"
-          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-slate-600"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-slate-600"
         >
           <RemoveFormatting className="w-3.5 h-3.5" />
         </button>
@@ -341,28 +341,28 @@ export function NoticeRichEditor({
           <button
             type="button"
             onClick={() => runTextOptimize("clean")}
-            className="px-2 py-0.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold"
+            className="px-2 py-0.5 rounded-lg border border-[#3B4FBF]/30 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold"
           >
             Clean Spacing
           </button>
           <button
             type="button"
             onClick={() => runTextOptimize("bullets")}
-            className="px-2 py-0.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold"
+            className="px-2 py-0.5 rounded-lg border border-[#3B4FBF]/30 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold"
           >
             Bullets
           </button>
           <button
             type="button"
             onClick={() => runTextOptimize("formal")}
-            className="px-2 py-0.5 rounded-[4px] border border-[#99A637]/60 bg-[#F3F5E4] hover:bg-[#99A637] text-[#010440] text-[10px] font-semibold"
+            className="px-2 py-0.5 rounded-lg border border-[#99A637]/60 bg-[#F3F5E4] hover:bg-[#99A637] text-[#010440] text-[10px] font-semibold"
           >
             Formal Frame
           </button>
           <button
             type="button"
             onClick={() => runTextOptimize("concise")}
-            className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440] text-[10px] font-semibold"
+            className="px-2 py-0.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-[#010440] text-[10px] font-semibold"
           >
             Concise
           </button>
@@ -377,7 +377,7 @@ export function NoticeRichEditor({
             key={c.token}
             type="button"
             onClick={() => insertToken(c.token)}
-            className="px-1.5 py-0.5 rounded-[4px] bg-[#F6F8FA] hover:bg-[#EEF2FF] border border-slate-200 hover:border-[#3B4FBF]/40 text-[10px] font-mono text-[#010440]"
+            className="px-1.5 py-0.5 rounded-lg bg-[#F6F8FA] hover:bg-[#EEF2FF] border border-slate-200 hover:border-[#3B4FBF]/40 text-[10px] font-mono text-[#010440]"
           >
             {c.label}
           </button>

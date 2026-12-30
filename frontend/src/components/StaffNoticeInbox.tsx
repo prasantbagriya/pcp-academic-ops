@@ -187,7 +187,7 @@ export function StaffNoticeInbox({
 
   return (
     <div className="space-y-3">
-      <div className="card-clean rounded-md p-3.5 sm:p-4 bg-white space-y-3">
+      <div className="card-clean rounded-xl p-3.5 sm:p-4 bg-white space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-[#010440] flex items-center gap-2">
@@ -204,7 +204,7 @@ export function StaffNoticeInbox({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search Ref No or title..."
-                className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
               />
             </div>
           )}
@@ -240,7 +240,7 @@ export function StaffNoticeInbox({
                 !items[0]?.recipient_user_id &&
                 !penaltySummary.entries[0]?.recipient_user_id
               }
-              className="text-[10px] font-semibold px-2.5 py-1.5 sm:py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/40 text-[#010440] disabled:opacity-45 min-h-[34px] sm:min-h-0"
+              className="text-[10px] font-semibold px-2.5 py-1.5 sm:py-0.5 rounded-lg border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/40 text-[#010440] disabled:opacity-45 min-h-[34px] sm:min-h-0"
             >
               CL Statement PDF
             </button>
@@ -251,7 +251,7 @@ export function StaffNoticeInbox({
       {banner && (
         <div
           role={banner.type === "err" ? "alert" : "status"}
-          className={`px-3 py-2 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
+          className={`px-3 py-2 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 ${
             banner.type === "ok"
               ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
               : "bg-rose-50 border-rose-200 text-rose-800"
@@ -267,7 +267,7 @@ export function StaffNoticeInbox({
       {busy && items.length === 0 ? (
         <LoadingState label="Loading official notices..." compact />
       ) : filtered.length === 0 ? (
-        <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500 bg-white">
+        <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500 bg-white">
           {query.trim() ? "No notices match your search." : "No official notices issued to your account yet."}
         </div>
       ) : (

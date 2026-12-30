@@ -82,7 +82,7 @@ function PromptConfirmDialogInner({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#010440]/30 backdrop-blur-[2px] p-4"
       onClick={() => {
         if (!busy) onClose();
       }}
@@ -91,21 +91,23 @@ function PromptConfirmDialogInner({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-md rounded-[4px] bg-white border border-[#ccd3d9] shadow-xl overflow-hidden"
+        className="w-full max-w-md rounded-2xl popover-surface overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 px-4 py-3 bg-[#F6F8FA] border-b border-[#ccd3d9]">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertTriangle
-              className={`w-4 h-4 shrink-0 ${
+        <div className="flex items-center justify-between gap-3 px-5 py-4 bg-white border-b border-[#CCD3D9]/55">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${
                 tone === "danger"
-                  ? "text-rose-600"
+                  ? "bg-rose-50 text-rose-600"
                   : tone === "warning"
-                    ? "text-amber-600"
-                    : "text-[#3B4FBF]"
+                    ? "bg-amber-50 text-amber-700"
+                    : "bg-[#3B4FBF]/[0.09] text-[#3B4FBF]"
               }`}
-            />
-            <h2 id={titleId} className="text-sm font-bold text-[#010440] truncate">
+            >
+              <AlertTriangle className="w-4 h-4" />
+            </span>
+            <h2 id={titleId} className="text-[15px] font-semibold text-[#010440] truncate">
               {config.title}
             </h2>
           </div>
@@ -114,7 +116,7 @@ function PromptConfirmDialogInner({
             disabled={busy}
             onClick={onClose}
             aria-label="Close dialog"
-            className="text-slate-500 hover:text-slate-800 disabled:opacity-50"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 text-slate-400 hover:text-[#010440] hover:bg-[#F1F4F7] disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -139,7 +141,7 @@ function PromptConfirmDialogInner({
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder={config.inputPlaceholder ?? "Enter details..."}
-                className="w-full rounded-[4px] border border-[#ccd3d9] px-2.5 py-2 text-xs text-[#010440] focus:outline-none focus:border-[#3B4FBF]"
+                className="w-full rounded-lg border border-[#ccd3d9] px-2.5 py-2 text-xs text-[#010440] focus:outline-none focus:border-[#3B4FBF]"
                 onKeyDown={(e) => {
                   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isInvalid && !busy) {
                     e.preventDefault();
@@ -160,7 +162,7 @@ function PromptConfirmDialogInner({
               type="button"
               disabled={busy}
               onClick={onClose}
-              className="px-3 py-1.5 rounded-[4px] border border-[#ccd3d9] bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg border border-[#ccd3d9] bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50"
             >
               {config.cancelLabel ?? "Cancel"}
             </button>
@@ -168,7 +170,7 @@ function PromptConfirmDialogInner({
               type="submit"
               autoFocus={config.mode === "confirm"}
               disabled={busy || isInvalid}
-              className={`px-3.5 py-1.5 rounded-[4px] text-xs font-semibold disabled:opacity-50 ${confirmClasses}`}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50 ${confirmClasses}`}
             >
               {busy ? "Working..." : (config.confirmLabel ?? "Confirm")}
             </button>

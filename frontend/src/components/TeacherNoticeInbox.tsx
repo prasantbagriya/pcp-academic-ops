@@ -215,7 +215,7 @@ export function TeacherNoticeInbox({
   return (
     <div className="space-y-3">
       {/* Compact Header & Summary Counts */}
-      <div className="card-clean rounded-md p-3.5 sm:p-4 bg-white space-y-3 overflow-hidden min-w-0">
+      <div className="card-clean rounded-xl p-3.5 sm:p-4 bg-white space-y-3 overflow-hidden min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 min-w-0">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-[#010440] flex items-center gap-2">
@@ -225,16 +225,16 @@ export function TeacherNoticeInbox({
             <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
           </div>
           <div className="flex flex-nowrap items-center gap-1.5 text-[11px] font-semibold max-w-full overflow-x-auto ocs-scroll shrink-0">
-            <span className="px-2.5 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] whitespace-nowrap shrink-0">
+            <span className="px-2.5 py-1 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[#010440] whitespace-nowrap shrink-0">
               Total: {counts.all}
             </span>
             {counts.action > 0 && (
-              <span className="px-2.5 py-1 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF] whitespace-nowrap shrink-0">
+              <span className="px-2.5 py-1 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF] whitespace-nowrap shrink-0">
                 Open: {counts.action}
               </span>
             )}
             {counts.objection > 0 && (
-              <span className="px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-950 whitespace-nowrap shrink-0">
+              <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 whitespace-nowrap shrink-0">
                 Pending AH: {counts.objection}
               </span>
             )}
@@ -260,9 +260,9 @@ export function TeacherNoticeInbox({
                   key={chip.id}
                   type="button"
                   onClick={() => setFilter(chip.id)}
-                  className={`px-2 py-1 sm:px-2.5 rounded-[4px] text-[10.5px] sm:text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 btn-tactile ${
+                  className={`px-2 py-1 sm:px-2.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 btn-tactile ${
                     filter === chip.id
-                      ? "bg-[#010440] text-white border-[#010440]"
+                      ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                       : chip.id === "action" && counts.action > 0
                         ? "bg-[#EEF2FF] text-[#3B4FBF] border-[#3B4FBF]/35"
                         : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/40"
@@ -281,7 +281,7 @@ export function TeacherNoticeInbox({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search Ref No or title..."
-                  className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] focus:outline-none"
+                  className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] focus:outline-none"
                 />
               </div>
             )}
@@ -291,7 +291,7 @@ export function TeacherNoticeInbox({
 
       {banner && (
         <div
-          className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
+          className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 ${
             banner.type === "ok"
               ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
               : "bg-rose-50 border-rose-200 text-rose-800"
@@ -307,11 +307,11 @@ export function TeacherNoticeInbox({
       {busy && items.length === 0 ? (
         <LoadingState label="Loading your official notices..." compact />
       ) : items.length === 0 ? (
-        <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500 bg-white">
+        <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500 bg-white">
           No official notices or disciplinary circulars have been issued to your profile yet.
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="card-clean rounded-md p-6 text-center text-xs text-slate-500 bg-white">
+        <div className="card-clean rounded-xl p-6 text-center text-xs text-slate-500 bg-white">
           No notices match the selected filter.
         </div>
       ) : (

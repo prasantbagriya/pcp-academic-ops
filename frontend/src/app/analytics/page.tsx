@@ -235,12 +235,12 @@ export default function AnalyticsPage() {
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="flex-1 xl:flex-none px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            className="flex-1 xl:flex-none px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] tabular-nums"
           />
           <button
             type="button"
             onClick={() => void downloadExcelExport(date)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
           >
             <Download className="w-3.5 h-3.5" />
             Export .xlsx
@@ -249,7 +249,7 @@ export default function AnalyticsPage() {
       }
     >
       {loadErr && (
-        <div role="alert" className="mb-4 p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+        <div role="alert" className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
           {loadErr}
         </div>
       )}
@@ -286,7 +286,7 @@ export default function AnalyticsPage() {
         </div>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 card-clean rounded-md px-4 py-2.5 bg-[#F6F8FA]">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 card-clean rounded-xl px-4 py-2.5 bg-[#F6F8FA]">
         <div className="text-xs font-semibold text-[#010440]">
           Teacher correction approvals and formal email/PDF notices have dedicated workspaces:
         </div>
@@ -295,7 +295,7 @@ export default function AnalyticsPage() {
             href="/resolutions"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/resolutions", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] whitespace-nowrap shrink-0 btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] whitespace-nowrap shrink-0 btn-tactile"
           >
             <Flag className="w-3.5 h-3.5" />
             Resolution Queue
@@ -304,7 +304,7 @@ export default function AnalyticsPage() {
             href="/notices"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/notices", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
           >
             <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Notices &amp; PDF Dispatch
@@ -313,7 +313,7 @@ export default function AnalyticsPage() {
             href="/reports"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/reports", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
             Cross-Wing Travel Report
@@ -322,7 +322,7 @@ export default function AnalyticsPage() {
       </div>
 
       {analytics?.wing_break_analysis?.summary && (
-        <div className="mb-4 card-clean rounded-lg p-3.5 bg-white grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+        <div className="mb-4 card-clean rounded-xl p-3.5 bg-white grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
           <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
             <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#4B71BF]" /> Live Class Time
@@ -368,7 +368,7 @@ export default function AnalyticsPage() {
       )}
 
       {analytics && (
-        <div className="card-clean rounded-lg p-4 mb-5">
+        <div className="card-clean rounded-xl p-4 mb-5">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold text-[#010440]">
               Campus Execution Attribution Breakdown ({date})
@@ -438,7 +438,7 @@ export default function AnalyticsPage() {
         </div>
       )}
 
-      <div className="card-clean rounded-lg overflow-hidden">
+      <div className="card-clean rounded-xl overflow-hidden">
         <ResponsiveTabs
           variant="underline"
           activeId={tab}

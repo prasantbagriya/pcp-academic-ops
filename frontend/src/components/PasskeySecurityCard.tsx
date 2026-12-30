@@ -184,7 +184,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
   }
 
   return (
-    <section className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-4">
+    <section className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
         <div>
           <h3 className="text-sm font-bold text-[#010440] flex items-center gap-1.5">
@@ -204,7 +204,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
 
       {msg && (
         <div
-          className={`px-3 py-2 rounded-[4px] border text-xs font-semibold ${
+          className={`px-3 py-2 rounded-lg border text-xs font-semibold ${
             msg.type === "ok"
               ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
               : "bg-rose-50 border-rose-200 text-rose-800"
@@ -234,7 +234,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
             type="button"
             disabled={nativeBioBusy || (!nativeBioAvailable && !nativeBioEnabled)}
             onClick={() => void handleToggleMobileLock()}
-            className={`min-h-[36px] px-3.5 py-1.5 rounded-[4px] text-xs font-semibold border-0 btn-tactile disabled:opacity-50 ${
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border-0 btn-tactile disabled:opacity-50 ${
               nativeBioEnabled
                 ? "bg-[#99A637] text-[#010440]"
                 : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
@@ -267,7 +267,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
             onChange={(e) => setDeviceName(e.target.value)}
             placeholder="Device name (e.g. My Android Phone)"
             aria-label="Passkey device name"
-            className="px-3 py-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
+            className="px-3 py-2 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
           />
           <input
             type="password"
@@ -277,12 +277,12 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="Current password (required)"
             aria-label="Current password to register passkey"
-            className="px-3 py-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
+            className="px-3 py-2 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
           />
           <button
             type="submit"
             disabled={busy || !confirmPassword || Boolean(loadError)}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60 whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             {busy ? "Waiting for device..." : "Add Passkey / Fingerprint"}
@@ -353,7 +353,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
                 type="button"
                 disabled={busy}
                 onClick={() => setPendingDelete(pk)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Remove

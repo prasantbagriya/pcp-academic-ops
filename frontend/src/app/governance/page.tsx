@@ -1197,7 +1197,7 @@ export default function GovernancePage() {
                   aria-selected={active}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 sm:py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile min-w-0 ${
+                  className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border text-xs font-semibold btn-tactile min-w-0 ${
                     active
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                       : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -1207,7 +1207,7 @@ export default function GovernancePage() {
                   <span className="truncate">{t.label}</span>
                   {t.badge !== undefined && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold tabular-nums leading-none shrink-0 ${
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums leading-none shrink-0 ${
                         active
                           ? "bg-white/20 text-white"
                           : t.tone === "rose"
@@ -1232,7 +1232,7 @@ export default function GovernancePage() {
         {banner && (
           <div
             role={banner.type === "err" ? "alert" : "status"}
-            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
+            className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                 : "bg-rose-50 border-rose-200 text-rose-800"
@@ -1250,7 +1250,7 @@ export default function GovernancePage() {
               type="button"
               onClick={() => setBanner(null)}
               aria-label="Dismiss notification"
-              className="p-0.5 rounded-[3px] text-slate-600 hover:text-[#010440] hover:bg-black/5 shrink-0"
+              className="p-0.5 rounded-md text-slate-600 hover:text-[#010440] hover:bg-black/5 shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1364,7 +1364,7 @@ export default function GovernancePage() {
                     key={viewId}
                     type="button"
                     onClick={() => setDspView(viewId)}
-                    className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                       dspView === viewId
                         ? "bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/30"
                         : "text-slate-600 hover:text-[#010440] border border-transparent"
@@ -1387,7 +1387,7 @@ export default function GovernancePage() {
               <div className="space-y-4">
                 {/* Action Priority 1: Teacher-Submitted Plans Pending Approval */}
                 {pendingDspPlans.length > 0 && (
-                  <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
+                  <div className="card-clean rounded-xl bg-white overflow-hidden border border-amber-300">
                     <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                       <span>Pending Teacher-Submitted Plans ({pendingDspPlans.length})</span>
                       <span className="text-[10px] font-medium">Approve to activate auto-tracking</span>
@@ -1429,14 +1429,14 @@ export default function GovernancePage() {
                                     <button
                                       type="button"
                                       onClick={() => void handleApproveDsp(p.id)}
-                                      className="px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                                      className="px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
                                     >
                                       Approve
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => handleArchiveDsp(p.id, `${p.batch_display} · ${p.subject}`)}
-                                      className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
                                     >
                                       Archive
                                     </button>
@@ -1453,7 +1453,7 @@ export default function GovernancePage() {
 
                 {/* Action Priority 2: Pending Teacher Revision Requests */}
                 {pendingChangeReqs.length > 0 && (
-                  <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
+                  <div className="card-clean rounded-xl bg-white overflow-hidden border border-amber-300">
                     <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold">
                       Teacher Revision Requests — Action Needed ({pendingChangeReqs.length})
                     </div>
@@ -1477,14 +1477,14 @@ export default function GovernancePage() {
                               <button
                                 type="button"
                                 onClick={() => void handleReviewChangeRequest(rq.id, "APPROVED")}
-                                className="px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                                className="px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
                               >
                                 Approve
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void handleReviewChangeRequest(rq.id, "REJECTED")}
-                                className="px-2.5 py-1 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
+                                className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
                               >
                                 Reject
                               </button>
@@ -1497,14 +1497,14 @@ export default function GovernancePage() {
                 )}
 
                 {/* Main Batch Plan Progress Table */}
-                <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="card-clean rounded-xl bg-white overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                     <span>Batch Plan Progress ({filteredDspAdherence.length}{filteredDspAdherence.length !== dspAdherence.length ? ` of ${dspAdherence.length}` : ""})</span>
                     {canCreateDsp && (
                       <button
                         type="button"
                         onClick={() => openNewDspDrawer("BATCH")}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         New Batch Plan
@@ -1520,14 +1520,14 @@ export default function GovernancePage() {
                         value={dspSearch}
                         onChange={(e) => setDspSearch(e.target.value)}
                         placeholder="Search batch, subject, teacher, wing..."
-                        className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
+                        className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
                       />
                     </div>
                     <select
                       aria-label="Filter batch plan status"
                       value={dspStatusFilter}
                       onChange={(e) => setDspStatusFilter(e.target.value as DspStatusFilter)}
-                      className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+                      className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold text-[#010440]"
                     >
                       <option value="ALL">All Statuses</option>
                       <option value="ALERT">Behind / Flagged ({dspAlertCount})</option>
@@ -1566,7 +1566,7 @@ export default function GovernancePage() {
                                 <div className="font-semibold text-[#010440]">
                                   {row.batch_display} · {row.subject}
                                   {planMeta?.class_label && (
-                                    <span className="ml-1.5 px-1.5 py-0.5 rounded-[4px] bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                    <span className="ml-1.5 px-1.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-semibold">
                                       {planMeta.class_label}
                                     </span>
                                   )}
@@ -1608,7 +1608,7 @@ export default function GovernancePage() {
                               </td>
                               <td className="px-3 py-2">
                                 <span
-                                  className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border whitespace-nowrap ${
                                     flagged > 0 || row.status === "BEHIND"
                                       ? "bg-rose-50 border-rose-200 text-rose-800"
                                       : pct >= 100 || row.status === "COMPLETED"
@@ -1636,7 +1636,7 @@ export default function GovernancePage() {
                                     setTopicFilter("ALL");
                                     setInspectPlanId(row.id);
                                   }}
-                                  className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                                  className="px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
                                 >
                                   Topics
                                 </button>
@@ -1646,14 +1646,14 @@ export default function GovernancePage() {
                                       type="button"
                                       title="Recompute expected timeline from actual sessions"
                                       onClick={() => void handleRecomputeDsp(row.id)}
-                                      className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
+                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
                                     >
                                       Sync
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => handleArchiveDsp(row.id, `${row.batch_display} · ${row.subject}`)}
-                                      className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
                                     >
                                       Archive
                                     </button>
@@ -1674,7 +1674,7 @@ export default function GovernancePage() {
                                       <button
                                         type="button"
                                         onClick={() => openNewDspDrawer("BATCH")}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
                                       >
                                         <Plus className="w-3.5 h-3.5" />
                                         Create Batch Plan
@@ -1684,7 +1684,7 @@ export default function GovernancePage() {
                                       <button
                                         type="button"
                                         onClick={() => setDspView("masters")}
-                                        className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-[11px] font-semibold hover:border-[#3B4FBF]"
+                                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[#010440] text-[11px] font-semibold hover:border-[#3B4FBF]"
                                       >
                                         Assign from Master Plans ({masterPlans.length})
                                       </button>
@@ -1704,7 +1704,7 @@ export default function GovernancePage() {
 
                 {/* Collapsible Revision Request History */}
                 {resolvedChangeReqs.length > 0 && (
-                  <div className="card-clean rounded-md bg-white overflow-hidden">
+                  <div className="card-clean rounded-xl bg-white overflow-hidden">
                     <button
                       type="button"
                       onClick={() => setShowResolvedReqs((v) => !v)}
@@ -1726,7 +1726,7 @@ export default function GovernancePage() {
                                 {rq.faculty_code} · {rq.request_type} (+{rq.requested_extra_sessions}s): {rq.reason}
                               </div>
                             </div>
-                            <span className="px-1.5 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-bold text-slate-700 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[10px] font-bold text-slate-700 shrink-0">
                               {rq.status}
                             </span>
                           </div>
@@ -1740,7 +1740,7 @@ export default function GovernancePage() {
 
             {/* SUB-VIEW 2: MASTER LECTURE PLANS */}
             {dspView === "masters" && (
-              <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5">
                     <BookOpen className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1754,7 +1754,7 @@ export default function GovernancePage() {
                     <button
                       type="button"
                       onClick={() => openNewDspDrawer("MASTER")}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       New Master Plan
@@ -1771,7 +1771,7 @@ export default function GovernancePage() {
                         value={masterSearch}
                         onChange={(e) => setMasterSearch(e.target.value)}
                         placeholder="Search class, subject, title, wing..."
-                        className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-xs text-[#010440]"
+                        className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-xs text-[#010440]"
                       />
                     </div>
                   </div>
@@ -1793,7 +1793,7 @@ export default function GovernancePage() {
                         <tr key={mp.id} className="hover:bg-[#F6F8FA]/60">
                           <td className="px-3 py-2 font-mono font-bold">{mp.campus_code}</td>
                           <td className="px-3 py-2">
-                            <span className="inline-flex px-1.5 py-0.5 mr-1.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF] text-[10px] font-bold">
+                            <span className="inline-flex px-1.5 py-0.5 mr-1.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF] text-[10px] font-bold">
                               {mp.class_label || "General"}
                             </span>
                             <span className="font-bold text-[#010440]">{mp.subject}</span>
@@ -1818,7 +1818,7 @@ export default function GovernancePage() {
                                 setTopicFilter("ALL");
                                 setInspectPlanId(mp.id);
                               }}
-                              className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-[#010440] hover:border-[#3B4FBF]"
+                              className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#010440] hover:border-[#3B4FBF]"
                             >
                               Topics
                             </button>
@@ -1830,7 +1830,7 @@ export default function GovernancePage() {
                                     setAssignMasterPlan(mp);
                                     setAssignRows([{ batch_display: "", owner_faculty_id: "", start_date: mp.start_date || todayIst }]);
                                   }}
-                                  className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                                  className="px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
                                 >
                                   Assign Batch
                                 </button>
@@ -1844,7 +1844,7 @@ export default function GovernancePage() {
                                     setAddLecSessions("1");
                                     setAddLecAutoSync(true);
                                   }}
-                                  className="px-2 py-1 rounded-[4px] border border-[#99A637] bg-[#99A637]/15 text-[#495113] text-[11px] font-semibold"
+                                  className="px-2 py-1 rounded-lg border border-[#99A637] bg-[#99A637]/15 text-[#495113] text-[11px] font-semibold"
                                 >
                                   + Lecture
                                 </button>
@@ -1852,7 +1852,7 @@ export default function GovernancePage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleSyncMasterPlan(mp.id)}
-                                    className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
+                                    className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
                                     title="Push newly added master lectures to linked batches without overwriting progress"
                                   >
                                     Sync Linked
@@ -1861,7 +1861,7 @@ export default function GovernancePage() {
                                 <button
                                   type="button"
                                   onClick={() => handleArchiveDsp(mp.id, mp.title)}
-                                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
                                 >
                                   Archive
                                 </button>
@@ -1880,7 +1880,7 @@ export default function GovernancePage() {
                                   <button
                                     type="button"
                                     onClick={() => openNewDspDrawer("MASTER")}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold"
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
                                     New Master Plan
@@ -1901,7 +1901,7 @@ export default function GovernancePage() {
 
             {/* SUB-VIEW 3: SUBJECT COMPARISON REPORT */}
             {dspView === "comparison" && (
-              <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                   <span>Subject Comparison Report ({filteredComparisonGroups.length})</span>
                   {subjectComparisonGroups.length > 0 && (
@@ -1910,7 +1910,7 @@ export default function GovernancePage() {
                         aria-label="Filter comparison subject"
                         value={compSubjectFilter}
                         onChange={(e) => setCompSubjectFilter(e.target.value)}
-                        className="w-full sm:w-auto px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border border-slate-200"
+                        className="w-full sm:w-auto px-2 py-1 rounded-lg bg-white text-[#010440] font-semibold border border-slate-200"
                       >
                         <option value="ALL">All Subjects</option>
                         {compSubjects.map((s) => (
@@ -1921,7 +1921,7 @@ export default function GovernancePage() {
                         aria-label="Filter comparison class"
                         value={compClassFilter}
                         onChange={(e) => setCompClassFilter(e.target.value)}
-                        className="w-full sm:w-auto px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border border-slate-200"
+                        className="w-full sm:w-auto px-2 py-1 rounded-lg bg-white text-[#010440] font-semibold border border-slate-200"
                       >
                         <option value="ALL">All Classes</option>
                         {compClasses.map((c) => (
@@ -1943,7 +1943,7 @@ export default function GovernancePage() {
                       <div key={grp.group_key} className="p-3.5 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="font-mono font-bold px-1.5 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
+                            <span className="font-mono font-bold px-1.5 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                               {grp.campus_code}
                             </span>
                             <span className="font-bold text-[#010440]">
@@ -1951,7 +1951,7 @@ export default function GovernancePage() {
                             </span>
                             <span className="text-slate-500">{grp.title}</span>
                             {grp.is_linked_to_master && (
-                              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#495113] text-[10px] font-bold">
+                              <span className="px-1.5 py-0.5 rounded-lg bg-[#99A637]/20 border border-[#99A637] text-[#495113] text-[10px] font-bold">
                                 Master Plan
                               </span>
                             )}
@@ -1967,11 +1967,11 @@ export default function GovernancePage() {
                           </div>
                         </div>
                         {grp.batches.length === 0 ? (
-                          <div className="text-[11px] text-slate-500 px-2.5 py-2 bg-[#F6F8FA] rounded-[4px]">
+                          <div className="text-[11px] text-slate-500 px-2.5 py-2 bg-[#F6F8FA] rounded-lg">
                             No batches linked yet — open Master Plans to assign batches.
                           </div>
                         ) : (
-                          <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                          <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-lg">
                             <table className="w-full text-[11px] text-left tabular-nums">
                               <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
                                 <tr>
@@ -2024,7 +2024,7 @@ export default function GovernancePage() {
                                     </td>
                                     <td className="px-2.5 py-1.5">
                                       <span
-                                        className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                        className={`px-1.5 py-0.5 rounded-lg border text-[10px] font-bold ${
                                           b.status === "BEHIND"
                                             ? "bg-rose-50 border-rose-200 text-rose-800"
                                             : b.status === "COMPLETED"
@@ -2110,7 +2110,7 @@ export default function GovernancePage() {
             </div>
 
             {/* Compact Horizontal Monthly CL Run Bar */}
-            <div className="card-clean rounded-md bg-white overflow-hidden">
+            <div className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center gap-1.5">
                 Monthly CL Deduction Run
                 <InfoHint
@@ -2125,7 +2125,7 @@ export default function GovernancePage() {
                     type="month"
                     value={billingMonth}
                     onChange={(e) => setBillingMonth(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
                   />
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer md:pt-4">
@@ -2140,13 +2140,13 @@ export default function GovernancePage() {
                   <button
                     type="button"
                     onClick={() => void handleGenerateMonthly()}
-                    className="px-3.5 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                    className="px-3.5 py-2 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
                   >
                     Generate {billingMonth} Ledger
                   </button>
                   <Link
                     href="/ca"
-                    className="inline-flex items-center justify-center px-3 py-2 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                    className="inline-flex items-center justify-center px-3 py-2 rounded-lg border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
                   >
                     Review in CA →
                   </Link>
@@ -2155,7 +2155,7 @@ export default function GovernancePage() {
             </div>
 
             {monthlyLedgers.length > 0 && (
-              <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                   Monthly Statements ({billingMonth})
                 </div>
@@ -2189,7 +2189,7 @@ export default function GovernancePage() {
                             <button
                               type="button"
                               onClick={() => void downloadClNoticePdf(l.id, l.faculty_code, billingMonth)}
-                              className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold"
+                              className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold"
                             >
                               PDF
                             </button>
@@ -2203,7 +2203,7 @@ export default function GovernancePage() {
             )}
 
             {pendingPenalties.length > 0 && (
-              <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
+              <div className="card-clean rounded-xl bg-white overflow-hidden border border-amber-300">
                 <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                   <span>Pending Academic Head Approval ({pendingPenalties.length})</span>
                   <span className="text-[10px] font-normal">Hidden from teacher ledger &amp; CL until approved</span>
@@ -2220,10 +2220,10 @@ export default function GovernancePage() {
                           <span className="font-bold text-[#010440]">
                             {pe.faculty_code} · {pe.faculty_name}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded-[4px] bg-amber-100 text-amber-950 text-[10px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded-lg bg-amber-100 text-amber-950 text-[10px] font-bold">
                             {pe.source}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 font-mono text-[10px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-mono text-[10px] font-bold">
                             +{pe.total_points} pt
                           </span>
                         </div>
@@ -2247,7 +2247,7 @@ export default function GovernancePage() {
                         {pe.notice_reply_status === "OBJECTION_PENDING" ? (
                           <Link
                             href="/notices"
-                            className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                            className="px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
                           >
                             Decide in Notices
                           </Link>
@@ -2256,7 +2256,7 @@ export default function GovernancePage() {
                             <button
                               type="button"
                               onClick={() => void handleApprovePenalty(pe.id, false)}
-                              className="px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                              className="px-3 py-1.5 rounded-lg bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
                             >
                               Approve Only
                             </button>
@@ -2264,7 +2264,7 @@ export default function GovernancePage() {
                               <button
                                 type="button"
                                 onClick={() => void handleApprovePenalty(pe.id, true)}
-                                className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                                className="px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
                               >
                                 Approve + Notice
                               </button>
@@ -2274,7 +2274,7 @@ export default function GovernancePage() {
                         <button
                           type="button"
                           onClick={() => void handleRejectPenalty(pe.id)}
-                          className="px-2.5 py-1.5 rounded-[4px] border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
+                          className="px-2.5 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
                         >
                           Reject
                         </button>
@@ -2285,7 +2285,7 @@ export default function GovernancePage() {
               </div>
             )}
 
-            <div className="card-clean rounded-md bg-white overflow-hidden">
+            <div className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>Fault Entries ({filteredPenaltyEntries.length}{filteredPenaltyEntries.length !== penaltyEntries.length ? ` of ${penaltyEntries.length}` : ""})</span>
                 <span className="text-[11px] font-normal text-slate-500">All approved, pending &amp; waived entries</span>
@@ -2299,14 +2299,14 @@ export default function GovernancePage() {
                     value={penaltySearch}
                     onChange={(e) => setPenaltySearch(e.target.value)}
                     placeholder="Search faculty, rule, source, notice..."
-                    className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
+                    className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
                   />
                 </div>
                 <select
                   aria-label="Filter fault entry status"
                   value={penaltyStatusFilter}
                   onChange={(e) => setPenaltyStatusFilter(e.target.value as PenaltyStatusFilter)}
-                  className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+                  className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold text-[#010440]"
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="PENDING_APPROVAL">Pending ({pendingPenalties.length})</option>
@@ -2351,7 +2351,7 @@ export default function GovernancePage() {
                         <td className="px-3 py-2 font-mono font-bold">+{pe.total_points}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
                           <span
-                            className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-bold ${
+                            className={`px-1.5 py-0.5 rounded-lg text-[10px] font-bold ${
                               pe.status === "ACTIVE"
                                 ? "bg-[#F3F5E4] text-[#4E5A14]"
                                 : pe.status === "PENDING_APPROVAL"
@@ -2368,7 +2368,7 @@ export default function GovernancePage() {
                               {pe.notice_reply_status === "OBJECTION_PENDING" ? (
                                 <Link
                                   href="/notices"
-                                  className="px-2 py-1 rounded-[4px] bg-[#3B4FBF] text-white text-[10px] font-semibold"
+                                  className="px-2 py-1 rounded-lg bg-[#3B4FBF] text-white text-[10px] font-semibold"
                                 >
                                   Review Notice
                                 </Link>
@@ -2377,7 +2377,7 @@ export default function GovernancePage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleApprovePenalty(pe.id, false)}
-                                    className="px-2 py-1 rounded-[4px] bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[10px] font-bold"
+                                    className="px-2 py-1 rounded-lg bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[10px] font-bold"
                                   >
                                     Approve
                                   </button>
@@ -2385,7 +2385,7 @@ export default function GovernancePage() {
                                     <button
                                       type="button"
                                       onClick={() => void handleApprovePenalty(pe.id, true)}
-                                      className="px-2 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold"
+                                      className="px-2 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold"
                                     >
                                       + Notice
                                     </button>
@@ -2395,7 +2395,7 @@ export default function GovernancePage() {
                               <button
                                 type="button"
                                 onClick={() => void handleRejectPenalty(pe.id)}
-                                className="px-2 py-1 rounded-[4px] border border-rose-300 bg-rose-50 text-rose-800 text-[10px] font-semibold"
+                                className="px-2 py-1 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 text-[10px] font-semibold"
                               >
                                 Reject
                               </button>
@@ -2407,7 +2407,7 @@ export default function GovernancePage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleGenerateNoticeForEntry(pe.id)}
-                                  className="px-2 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold"
+                                  className="px-2 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold"
                                 >
                                   Generate Notice
                                 </button>
@@ -2415,7 +2415,7 @@ export default function GovernancePage() {
                               {pe.waive_locked ? (
                                 <span
                                   title={pe.waive_lock_reason || "Month sent to CA. Waive is locked."}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-slate-100 text-slate-500 text-[10px] font-semibold cursor-not-allowed"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 text-[10px] font-semibold cursor-not-allowed"
                                 >
                                   <Lock className="w-3 h-3" />
                                   Locked (CA)
@@ -2424,7 +2424,7 @@ export default function GovernancePage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleWaivePenalty(pe.id)}
-                                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold hover:border-rose-300"
+                                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold hover:border-rose-300"
                                 >
                                   Waive
                                 </button>
@@ -2513,19 +2513,19 @@ export default function GovernancePage() {
             </div>
 
             {/* Clean Date & Floor Queue Bar */}
-            <div className="card-clean rounded-md bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="card-clean rounded-xl bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <label className="inline-flex items-center gap-2 font-semibold text-[#010440]">
                 <span>Date:</span>
                 <input
                   type="date"
                   value={leaveDate}
                   onChange={(e) => setLeaveDate(e.target.value)}
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none font-mono"
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none font-mono"
                 />
               </label>
               <Link
                 href="/floor"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
                 Assign Floor Coverage →
@@ -2533,7 +2533,7 @@ export default function GovernancePage() {
             </div>
 
             {pendingLeaves.length > 0 && (
-              <div className="card-clean rounded-md border border-amber-300 bg-amber-50/70 p-4 space-y-2.5 text-xs">
+              <div className="card-clean rounded-xl border border-amber-300 bg-amber-50/70 p-4 space-y-2.5 text-xs">
                 <div className="font-bold text-amber-950 flex items-center gap-1.5">
                   <ShieldAlert className="w-4 h-4 text-amber-700" />
                   Pending Staff Leave Request(s) — Review Required
@@ -2541,7 +2541,7 @@ export default function GovernancePage() {
                 {pendingLeaves.map((l) => (
                   <div
                     key={`pending-${l.id}`}
-                    className="p-2.5 rounded-[4px] bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2"
+                    className="p-2.5 rounded-lg bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2"
                   >
                     <div>
                       <span className="font-semibold text-[#010440]">
@@ -2558,7 +2558,7 @@ export default function GovernancePage() {
                       <button
                         type="button"
                         onClick={() => void handleLeaveStatus(l.id, "APPROVED")}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] font-bold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] font-bold"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Approve
@@ -2566,7 +2566,7 @@ export default function GovernancePage() {
                       <button
                         type="button"
                         onClick={() => void handleLeaveStatus(l.id, "REJECTED")}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold"
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         Reject
@@ -2578,7 +2578,7 @@ export default function GovernancePage() {
             )}
 
             {(uncoveredTeacherSlots.length > 0 || coveredTeacherSlots.length > 0) && (
-              <div className="card-clean rounded-md border border-amber-300 bg-white overflow-hidden text-xs">
+              <div className="card-clean rounded-xl border border-amber-300 bg-white overflow-hidden text-xs">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                   <span>
                     Teacher Leave Slot Substitutions ({uncoveredTeacherSlots.length} Uncovered ·{" "}
@@ -2595,7 +2595,7 @@ export default function GovernancePage() {
                         <div className="font-semibold text-[#010440]">
                           <span className="font-mono">{slot.time_key}</span> · {slot.faculty_code} —{" "}
                           {slot.faculty_name}{" "}
-                          <span className="px-1.5 py-0.5 rounded-[4px] bg-rose-100 text-rose-800 text-[10px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-bold">
                             ON LEAVE ({slot.leave_type})
                           </span>
                         </div>
@@ -2612,7 +2612,7 @@ export default function GovernancePage() {
                           onChange={(e) =>
                             setSlotSubMap((prev) => ({ ...prev, [slot.slot_id]: Number(e.target.value) }))
                           }
-                          className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white min-w-[190px]"
+                          className="px-2 py-1 border border-slate-200 rounded-lg bg-white min-w-[190px]"
                         >
                           <option value={0}>Select substitute teacher...</option>
                           {(meta?.faculty || [])
@@ -2626,7 +2626,7 @@ export default function GovernancePage() {
                         <button
                           type="button"
                           onClick={() => void handleAssignSlotSubstitute(slot)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold"
                         >
                           <UserCheck className="w-3.5 h-3.5" />
                           Assign Sub
@@ -2653,7 +2653,7 @@ export default function GovernancePage() {
                       <button
                         type="button"
                         onClick={() => void handleAssignSlotSubstitute(slot, null)}
-                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold"
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold"
                       >
                         Clear Sub
                       </button>
@@ -2664,7 +2664,7 @@ export default function GovernancePage() {
             )}
 
             {uncovered.length > 0 && (
-              <div className="card-clean rounded-md border border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
+              <div className="card-clean rounded-xl border border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
                 <div className="font-bold text-rose-900 flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4" />
                   Uncovered Floor Manager Leave(s) ({uncovered.length})
@@ -2672,13 +2672,13 @@ export default function GovernancePage() {
                 {uncovered.map((item) => (
                   <div
                     key={item.leave_id}
-                    className="p-2.5 rounded-[4px] bg-white border border-rose-200 flex flex-wrap items-center justify-between gap-2"
+                    className="p-2.5 rounded-lg bg-white border border-rose-200 flex flex-wrap items-center justify-between gap-2"
                   >
                     <div>
                       <strong>{item.floor_user_name}</strong> ({item.building_code || "Building"} ·{" "}
                       {item.assigned_floor}) is on leave on <span className="font-mono">{item.leave_date}</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-[4px] bg-rose-100 text-rose-800 text-[10px] font-bold">
+                    <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-bold">
                       Needs Coverage
                     </span>
                   </div>
@@ -2687,7 +2687,7 @@ export default function GovernancePage() {
             )}
 
             {uncoveredStaffLeaves.length > 0 && (
-              <div className="card-clean rounded-md border border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
+              <div className="card-clean rounded-xl border border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
                 <div className="font-bold text-rose-900 flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4" />
                   Uncovered Scheduler / Building Incharge Leave(s) — Backup Delegation
@@ -2695,7 +2695,7 @@ export default function GovernancePage() {
                 {uncoveredStaffLeaves.map((item) => (
                   <div
                     key={`staff-uncov-${item.leave_id}`}
-                    className="p-2.5 rounded-[4px] bg-white border border-rose-200 flex flex-wrap items-center justify-between gap-2"
+                    className="p-2.5 rounded-lg bg-white border border-rose-200 flex flex-wrap items-center justify-between gap-2"
                   >
                     <div>
                       <strong>{item.user_name}</strong> ({item.role_label} · {item.campus_code || "Wing"}
@@ -2709,7 +2709,7 @@ export default function GovernancePage() {
                         onChange={(e) =>
                           setStaffReplMap((prev) => ({ ...prev, [item.user_id]: Number(e.target.value) }))
                         }
-                        className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                        className="px-2 py-1 border border-slate-200 rounded-lg bg-white"
                       >
                         <option value={0}>Select backup staff...</option>
                         {staffUsers
@@ -2727,7 +2727,7 @@ export default function GovernancePage() {
                       <button
                         type="button"
                         onClick={() => void handleAssignStaffCoverage(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold"
                       >
                         <UserCheck className="w-3.5 h-3.5" />
                         Delegate Cover
@@ -2739,7 +2739,7 @@ export default function GovernancePage() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                   Leaves on {leaveDate} ({leaves.length})
                 </div>
@@ -2750,12 +2750,12 @@ export default function GovernancePage() {
                         <div className="font-semibold text-[#010440] flex flex-wrap items-center gap-1.5">
                           <span>{l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}</span>
                           {l.role_snapshot && (
-                            <span className="px-1.5 py-0.5 rounded-[4px] bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                            <span className="px-1.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-semibold">
                               {l.role_snapshot}
                             </span>
                           )}
                           <span
-                            className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-bold ${
+                            className={`px-1.5 py-0.5 rounded-lg text-[10px] font-bold ${
                               l.status === "APPROVED"
                                 ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                                 : l.status === "PENDING"
@@ -2782,14 +2782,14 @@ export default function GovernancePage() {
                             <button
                               type="button"
                               onClick={() => void handleLeaveStatus(l.id, "APPROVED")}
-                              className="px-2 py-0.5 rounded-[4px] bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[10px] font-bold"
+                              className="px-2 py-0.5 rounded-lg bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[10px] font-bold"
                             >
                               Approve
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleLeaveStatus(l.id, "REJECTED")}
-                              className="px-2 py-0.5 rounded-[4px] bg-rose-100 text-rose-800 text-[10px] font-bold"
+                              className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-bold"
                             >
                               Reject
                             </button>
@@ -2799,7 +2799,7 @@ export default function GovernancePage() {
                           <button
                             type="button"
                             onClick={() => void handleLeaveStatus(l.id, "CANCELLED")}
-                            className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
+                            className="px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
                           >
                             Cancel
                           </button>
@@ -2815,7 +2815,7 @@ export default function GovernancePage() {
               </div>
 
               <div className="space-y-4">
-                <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="card-clean rounded-xl bg-white overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                     Active Floor Replacements ({overrides.length})
                   </div>
@@ -2838,7 +2838,7 @@ export default function GovernancePage() {
                   </div>
                 </div>
 
-                <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="card-clean rounded-xl bg-white overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                     Active Scheduler / Building Cover Delegations ({staffOverrides.length})
                   </div>
@@ -2857,7 +2857,7 @@ export default function GovernancePage() {
                         <button
                           type="button"
                           onClick={() => handleDeactivateStaffCoverage(ov.id, `${ov.replacement_user_name} (${ov.role_type})`)}
-                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-700 hover:text-rose-700 text-[10px] font-semibold"
+                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 hover:text-rose-700 text-[10px] font-semibold"
                         >
                           Revoke
                         </button>
@@ -2933,7 +2933,7 @@ export default function GovernancePage() {
               </button>
             </div>
 
-            <div className="card-clean rounded-md bg-white overflow-hidden">
+            <div className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>Scheduler Publish Compliance ({filteredComplianceLogs.length}{filteredComplianceLogs.length !== complianceLogs.length ? ` of ${complianceLogs.length}` : ""})</span>
                 <Link href="/reports" className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap">
@@ -2949,14 +2949,14 @@ export default function GovernancePage() {
                     value={complianceSearch}
                     onChange={(e) => setComplianceSearch(e.target.value)}
                     placeholder="Search wing, date, event, details..."
-                    className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
+                    className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
                   />
                 </div>
                 <select
                   aria-label="Filter compliance status"
                   value={complianceFilter}
                   onChange={(e) => setComplianceFilter(e.target.value as ComplianceFilter)}
-                  className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+                  className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold text-[#010440]"
                 >
                   <option value="ALL">All Events</option>
                   <option value="ON_TIME">Early / On Time ({complianceSummary.onTime})</option>
@@ -2984,7 +2984,7 @@ export default function GovernancePage() {
                         <td className="px-3 py-2 font-mono">{log.schedule_date}</td>
                         <td className="px-3 py-2">
                           <span
-                            className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
                               log.event_type === "MISSED_CUTOFF"
                                 ? "bg-rose-50 border-rose-200 text-rose-800"
                                 : log.submission_status === "EARLY" || log.event_type === "PUBLISHED_ON_TIME"
@@ -3036,7 +3036,7 @@ export default function GovernancePage() {
       >
         {assignMasterPlan && (
           <form onSubmit={handleAssignMasterSubmit} className="space-y-3 text-xs">
-            <div className="p-2.5 rounded-[4px] border border-[#3B4FBF]/25 bg-[#EEF2FF]/60 text-[#010440] text-[11px]">
+            <div className="p-2.5 rounded-lg border border-[#3B4FBF]/25 bg-[#EEF2FF]/60 text-[#010440] text-[11px]">
               Clones all <strong>{assignMasterPlan.total_lectures}</strong> lecture(s) into each batch below. Every batch &amp; teacher tracks progress independently inside the Subject Comparison Report.
             </div>
             <div className="space-y-2">
@@ -3049,7 +3049,7 @@ export default function GovernancePage() {
                       (f.visible_campus_ids || []).includes(assignMasterPlan.campus_id))
                 );
                 return (
-                  <div key={`ar-${idx}`} className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-[1.2fr_1.3fr_0.9fr_auto] gap-2 items-end">
+                  <div key={`ar-${idx}`} className="p-2.5 rounded-lg border border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-[1.2fr_1.3fr_0.9fr_auto] gap-2 items-end">
                     <label className="space-y-1">
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Batch *</span>
                       <input
@@ -3059,7 +3059,7 @@ export default function GovernancePage() {
                         value={row.batch_display}
                         onChange={(e) => setAssignRows((prev) => prev.map((r, i) => i === idx ? { ...r, batch_display: e.target.value } : r))}
                         placeholder="e.g. NEET-A1"
-                        className="w-full px-2 py-1.5 border border-slate-300 rounded-[4px] bg-white"
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white"
                       />
                       <datalist id={`wing-batches-${assignMasterPlan.campus_id}`}>
                         {wingBatches.map((b) => (
@@ -3072,7 +3072,7 @@ export default function GovernancePage() {
                       <select
                         value={row.owner_faculty_id}
                         onChange={(e) => setAssignRows((prev) => prev.map((r, i) => i === idx ? { ...r, owner_faculty_id: e.target.value } : r))}
-                        className="w-full px-2 py-1.5 border border-slate-300 rounded-[4px] bg-white"
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white"
                       >
                         <option value="">-- Any / Shared --</option>
                         {wingFac.map((f) => (
@@ -3089,7 +3089,7 @@ export default function GovernancePage() {
                         required
                         value={row.start_date}
                         onChange={(e) => setAssignRows((prev) => prev.map((r, i) => i === idx ? { ...r, start_date: e.target.value } : r))}
-                        className="w-full px-2 py-1.5 border border-slate-300 rounded-[4px] bg-white tabular-nums"
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white tabular-nums"
                       />
                     </label>
                     <button
@@ -3097,7 +3097,7 @@ export default function GovernancePage() {
                       aria-label={`Remove batch row ${idx + 1}`}
                       disabled={assignRows.length <= 1}
                       onClick={() => setAssignRows((prev) => prev.filter((_, i) => i !== idx))}
-                      className="px-2 py-1.5 rounded-[4px] border border-slate-200 bg-white text-slate-500 hover:text-rose-700 disabled:opacity-40"
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-rose-700 disabled:opacity-40"
                     >
                       ×
                     </button>
@@ -3109,7 +3109,7 @@ export default function GovernancePage() {
               <button
                 type="button"
                 onClick={() => setAssignRows((prev) => [...prev, { batch_display: "", owner_faculty_id: "", start_date: assignMasterPlan.start_date || todayIst }])}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-dashed border-[#3B4FBF] text-[#3B4FBF] font-semibold"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-dashed border-[#3B4FBF] text-[#3B4FBF] font-semibold"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Another Batch Row
@@ -3117,7 +3117,7 @@ export default function GovernancePage() {
               <button
                 type="submit"
                 disabled={assignBusy}
-                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+                className="px-4 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
               >
                 {assignBusy ? "Assigning..." : `Assign ${assignRows.length} Batch(es)`}
               </button>
@@ -3144,7 +3144,7 @@ export default function GovernancePage() {
                   max={104}
                   value={addLecWeek}
                   onChange={(e) => setAddLecWeek(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] font-mono"
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
                 />
               </label>
               <label className="space-y-1">
@@ -3155,7 +3155,7 @@ export default function GovernancePage() {
                   max={30}
                   value={addLecSessions}
                   onChange={(e) => setAddLecSessions(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] font-mono"
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
                 />
               </label>
             </div>
@@ -3167,7 +3167,7 @@ export default function GovernancePage() {
                 value={addLecTopic}
                 onChange={(e) => setAddLecTopic(e.target.value)}
                 placeholder="e.g. Rotational Dynamics"
-                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px]"
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
               />
             </label>
             <label className="space-y-1 block">
@@ -3177,7 +3177,7 @@ export default function GovernancePage() {
                 value={addLecSubtopic}
                 onChange={(e) => setAddLecSubtopic(e.target.value)}
                 placeholder="e.g. Torque & Angular Momentum"
-                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px]"
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
               />
             </label>
             {addLecturePlan.is_master_plan && (
@@ -3194,7 +3194,7 @@ export default function GovernancePage() {
               <button
                 type="submit"
                 disabled={addLecBusy}
-                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+                className="px-4 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
               >
                 {addLecBusy ? "Saving..." : "Add Lecture"}
               </button>
@@ -3241,19 +3241,19 @@ export default function GovernancePage() {
             <div className="space-y-4 text-xs">
               {/* Simple KPI Summary Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div className="p-2.5 rounded-[5px] bg-[#F6F8FA] border border-slate-200">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-slate-500">Overall</div>
                   <div className="tabular-nums font-bold text-base text-[#010440]">{overallPct}%</div>
                 </div>
-                <div className="p-2.5 rounded-[5px] bg-[#99A637]/15 border border-[#99A637]/60">
+                <div className="p-2.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]/60">
                   <div className="text-[10px] font-bold uppercase text-[#495113]">Done (100%)</div>
                   <div className="tabular-nums font-bold text-base text-[#495113]">{doneCount}</div>
                 </div>
-                <div className="p-2.5 rounded-[5px] bg-[#EEF2FF] border border-[#3B4FBF]/30">
+                <div className="p-2.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30">
                   <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Running</div>
                   <div className="tabular-nums font-bold text-base text-[#3B4FBF]">{runningCount}</div>
                 </div>
-                <div className="p-2.5 rounded-[5px] bg-white border border-slate-200">
+                <div className="p-2.5 rounded-lg bg-white border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-slate-500">Pending</div>
                   <div className="tabular-nums font-bold text-base text-slate-700">{pendingCount}</div>
                 </div>
@@ -3274,7 +3274,7 @@ export default function GovernancePage() {
                       key={k}
                       type="button"
                       onClick={() => setTopicFilter(k)}
-                      className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold ${
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
                         topicFilter === k
                           ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
                           : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
@@ -3293,7 +3293,7 @@ export default function GovernancePage() {
                       setDspDrawerInitialMode("BATCH");
                       setDspDrawerOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Plan Complete · Assign Next Plan
@@ -3303,7 +3303,7 @@ export default function GovernancePage() {
 
               {/* Week-by-Week Lecture Cards */}
               {sortedWeeks.length === 0 ? (
-                <div className="p-6 text-center text-slate-500 border border-slate-200 rounded-[5px]">
+                <div className="p-6 text-center text-slate-500 border border-slate-200 rounded-lg">
                   No lectures added in this plan yet.
                 </div>
               ) : (
@@ -3314,7 +3314,7 @@ export default function GovernancePage() {
                   const wkDone = wkLecs.filter((l) => l.status === "COMPLETED" || (l.completion_pct ?? 0) >= 100).length;
                   return (
                     <div key={weekNo} className="space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[5px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                         <span className="font-bold">Week {weekNo}</span>
                         <span className="tabular-nums text-[11px]">
                           {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
@@ -3327,11 +3327,11 @@ export default function GovernancePage() {
                         return (
                           <div
                             key={lec.id}
-                            className="p-3 rounded-[6px] border border-slate-200 bg-[#F6F8FA]/50 space-y-2"
+                            className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]/50 space-y-2"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white tabular-nums font-bold text-[10px] mr-2">
+                                <span className="inline-flex px-2 py-0.5 rounded-lg bg-[#010440] text-white tabular-nums font-bold text-[10px] mr-2">
                                   L{lec.lecture_no}
                                 </span>
                                 <strong className="text-[#010440]">
@@ -3347,7 +3347,7 @@ export default function GovernancePage() {
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
                                 <span
-                                  className={`px-2 py-0.5 rounded-[4px] border tabular-nums text-[11px] font-bold ${
+                                  className={`px-2 py-0.5 rounded-lg border tabular-nums text-[11px] font-bold ${
                                     lDone
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                       : lPct > 0
@@ -3379,13 +3379,13 @@ export default function GovernancePage() {
                             )}
 
                             {(lec.actual_minutes_spent ?? 0) > (lec.planned_minutes ?? pl.default_minutes_per_lecture ?? 80) && (
-                              <div className="px-2.5 py-1 rounded-[4px] bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
+                              <div className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
                                 Extra Time Taken: +{(lec.actual_minutes_spent ?? 0) - (lec.planned_minutes ?? pl.default_minutes_per_lecture ?? 80)}m over plan ({lec.actual_minutes_spent}m / {lec.planned_minutes ?? pl.default_minutes_per_lecture ?? 80}m)
                               </div>
                             )}
 
                             {lec.remaining_subtopic && !lDone && (
-                              <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                              <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
                                 <strong>Remaining for Next Class:</strong> {lec.remaining_subtopic}
                               </div>
                             )}

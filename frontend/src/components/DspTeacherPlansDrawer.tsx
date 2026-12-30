@@ -131,7 +131,7 @@ export function DspTeacherPlansDrawer({
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
           <Link
             href={`/my-plan?faculty_id=${facultyId}`}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF] text-[#010440] text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF] text-[#010440] text-xs font-semibold"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Open Full-Page Plan
@@ -142,7 +142,7 @@ export function DspTeacherPlansDrawer({
                 type="button"
                 disabled={recomputingId === activePlan.id}
                 onClick={() => onRecompute(activePlan.id)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF] text-[#010440] font-semibold disabled:opacity-60"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF] text-[#010440] font-semibold disabled:opacity-60"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-[#3B4FBF] ${recomputingId === activePlan.id ? "animate-spin" : ""}`}
@@ -154,7 +154,7 @@ export function DspTeacherPlansDrawer({
               <button
                 type="button"
                 onClick={onOpenCreate}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-bold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-bold btn-tactile"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Lecture Plan
@@ -166,7 +166,7 @@ export function DspTeacherPlansDrawer({
         {loading ? (
           <LoadingState label="Loading teacher lecture plans..." compact />
         ) : plans.length === 0 ? (
-          <div className="p-8 rounded-[6px] border border-slate-200 bg-[#F6F8FA] text-center space-y-3">
+          <div className="p-8 rounded-lg border border-slate-200 bg-[#F6F8FA] text-center space-y-3">
             <BookOpenCheck className="w-7 h-7 text-[#3B4FBF] mx-auto" />
             <div className="text-sm font-bold text-[#010440] inline-flex items-center justify-center gap-1.5">
               <span>No Lecture Plan assigned to {facultyCode} yet</span>
@@ -179,7 +179,7 @@ export function DspTeacherPlansDrawer({
               <button
                 type="button"
                 onClick={onOpenCreate}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white font-bold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white font-bold btn-tactile"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Create First Lecture Plan for {facultyCode}
@@ -187,7 +187,7 @@ export function DspTeacherPlansDrawer({
             ) : (
               <Link
                 href="/governance?tab=dsp"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-bold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-bold btn-tactile"
               >
                 Manage in Lecture Plans →
               </Link>
@@ -204,16 +204,16 @@ export function DspTeacherPlansDrawer({
                       key={p.id}
                       type="button"
                       onClick={() => setSelectedPlanId(p.id)}
-                      className={`px-3 py-2 rounded-[6px] border text-left transition-colors ${
+                      className={`px-3.5 py-2 rounded-xl border-[0.5px] text-left transition-colors ${
                         isSel
-                          ? "bg-[#010440] border-[#010440] text-white shadow-sm"
-                          : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
+                          ? "bg-[#3B4FBF]/[0.09] border-[#3B4FBF]/40 text-[#010440]"
+                          : "bg-white border-[#CCD3D9]/65 text-[#010440] hover:border-[#3B4FBF]/35 hover:bg-[#F6F8FA]"
                       }`}
                     >
-                      <div className="font-bold text-xs">
+                      <div className="font-semibold text-xs">
                         {p.batch_display} · {p.subject}
                       </div>
-                      <div className={`text-[10px] tabular-nums ${isSel ? "text-[#CCD3D9]" : "text-slate-500"}`}>
+                      <div className={`text-[10.5px] tabular-nums ${isSel ? "text-[#3B4FBF]" : "text-slate-500"}`}>
                         {p.completed_lectures ?? 0}/{p.total_lectures} done · {p.status} · {p.title}
                       </div>
                     </button>
@@ -224,7 +224,7 @@ export function DspTeacherPlansDrawer({
 
             {activePlan && (
               <div className="space-y-4">
-                <div className="p-3 rounded-[6px] bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="p-3 rounded-lg bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-bold text-xs truncate">
                       {activePlan.batch_display} · {activePlan.subject} — {activePlan.title}
@@ -237,7 +237,7 @@ export function DspTeacherPlansDrawer({
                     </div>
                   </div>
                   <span
-                    className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold ${
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
                       activePlan.status === "ACTIVE"
                         ? "bg-[#99A637] text-[#010440]"
                         : "bg-white/15 text-white"
@@ -248,19 +248,19 @@ export function DspTeacherPlansDrawer({
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div className="p-2.5 rounded-[5px] bg-[#F6F8FA] border border-slate-200">
+                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                     <div className="text-[10px] font-bold uppercase text-slate-500">Overall</div>
                     <div className="tabular-nums font-bold text-base text-[#010440]">{overallPct}%</div>
                   </div>
-                  <div className="p-2.5 rounded-[5px] bg-[#99A637]/15 border border-[#99A637]/60">
+                  <div className="p-2.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]/60">
                     <div className="text-[10px] font-bold uppercase text-[#495113]">Done (100%)</div>
                     <div className="tabular-nums font-bold text-base text-[#495113]">{doneCount}</div>
                   </div>
-                  <div className="p-2.5 rounded-[5px] bg-[#EEF2FF] border border-[#3B4FBF]/30">
+                  <div className="p-2.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30">
                     <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Running</div>
                     <div className="tabular-nums font-bold text-base text-[#3B4FBF]">{runningCount}</div>
                   </div>
-                  <div className="p-2.5 rounded-[5px] bg-white border border-slate-200">
+                  <div className="p-2.5 rounded-lg bg-white border border-slate-200">
                     <div className="text-[10px] font-bold uppercase text-slate-500">Pending</div>
                     <div className="tabular-nums font-bold text-base text-slate-700">{pendingCount}</div>
                   </div>
@@ -280,7 +280,7 @@ export function DspTeacherPlansDrawer({
                         key={k}
                         type="button"
                         onClick={() => setTopicFilter(k)}
-                        className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold ${
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
                           topicFilter === k
                             ? "bg-[#010440] border-[#010440] text-white"
                             : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
@@ -296,7 +296,7 @@ export function DspTeacherPlansDrawer({
                       <button
                         type="button"
                         onClick={onOpenCreate}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Plan Complete · Assign Next Plan
@@ -305,7 +305,7 @@ export function DspTeacherPlansDrawer({
                 </div>
 
                 {sortedWeeks.length === 0 ? (
-                  <div className="p-6 text-center text-slate-500 border border-slate-200 rounded-[5px]">
+                  <div className="p-6 text-center text-slate-500 border border-slate-200 rounded-lg">
                     No lectures added in this plan yet.
                   </div>
                 ) : (
@@ -319,9 +319,9 @@ export function DspTeacherPlansDrawer({
                     ).length;
                     return (
                       <div key={weekNo} className="space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[5px] bg-[#010440] text-white">
-                          <span className="font-bold">Week {weekNo}</span>
-                          <span className="tabular-nums text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F1F4F7] text-[#010440]">
+                          <span className="font-semibold">Week {weekNo}</span>
+                          <span className="tabular-nums text-[11px] font-medium text-slate-600">
                             {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
                           </span>
                         </div>
@@ -332,11 +332,11 @@ export function DspTeacherPlansDrawer({
                           return (
                             <div
                               key={lec.id}
-                              className="p-3 rounded-[6px] border border-slate-200 bg-[#F6F8FA]/50 space-y-2"
+                              className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]/50 space-y-2"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="min-w-0">
-                                  <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white tabular-nums font-bold text-[10px] mr-2">
+                                  <span className="inline-flex px-2 py-0.5 rounded-lg bg-[#010440] text-white tabular-nums font-bold text-[10px] mr-2">
                                     L{lec.lecture_no}
                                   </span>
                                   <strong className="text-[#010440]">
@@ -351,7 +351,7 @@ export function DspTeacherPlansDrawer({
                                   </div>
                                 </div>
                                 <span
-                                  className={`px-2 py-0.5 rounded-[4px] border tabular-nums text-[11px] font-bold ${
+                                  className={`px-2 py-0.5 rounded-lg border tabular-nums text-[11px] font-bold ${
                                     lDone
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                       : lPct > 0
@@ -388,7 +388,7 @@ export function DspTeacherPlansDrawer({
                               )}
 
                               {(lec.actual_minutes_spent ?? 0) > (lec.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80) && (
-                                <div className="px-2.5 py-1 rounded-[4px] bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
+                                <div className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
                                   Extra Time Taken: +
                                   {(lec.actual_minutes_spent ?? 0) - (lec.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80)}m
                                   over plan ({lec.actual_minutes_spent}m /{" "}
@@ -397,7 +397,7 @@ export function DspTeacherPlansDrawer({
                               )}
 
                               {lec.remaining_subtopic && !lDone && (
-                                <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                                <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
                                   <strong>Remaining for Next Class:</strong> {lec.remaining_subtopic}
                                 </div>
                               )}

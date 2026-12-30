@@ -136,7 +136,7 @@ export function ProfilePlansPanel({
 
   return (
     <div className="space-y-4">
-      <div className="card-clean rounded-lg p-4 bg-white flex flex-wrap items-center justify-between gap-3">
+      <div className="card-clean rounded-xl p-4 bg-white flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-[#010440] flex items-center gap-1.5">
             <BookOpenCheck className="w-4 h-4 text-[#3B4FBF]" />
@@ -153,7 +153,7 @@ export function ProfilePlansPanel({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={mode === "admin" && facultyId ? `/my-plan?faculty_id=${facultyId}` : "/my-plan"}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold btn-tactile"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold btn-tactile"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             Open Full Sheet
@@ -161,7 +161,7 @@ export function ProfilePlansPanel({
           {mode === "admin" && canManageInDpr && facultyCode && (
             <Link
               href={`/faculty?code=${encodeURIComponent(facultyCode)}&open=plan`}
-              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] !text-white text-xs font-semibold btn-tactile"
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] !text-white text-xs font-semibold btn-tactile"
             >
               <Plus className="w-3.5 h-3.5 text-[#99A637]" />
               Manage in DPR
@@ -171,31 +171,31 @@ export function ProfilePlansPanel({
       </div>
 
       {err && (
-        <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
           {err}
         </div>
       )}
 
       {plans.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 tabular-nums">
-          <div className="card-clean rounded-md p-3 bg-white">
+          <div className="card-clean rounded-xl p-3 bg-white">
             <div className="text-[11px] font-medium text-slate-500">Active Plans</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{metrics.activePlans}</div>
             <div className="text-[10px] text-slate-500">{metrics.totalPlans} total</div>
           </div>
-          <div className="card-clean rounded-md p-3 bg-white">
+          <div className="card-clean rounded-xl p-3 bg-white">
             <div className="text-[11px] font-medium text-slate-500">Avg Progress</div>
             <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">{metrics.avgPct}%</div>
             <div className="text-[10px] text-slate-500">Across active plans</div>
           </div>
-          <div className="card-clean rounded-md p-3 bg-white">
+          <div className="card-clean rounded-xl p-3 bg-white">
             <div className="text-[11px] font-medium text-slate-500">Lectures Done</div>
             <div className="text-lg font-bold text-[#495113] mt-0.5">
               {metrics.doneLecs}/{metrics.totalLecs}
             </div>
             <div className="text-[10px] text-slate-500">Completed lectures</div>
           </div>
-          <div className="card-clean rounded-md p-3 bg-white">
+          <div className="card-clean rounded-xl p-3 bg-white">
             <div className="text-[11px] font-medium text-slate-500">Flagged Lectures</div>
             <div
               className={`text-lg font-bold mt-0.5 ${
@@ -210,7 +210,7 @@ export function ProfilePlansPanel({
       )}
 
       {plans.length === 0 ? (
-        <div className="card-clean rounded-lg p-8 bg-white text-center space-y-2">
+        <div className="card-clean rounded-xl p-8 bg-white text-center space-y-2">
           <BookOpenCheck className="w-7 h-7 text-[#3B4FBF] mx-auto opacity-80" />
           <div className="text-sm font-semibold text-[#010440]">No lecture plan assigned yet</div>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
@@ -236,18 +236,18 @@ export function ProfilePlansPanel({
             return (
               <div
                 key={p.id}
-                className="card-clean rounded-lg p-4 bg-white space-y-3 flex flex-col justify-between"
+                className="card-clean rounded-xl p-4 bg-white space-y-3 flex flex-col justify-between"
               >
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {p.campus_code && (
-                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-[#010440] text-white">
+                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[#010440] text-white">
                             {p.campus_code}
                           </span>
                         )}
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#3B4FBF]">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#3B4FBF]">
                           {p.batch_display} · {p.subject}
                         </span>
                       </div>
@@ -256,7 +256,7 @@ export function ProfilePlansPanel({
                       </h4>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold shrink-0 ${
+                      className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold shrink-0 ${
                         p.status === "ACTIVE"
                           ? isDone
                             ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
@@ -290,7 +290,7 @@ export function ProfilePlansPanel({
                   </div>
 
                   {activeLec && !isDone && (
-                    <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200/80 text-[11px] text-[#010440]">
+                    <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200/80 text-[11px] text-[#010440]">
                       <span className="font-mono font-bold text-[#3B4FBF] mr-1">
                         Next W{activeLec.week_no || 1}·L{activeLec.lecture_no}:
                       </span>
@@ -466,7 +466,7 @@ export function ProfileLeavesAndFaultsPanel({
   return (
     <div className="space-y-4">
       {/* Section A: Leaves & Coverage */}
-      <section className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-3">
+      <section className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
           <div>
             <h3 className="text-sm font-bold text-[#010440] flex items-center gap-1.5">
@@ -481,7 +481,7 @@ export function ProfileLeavesAndFaultsPanel({
           <button
             type="button"
             onClick={() => setShowLeaveForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
           >
             <Plus className="w-3.5 h-3.5" />
             {showLeaveForm ? "Close Form" : "Apply Leave"}
@@ -489,12 +489,12 @@ export function ProfileLeavesAndFaultsPanel({
         </div>
 
         {leaveOk && (
-          <div className="px-3 py-2 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440]">
+          <div className="px-3 py-2 rounded-lg bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440]">
             {leaveOk}
           </div>
         )}
         {leaveErr && (
-          <div className="px-3 py-2 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+          <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
             {leaveErr}
           </div>
         )}
@@ -516,7 +516,7 @@ export function ProfileLeavesAndFaultsPanel({
                     setFromDate(v);
                     if (toDate < v) setToDate(v);
                   }}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white tabular-nums"
                 />
               </label>
               <label className="space-y-1">
@@ -527,7 +527,7 @@ export function ProfileLeavesAndFaultsPanel({
                   min={fromDate}
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white tabular-nums"
                 />
               </label>
               <label className="space-y-1">
@@ -535,7 +535,7 @@ export function ProfileLeavesAndFaultsPanel({
                 <select
                   value={leaveType}
                   onChange={(e) => setLeaveType(e.target.value)}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="CL">CL (Casual Leave)</option>
                   <option value="HALF_CL">Half CL</option>
@@ -550,7 +550,7 @@ export function ProfileLeavesAndFaultsPanel({
                 <select
                   value={leaveScope}
                   onChange={(e) => setLeaveScope(e.target.value as LeaveScopeType)}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="FULL_DAY">Full Day</option>
                   <option value="HALF_FIRST">1st Half</option>
@@ -569,7 +569,7 @@ export function ProfileLeavesAndFaultsPanel({
                     required
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white tabular-nums"
                   />
                 </label>
                 <label className="space-y-1">
@@ -579,7 +579,7 @@ export function ProfileLeavesAndFaultsPanel({
                     required
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white tabular-nums"
                   />
                 </label>
               </div>
@@ -594,7 +594,7 @@ export function ProfileLeavesAndFaultsPanel({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Explain reason for leave (min 3 characters)..."
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
               />
             </label>
 
@@ -602,14 +602,14 @@ export function ProfileLeavesAndFaultsPanel({
               <button
                 type="button"
                 onClick={() => setShowLeaveForm(false)}
-                className="min-h-[36px] px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] font-semibold"
+                className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[#010440] font-semibold"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submittingLeave}
-                className="min-h-[36px] px-4 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white font-semibold disabled:opacity-60"
+                className="min-h-[36px] px-4 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white font-semibold disabled:opacity-60"
               >
                 {submittingLeave ? "Submitting..." : "Submit Leave Request"}
               </button>
@@ -626,7 +626,7 @@ export function ProfileLeavesAndFaultsPanel({
               {covering.map((c) => (
                 <span
                   key={c.id}
-                  className="px-2.5 py-1 rounded-[4px] bg-white border border-slate-200 text-[11px] font-medium text-[#010440]"
+                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-[#010440]"
                 >
                   <strong className="font-mono">{c.coverage_date}</strong> · {c.campus_code || "Wing"} ·{" "}
                   Covering {c.original_user_name || "Staff"} ({c.role_type})
@@ -667,7 +667,7 @@ export function ProfileLeavesAndFaultsPanel({
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       <span
-                        className={`px-2 py-0.5 rounded-[3px] border text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
                           lv.status === "APPROVED"
                             ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                             : lv.status === "REJECTED"
@@ -696,7 +696,7 @@ export function ProfileLeavesAndFaultsPanel({
 
       {/* Section B: Fault Points & Monthly CL Deduction Statement */}
       {hasFacultyProfile && (
-        <section className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-3">
+        <section className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
             <div>
               <h3 className="text-sm font-bold text-[#010440] flex items-center gap-1.5">
@@ -715,13 +715,13 @@ export function ProfileLeavesAndFaultsPanel({
                 aria-label="Billing month"
                 value={billingMonth}
                 onChange={(e) => setBillingMonth(e.target.value)}
-                className="min-h-[36px] px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums text-[#010440]"
+                className="min-h-[36px] px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums text-[#010440]"
               />
               <button
                 type="button"
                 disabled={downloadingPdf}
                 onClick={() => void handleDownloadClPdf()}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
                 {downloadingPdf ? "Preparing..." : "CL Notice PDF"}
@@ -730,7 +730,7 @@ export function ProfileLeavesAndFaultsPanel({
           </div>
 
           {penaltyErr && (
-            <div className="px-3 py-2 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+            <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
               {penaltyErr}
             </div>
           )}
@@ -809,7 +809,7 @@ export function ProfileLeavesAndFaultsPanel({
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             <span
-                              className={`px-2 py-0.5 rounded-[3px] border text-[10px] font-bold ${
+                              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
                                 entry.status === "ACTIVE"
                                   ? "bg-rose-50 border-rose-200 text-rose-800"
                                   : entry.status === "WAIVED" || entry.status === "REJECTED"
@@ -889,7 +889,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
       <PasskeySecurityCard user={user} />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       {/* Password & Security Card */}
-      <section className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-3">
+      <section className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-3">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
           <h3 className="text-sm font-bold text-[#010440] flex items-center gap-1.5">
             <KeyRound className="w-4 h-4 text-[#3B4FBF]" />
@@ -907,7 +907,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
 
         {passMsg && (
           <div
-            className={`px-3 py-2 rounded-[4px] border text-xs font-semibold ${
+            className={`px-3 py-2 rounded-lg border text-xs font-semibold ${
               passMsg.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                 : "bg-rose-50 border-rose-200 text-rose-800"
@@ -925,7 +925,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
             />
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -937,7 +937,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
                 minLength={8}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
               />
             </label>
             <label className="block space-y-1">
@@ -948,7 +948,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
                 minLength={8}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
               />
             </label>
           </div>
@@ -956,7 +956,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
             <button
               type="submit"
               disabled={savingPass}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               {savingPass ? "Updating..." : "Update Password"}
@@ -967,7 +967,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
 
       {/* Account Summary & Technical Support */}
       <div className="space-y-4">
-        <section className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-3">
+        <section className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-3">
           <h3 className="text-sm font-bold text-[#010440] flex items-center gap-1.5 pb-2 border-b border-slate-200/70">
             <Shield className="w-4 h-4 text-[#3B4FBF]" />
             Account Summary
@@ -997,7 +997,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
           </div>
         </section>
 
-        <section className="card-clean rounded-lg p-4 bg-white flex flex-wrap items-center justify-between gap-3 text-xs">
+        <section className="card-clean rounded-xl p-4 bg-white flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <Headset className="w-4 h-4 text-[#3B4FBF] shrink-0 mt-0.5" />
             <div>
@@ -1010,14 +1010,14 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
           <button
             type="button"
             onClick={openProfileSupportEnquiry}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
           >
             <Headset className="w-3.5 h-3.5 text-[#99A637]" />
             Open Support
           </button>
         </section>
 
-        <section className="card-clean rounded-lg p-4 bg-white flex flex-wrap items-center justify-between gap-3 text-xs">
+        <section className="card-clean rounded-xl p-4 bg-white flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <Shield className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
             <div>
@@ -1030,13 +1030,13 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Link
               href="/privacy-policy"
-              className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-[#3B4FBF] hover:bg-[#F6F8FA] font-semibold"
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-[#3B4FBF] hover:bg-[#F6F8FA] font-semibold"
             >
               Privacy
             </Link>
             <Link
               href="/delete-account"
-              className="px-3 py-1.5 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 font-semibold"
+              className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 font-semibold"
             >
               Delete Account
             </Link>
@@ -1135,18 +1135,18 @@ export function AdminDirectoryNoticesPanel({
   return (
     <div className="space-y-3">
       {okMsg && (
-        <div className="px-3 py-2 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440]">
+        <div className="px-3 py-2 rounded-lg bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440]">
           {okMsg}
         </div>
       )}
       {err && (
-        <div className="px-3 py-2 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+        <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
           {err}
         </div>
       )}
 
       {notices.length === 0 ? (
-        <div className="card-clean rounded-lg p-8 bg-white text-center text-xs text-slate-500">
+        <div className="card-clean rounded-xl p-8 bg-white text-center text-xs text-slate-500">
           No official notices issued for this faculty member yet.
         </div>
       ) : (

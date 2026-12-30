@@ -1,26 +1,39 @@
 @import "tailwindcss";
 
 :root {
-  /* User-Specified Sovereign Cobalt & Moss Palette */
+  /* Sovereign Cobalt & Moss Brand Palette */
   --pcp-midnight: #010440;
   --pcp-cobalt: #3b4fbf;
   --pcp-steel: #4b71bf;
   --pcp-mist: #ccd3d9;
   --pcp-olive: #99a637;
 
-  /* Clean Minimalist Flat Surfaces (No Shadows) */
+  /* Calm Minimalist Layered Surfaces */
   --surface-canvas: #f6f8fa;
   --surface-card: #ffffff;
   --surface-subtle: #f1f4f7;
   --surface-rail: #ffffff;
   --surface-rail-hover: #f1f4f7;
+  --surface-cobalt-soft: rgba(59, 79, 191, 0.08);
+  --surface-olive-soft: rgba(153, 166, 55, 0.14);
 
   --ink-primary: #010440;
   --ink-secondary: #334155;
   --ink-muted: #64748b;
 
-  --border-subtle: #ccd3d9;
-  --border-soft: rgba(204, 211, 217, 0.8);
+  /* Whisper-Thin Hairline Borders */
+  --border-subtle: rgba(204, 211, 217, 0.72);
+  --border-soft: rgba(204, 211, 217, 0.55);
+
+  /* Concentric Radii Scale */
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --radius-chip: 6px;
+  --radius-pill: 9999px;
+
+  /* Subtle Floating Depth (popovers, modals, active segmented pill only) */
+  --shadow-popover: 0 10px 28px rgba(1, 4, 64, 0.08), 0 1px 3px rgba(1, 4, 64, 0.04);
+  --shadow-pill: 0 1px 2px rgba(1, 4, 64, 0.06);
 }
 
 @theme inline {
@@ -41,6 +54,11 @@ body {
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+}
+
+img {
+  outline: 1px solid rgba(1, 4, 64, 0.06);
+  outline-offset: -1px;
 }
 
 .safe-top {
@@ -74,26 +92,34 @@ body {
   text-wrap: balance;
 }
 
+.text-pretty {
+  text-wrap: pretty;
+}
+
 .card-clean {
   background: var(--surface-card);
-  border: 0.5px solid rgba(203, 213, 225, 0.85);
+  border: 0.5px solid var(--border-subtle);
 }
 
 .card-interactive {
   background: var(--surface-card);
-  border: 0.5px solid rgba(203, 213, 225, 0.85);
+  border: 0.5px solid var(--border-subtle);
   transition-property: border-color, background-color;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 .card-interactive:hover {
-  border-color: rgba(59, 79, 191, 0.45);
+  border-color: rgba(59, 79, 191, 0.35);
 }
 
 .btn-tactile {
-  transition-property: background-color, border-color, color;
+  transition-property: background-color, border-color, color, transform;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .btn-tactile:not(.border-0):not(.border-transparent) {
@@ -101,7 +127,7 @@ body {
 }
 
 .btn-tactile:not(.border-0):not(.border-transparent):hover {
-  border-color: rgba(59, 79, 191, 0.45);
+  border-color: rgba(59, 79, 191, 0.38);
 }
 
 /* Eliminate thick/dark browser focus outlines & accidental font-weight shifts on click across all UI controls */
@@ -118,36 +144,49 @@ textarea:focus,
 button:focus-visible,
 a:focus-visible,
 [role="button"]:focus-visible {
-  outline: 1px solid rgba(59, 79, 191, 0.55) !important;
-  outline-offset: 1px;
+  outline: 1.5px solid rgba(59, 79, 191, 0.5) !important;
+  outline-offset: 2px;
 }
 
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: none !important;
-  box-shadow: none !important;
+  box-shadow: 0 0 0 3px rgba(59, 79, 191, 0.1) !important;
   border-color: #3b4fbf;
 }
 
 .btn-sm-sharp {
-  border-radius: 4px;
+  border-radius: 8px;
   border-width: 0.5px;
 }
 
-.cell-2line {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  line-height: 1.35;
-  max-height: 2.7em;
+.popover-surface {
+  background: var(--surface-card);
+  border: 0.5px solid var(--border-subtle);
+  box-shadow: var(--shadow-popover);
 }
 
-/* Keep table header labels on a single line across all modules; tables scroll horizontally inside overflow wrappers */
+/* Keep table typography quiet, airy, and readable */
 table thead th {
   white-space: nowrap;
+}
+
+/* Softer default border tone inside main workspace cards */
+.border-slate-200 {
+  border-color: rgba(204, 211, 217, 0.68);
+}
+
+.border-slate-300 {
+  border-color: rgba(204, 211, 217, 0.92);
+}
+
+.divide-slate-200 > :not(:first-child) {
+  border-color: rgba(204, 211, 217, 0.58);
+}
+
+.divide-slate-100 > :not(:first-child) {
+  border-color: rgba(204, 211, 217, 0.42);
 }
 
 @media print {

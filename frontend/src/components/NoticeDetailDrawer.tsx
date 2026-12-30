@@ -114,7 +114,7 @@ export function NoticeCompactCard({
 
   return (
     <article
-      className={`card-clean rounded-md bg-white hover:border-[#3B4FBF]/45 transition-colors px-3.5 py-3 sm:px-4 sm:py-3.5 overflow-hidden min-w-0 ${noticeAccentBorder(
+      className={`card-clean rounded-xl bg-white hover:border-[#3B4FBF]/45 transition-colors px-3.5 py-3 sm:px-4 sm:py-3.5 overflow-hidden min-w-0 ${noticeAccentBorder(
         n
       )}`}
     >
@@ -129,25 +129,25 @@ export function NoticeCompactCard({
               onView(n);
             }
           }}
-          className="min-w-0 flex-1 space-y-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3B4FBF]/40 rounded-[3px]"
+          className="min-w-0 flex-1 space-y-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3B4FBF]/40 rounded-md"
         >
           {/* Top badges row */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-[#010440] text-white">
+            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[#010440] text-white">
               {wingCode}
             </span>
             {mode === "admin" && n.faculty?.faculty_code && (
-              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF]">
+              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF]">
                 {n.faculty.faculty_code}
               </span>
             )}
             {n.reference_no && (
-              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
+              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                 {n.reference_no}
               </span>
             )}
             <span
-              className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${severityBadgeStyle(
+              className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${severityBadgeStyle(
                 n.severity,
                 n.category
               )}`}
@@ -156,7 +156,7 @@ export function NoticeCompactCard({
             </span>
             {hasFault && (
               <span
-                className={`px-1.5 py-0.5 rounded-[3px] border font-mono text-[10px] font-bold ${
+                className={`px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-bold ${
                   isRejected || n.linked_fault_status === "REJECTED"
                     ? "bg-slate-100 border-slate-200 text-slate-500 line-through"
                     : "bg-rose-50 border-rose-200 text-rose-800"
@@ -166,7 +166,7 @@ export function NoticeCompactCard({
               </span>
             )}
             <span
-              className={`px-2 py-0.5 rounded-[3px] border text-[10px] font-bold ${validityBadgeStyle(
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${validityBadgeStyle(
                 n.final_validity_status
               )}`}
             >
@@ -237,7 +237,7 @@ export function NoticeCompactCard({
             <button
               type="button"
               onClick={() => onReviewClick(n)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-[11px] font-bold btn-tactile"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-[11px] font-bold btn-tactile"
             >
               <MessageSquareWarning className="w-3.5 h-3.5" />
               Review Objection
@@ -251,7 +251,7 @@ export function NoticeCompactCard({
                   type="button"
                   disabled={busy}
                   onClick={() => onObjectionClick(n)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-[11px] font-semibold btn-tactile disabled:opacity-60"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-[11px] font-semibold btn-tactile disabled:opacity-60"
                 >
                   <MessageSquareWarning className="w-3.5 h-3.5" />
                   Objection
@@ -262,7 +262,7 @@ export function NoticeCompactCard({
                   type="button"
                   disabled={busy}
                   onClick={() => onAcknowledgeClick(n)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[11px] font-semibold btn-tactile disabled:opacity-60"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[11px] font-semibold btn-tactile disabled:opacity-60"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   Acknowledge
@@ -274,7 +274,7 @@ export function NoticeCompactCard({
           <button
             type="button"
             onClick={() => onView(n)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
           >
             <Eye className="w-3.5 h-3.5 text-[#3B4FBF]" />
             View Details
@@ -284,7 +284,7 @@ export function NoticeCompactCard({
             type="button"
             onClick={() => onDownloadPdf(n)}
             title="Download Official Notice PDF"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold btn-tactile"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#3B4FBF]/30 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold btn-tactile"
           >
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">PDF</span>
@@ -445,16 +445,16 @@ function NoticeDetailDrawerBody({
       {/* Status & Metadata Bar */}
       <div className="bg-white border border-slate-200 rounded-md p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#010440] text-white">
+          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-lg bg-[#010440] text-white">
             {wingCode} Wing
           </span>
           {n.reference_no && (
-            <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#010440]">
+            <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#010440]">
               {n.reference_no}
             </span>
           )}
           <span
-            className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${severityBadgeStyle(
+            className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${severityBadgeStyle(
               n.severity,
               n.category
             )}`}
@@ -464,7 +464,7 @@ function NoticeDetailDrawerBody({
         </div>
 
         <span
-          className={`px-2.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${validityBadgeStyle(
+          className={`px-2.5 py-0.5 rounded-lg border text-[10px] font-bold ${validityBadgeStyle(
             n.final_validity_status
           )}`}
         >
@@ -474,10 +474,10 @@ function NoticeDetailDrawerBody({
 
         {mode === "admin" && (
           <div className="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-[10px] font-mono text-slate-500">
-            <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+            <span className="px-2 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
               Email: {n.email_status}
             </span>
-            <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+            <span className="px-2 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
               Push: {n.push_status}
             </span>
             {n.faculty?.name && (
@@ -509,7 +509,7 @@ function NoticeDetailDrawerBody({
         {n.structured_table_json &&
           n.structured_table_json.columns?.length > 0 &&
           n.structured_table_json.rows?.length > 0 && (
-            <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+            <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-lg">
               <table className="w-full text-[11px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#010440] text-white">
@@ -549,7 +549,7 @@ function NoticeDetailDrawerBody({
             {mode === "admin" && n.cc_line && <div className="text-slate-500">CC: {n.cc_line}</div>}
           </div>
           {(n.ah_contact_name || n.ah_contact_phone) && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[#010440] font-semibold">
               <Phone className="w-3 h-3 text-[#3B4FBF]" />
               AH ({wingCode}): {n.ah_contact_name || "Academic Head"}
               {n.ah_contact_phone ? ` · ${n.ah_contact_phone}` : ""}
@@ -567,7 +567,7 @@ function NoticeDetailDrawerBody({
             <span className="font-mono font-bold">+{n.fault_total_points} pt</span>{" "}
             <span className="text-rose-700 text-[11px]">({formatFaultSubtitle(n)})</span>
           </div>
-          <span className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-300 font-mono text-[10px] font-bold">
+          <span className="px-2 py-0.5 rounded-lg bg-white border border-rose-300 font-mono text-[10px] font-bold">
             {faultStatusLabel(n.linked_fault_status)}
           </span>
         </div>
@@ -642,7 +642,7 @@ function NoticeDetailDrawerBody({
       )}
 
       {localError && (
-        <div className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold">
+        <div className="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold">
           {localError}
         </div>
       )}
@@ -660,7 +660,7 @@ function NoticeDetailDrawerBody({
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
               placeholder="Write clear factual reason or clarification for the Academic Head to review..."
-              className="w-full px-2.5 py-2 rounded-[4px] border border-slate-200 bg-white text-xs text-[#010440] focus:outline-none focus:border-[#3B4FBF]"
+              className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs text-[#010440] focus:outline-none focus:border-[#3B4FBF]"
             />
           </label>
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -672,7 +672,7 @@ function NoticeDetailDrawerBody({
                 setReplyText("");
                 setLocalError(null);
               }}
-              className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold"
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[#010440] text-xs font-semibold"
             >
               Cancel
             </button>
@@ -680,7 +680,7 @@ function NoticeDetailDrawerBody({
               type="button"
               disabled={busy}
               onClick={() => void handleObjectionSubmit()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               <Send className="w-3.5 h-3.5" />
               {busy ? "Submitting..." : "Submit Objection"}
@@ -703,7 +703,7 @@ function NoticeDetailDrawerBody({
               value={reviewNote}
               onChange={(e) => setReviewNote(e.target.value)}
               placeholder="Explain why this notice stands approved or is rejected & removed from profile & reports..."
-              className="w-full px-2.5 py-2 rounded-[4px] border border-slate-200 bg-white text-xs text-[#010440] focus:outline-none focus:border-[#3B4FBF]"
+              className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs text-[#010440] focus:outline-none focus:border-[#3B4FBF]"
             />
           </label>
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -711,7 +711,7 @@ function NoticeDetailDrawerBody({
               type="button"
               disabled={busy}
               onClick={() => void handleAhDecision("REJECT_NOTICE")}
-              className="px-3 py-1.5 rounded-[4px] bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               Reject Notice (Remove)
             </button>
@@ -719,7 +719,7 @@ function NoticeDetailDrawerBody({
               type="button"
               disabled={busy}
               onClick={() => void handleAhDecision("APPROVE_NOTICE")}
-              className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               Approve Notice (Keep)
             </button>
@@ -733,7 +733,7 @@ function NoticeDetailDrawerBody({
           <button
             type="button"
             onClick={() => onDownloadPdf(n)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
           >
             <Download className="w-3.5 h-3.5" />
             Notice PDF
@@ -742,7 +742,7 @@ function NoticeDetailDrawerBody({
             <button
               type="button"
               onClick={() => onDownloadDprPdf(n)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile"
             >
               <Download className="w-3.5 h-3.5" />
               DPR Report PDF
@@ -760,7 +760,7 @@ function NoticeDetailDrawerBody({
                   setShowObjectionForm(true);
                   setLocalError(null);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-semibold btn-tactile disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-semibold btn-tactile disabled:opacity-60"
               >
                 <MessageSquareWarning className="w-3.5 h-3.5" />
                 Raise Objection
@@ -771,7 +771,7 @@ function NoticeDetailDrawerBody({
                 type="button"
                 disabled={busy}
                 onClick={() => onAcknowledgeClick(n)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-60"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Acknowledge

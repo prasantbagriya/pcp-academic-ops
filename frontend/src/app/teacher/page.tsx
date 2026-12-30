@@ -698,7 +698,7 @@ export default function TeacherPortalPage() {
     if (!t.dsp_progress || selectable.length === 0) {
       if ((schedule?.teacher_dsp_plans?.length || 0) > 0 && t.task_type !== "LUNCH_BREAK") {
         return (
-          <div className="px-2 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] text-slate-600">
+          <div className="px-2 py-1 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[10px] text-slate-600">
             No DSP weekly plan linked for{" "}
             <strong className="text-[#010440]">{t.batch_display || "unassigned batch"}</strong> ·
             Active DSP:{" "}
@@ -1117,7 +1117,7 @@ export default function TeacherPortalPage() {
             <select
               value={previewFacultyId}
               onChange={(e) => setPreviewFacultyId(Number(e.target.value))}
-              className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium sm:max-w-[180px] min-w-0"
+              className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] font-medium sm:max-w-[180px] min-w-0"
             >
               {meta.faculty.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -1131,7 +1131,7 @@ export default function TeacherPortalPage() {
             max={!canPreviewFaculty ? tomorrowIst : undefined}
             value={date}
             onChange={(e) => selectScheduleDate(e.target.value)}
-            className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] tabular-nums"
           />
         </div>
       }
@@ -1298,7 +1298,7 @@ export default function TeacherPortalPage() {
           footerNote={
             win ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] bg-white border border-slate-200 min-w-0">
+                <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 min-w-0">
                   {win.is_finalized ? (
                     <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                   ) : (
@@ -1317,7 +1317,7 @@ export default function TeacherPortalPage() {
                 </div>
                 {eodWindow && (
                   <div
-                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] border min-w-0 text-[11px] ${
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border min-w-0 text-[11px] ${
                       isLateEodWindow
                         ? "bg-amber-50 border-amber-200 text-amber-900"
                         : canEditEod
@@ -1351,7 +1351,7 @@ export default function TeacherPortalPage() {
 
         {schedule?.calendar_day && (
           <div
-            className={`px-4 py-2.5 rounded-[4px] border text-xs flex flex-wrap items-center justify-between gap-2 font-medium ${
+            className={`px-4 py-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 font-medium ${
               schedule.calendar_day.day_type === "HOLIDAY" || schedule.calendar_day.day_type === "VACATION"
                 ? "border-amber-300 bg-amber-50 text-amber-950"
                 : schedule.calendar_day.day_type === "EXAM_DAY"
@@ -1404,14 +1404,14 @@ export default function TeacherPortalPage() {
         )}
 
         {(schedule?.open_notices_count ?? 0) > 0 && tab !== "notices" && (
-          <div className="px-4 py-2.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] text-xs font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-4 py-2.5 rounded-lg border border-[#3B4FBF]/35 bg-[#EEF2FF] text-xs font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-2">
             <span>
               You have {schedule?.open_notices_count} official notice(s) open for acknowledgment or reply/objection within the deadline.
             </span>
             <button
               type="button"
               onClick={() => setTab("notices")}
-              className="px-3 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+              className="px-3 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
             >
               Open Notices &amp; Reply
             </button>
@@ -1420,7 +1420,7 @@ export default function TeacherPortalPage() {
 
         {paperSummary.pending > 0 && tab !== "papers" && (
           <div
-            className={`px-4 py-2.5 rounded-[4px] border text-xs flex flex-wrap items-center justify-between gap-2 ${
+            className={`px-4 py-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
               paperSummary.overdue > 0
                 ? "border-rose-300 bg-rose-50/75 text-rose-950"
                 : "border-[#3B4FBF]/30 bg-[#EEF2FF]/75 text-[#010440]"
@@ -1433,7 +1433,7 @@ export default function TeacherPortalPage() {
                   {paperSummary.pending} Question Paper Task(s) Pending (Separate from Timetable)
                 </span>
                 {paperSummary.overdue > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-[4px] bg-rose-600 text-white text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-bold">
                     {paperSummary.overdue} OVERDUE
                   </span>
                 )}
@@ -1449,7 +1449,7 @@ export default function TeacherPortalPage() {
             <button
               type="button"
               onClick={() => setTab("papers")}
-              className="px-3 py-1 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white text-[11px] font-bold whitespace-nowrap btn-tactile"
+              className="px-3 py-1 rounded-lg bg-[#010440] hover:bg-[#3B4FBF] text-white text-[11px] font-bold whitespace-nowrap btn-tactile"
             >
               Open &amp; Submit Paper
             </button>
@@ -1474,14 +1474,14 @@ export default function TeacherPortalPage() {
                   <button
                     type="button"
                     onClick={() => selectScheduleDate(todayIst)}
-                    className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                    className="px-3.5 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                   >
                     Go to Today ({todayIst})
                   </button>
                   <button
                     type="button"
                     onClick={() => setTab("history")}
-                    className="px-3.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold btn-tactile"
+                    className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[#010440] text-xs font-semibold btn-tactile"
                   >
                     Past History
                   </button>
@@ -1556,7 +1556,7 @@ export default function TeacherPortalPage() {
                         return (
                           <div
                             key={`${blk.start}-${blk.end}-${bi}`}
-                            className={`px-2.5 py-1.5 rounded-[4px] border text-[11px] tabular-nums min-w-0 ${
+                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] tabular-nums min-w-0 ${
                               isWingTransfer
                                 ? "bg-indigo-50 border-indigo-300 text-[#010440]"
                                 : isLunch
@@ -1661,7 +1661,7 @@ export default function TeacherPortalPage() {
                         </span>
                         {schedule.penalty_summary.monthly_ledger && (
                           <span
-                            className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                            className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                               schedule.penalty_summary.monthly_ledger.ca_status === "APPROVED"
                                 ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                 : schedule.penalty_summary.monthly_ledger.ca_status === "RETURNED"
@@ -1694,7 +1694,7 @@ export default function TeacherPortalPage() {
                               })
                             )
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
                         >
                           <Download className="w-3 h-3 text-[#3B4FBF]" />
                           CL Notice PDF
@@ -1702,32 +1702,32 @@ export default function TeacherPortalPage() {
                       </div>
                     </div>
                     {schedule.penalty_summary.monthly_ledger?.ca_remarks && (
-                      <div className="px-2.5 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-700">
+                      <div className="px-2.5 py-1.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-700">
                         <strong className="text-[#010440]">CA Remark:</strong>{" "}
                         {schedule.penalty_summary.monthly_ledger.ca_remarks}
                       </div>
                     )}
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
-                      <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                      <div className="p-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
                         <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Opening Carry</div>
                         <div className="tabular-nums font-bold text-sm text-[#010440]">
                           {schedule.penalty_summary.opening_carry_forward_points} pts
                         </div>
                       </div>
-                      <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                      <div className="p-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
                         <div className="text-[10px] font-bold uppercase text-[#4B71BF]">This Month</div>
                         <div className="tabular-nums font-bold text-sm text-[#010440]">
                           {schedule.penalty_summary.month_fault_points} pts
                         </div>
                       </div>
-                      <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                      <div className="p-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
                         <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Gross Total</div>
                         <div className="tabular-nums font-bold text-sm text-[#010440]">
                           {schedule.penalty_summary.gross_points} pts
                         </div>
                       </div>
                       <div
-                        className={`p-2 rounded-[4px] border ${
+                        className={`p-2 rounded-lg border ${
                           schedule.penalty_summary.projected_cl_deduction > 0
                             ? "bg-rose-50 border-rose-200"
                             : "bg-[#99A637]/10 border-[#99A637]/40"
@@ -1738,7 +1738,7 @@ export default function TeacherPortalPage() {
                           {schedule.penalty_summary.projected_cl_deduction} CL
                         </div>
                       </div>
-                      <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                      <div className="p-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
                         <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Carry Forward</div>
                         <div className="tabular-nums font-bold text-sm text-[#010440]">
                           {schedule.penalty_summary.projected_carry_forward_points} pts
@@ -1788,7 +1788,7 @@ export default function TeacherPortalPage() {
                       <button
                         type="button"
                         onClick={() => setTab("eod")}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
                       >
                         <ClipboardCheck className="w-3.5 h-3.5" />
                         Fill Topic EOD ({eodDoneCount}/{reportableTasks.length})
@@ -1798,7 +1798,7 @@ export default function TeacherPortalPage() {
                         onClick={() => {
                           navigateClientHref("/my-plan", router);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
                       >
                         Open My Plan
                       </button>
@@ -1806,7 +1806,7 @@ export default function TeacherPortalPage() {
                   </div>
                 )}
 
-                <div className="card-clean rounded-md px-3.5 py-2.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="card-clean rounded-xl px-3.5 py-2.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="inline-flex items-center gap-1.5 font-semibold text-[#010440]">
                     <span>Daily Timetable</span>
                     <InfoHint text="Submit EOD Topic or Resolution after each slot's end time." />
@@ -1820,7 +1820,7 @@ export default function TeacherPortalPage() {
                         type="button"
                         onClick={() => void handlePdfDownload("timetable_daily")}
                         title="Download 1-page printable rectangular Daily Timetable PDF"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold whitespace-nowrap btn-tactile"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold whitespace-nowrap btn-tactile"
                       >
                         <Download className="w-3 h-3" />
                         Day PDF
@@ -1829,7 +1829,7 @@ export default function TeacherPortalPage() {
                         type="button"
                         onClick={() => void handlePdfDownload("full")}
                         title="Download Complete DPR, Notices & Resolution Audit PDF"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
                       >
                         <Download className="w-3 h-3 text-[#3B4FBF]" />
                         Full PDF
@@ -1877,7 +1877,7 @@ export default function TeacherPortalPage() {
                                 Live
                               </span>
                             )}
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
                               <MapPin className="w-2.5 h-2.5 text-[#4B71BF] shrink-0" />
                               {t.campus_code}
                               {t.room_no ? ` · ${t.room_no}` : ""}
@@ -1887,7 +1887,7 @@ export default function TeacherPortalPage() {
 
                         <div className="cell-2line text-xs text-[#010440] flex flex-wrap items-center gap-1.5">
                           <span
-                            className="inline-flex px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold text-[#010440]"
+                            className="inline-flex px-1.5 py-0.5 rounded-lg border text-[10px] font-bold text-[#010440]"
                             style={{
                               backgroundColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBg,
                               borderColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBorder,
@@ -1896,7 +1896,7 @@ export default function TeacherPortalPage() {
                             {t.task_label || t.task_type}
                           </span>
                           {t.is_substitute_duty && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/25 border border-[#99A637] text-[10px] font-bold text-[#010440]">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-[#99A637]/25 border border-[#99A637] text-[10px] font-bold text-[#010440]">
                               <UserCheck className="w-3 h-3" />
                               Covering for {t.covering_for_code || t.covering_for_name || "Colleague"}
                               {t.faculty_on_leave ? ` (On Leave${t.leave_type ? `: ${t.leave_type}` : ""})` : ""}
@@ -1912,7 +1912,7 @@ export default function TeacherPortalPage() {
                         <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                           {t.monitoring_log ? (
                             <span
-                              className={`px-2 py-0.5 rounded-[4px] border font-semibold ${
+                              className={`px-2 py-0.5 rounded-lg border font-semibold ${
                                 floorOk
                                   ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                                   : floorIssue
@@ -1924,7 +1924,7 @@ export default function TeacherPortalPage() {
                               {t.monitoring_log.credit_minutes}m)
                             </span>
                           ) : !isBreak ? (
-                            <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 font-semibold text-amber-900">
+                            <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 font-semibold text-amber-900">
                               Pending Floor Log
                             </span>
                           ) : null}
@@ -1932,20 +1932,20 @@ export default function TeacherPortalPage() {
                           {!isBreak &&
                             (t.eod_teaching_log ? (
                               <span
-                                className={`px-2 py-0.5 rounded-[4px] border font-bold ${
+                                className={`px-2 py-0.5 rounded-lg border font-bold ${
                                   getEodMeta(t.eod_teaching_log.eod_status).badgeClass
                                 }`}
                               >
                                 EOD: {getEodMeta(t.eod_teaching_log.eod_status).label}
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded-[4px] bg-slate-100 border border-slate-200 font-semibold text-slate-600">
+                              <span className="px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-600">
                                 Pending EOD
                               </span>
                             ))}
 
                           {latestObj && (
-                            <span className="px-2 py-0.5 rounded-[4px] bg-indigo-50 border border-indigo-200 font-bold text-[#3B4FBF]">
+                            <span className="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 font-bold text-[#3B4FBF]">
                               {latestObj.status === "PENDING_AH"
                                 ? "Res Pending"
                                 : latestObj.status === "CCTV_VERIFIED_APPROVED"
@@ -1958,7 +1958,7 @@ export default function TeacherPortalPage() {
                               type="button"
                               disabled={!canEditEod}
                               onClick={() => openEodDrawer(t)}
-                              className={`px-2 py-0.5 rounded-[4px] border font-semibold text-left ${
+                              className={`px-2 py-0.5 rounded-lg border font-semibold text-left ${
                                 t.dsp_progress.adherence_status === "BEHIND"
                                   ? "bg-rose-50 border-rose-200 text-rose-800"
                                   : t.dsp_progress.adherence_status === "SLIGHT_LAG"
@@ -1978,7 +1978,7 @@ export default function TeacherPortalPage() {
                           ) : (
                             !isBreak &&
                             (schedule.teacher_dsp_plans?.length || 0) > 0 && (
-                              <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] text-slate-600">
+                              <span className="px-2 py-0.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[10px] text-slate-600">
                                 No DSP for {t.batch_display || "blank batch"}
                               </span>
                             )
@@ -1991,13 +1991,13 @@ export default function TeacherPortalPage() {
                               <button
                                 type="button"
                                 onClick={() => openEodDrawer(t)}
-                                className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
                               >
                                 <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />
                                 {t.eod_teaching_log ? "Edit EOD" : "Log EOD"}
                               </button>
                             ) : (
-                              <span className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-slate-500">
+                              <span className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-slate-500">
                                 <Lock className="w-3 h-3" /> EOD Locked
                               </span>
                             )}
@@ -2006,7 +2006,7 @@ export default function TeacherPortalPage() {
                               disabled={!slotAllowRes}
                               title={t.resolution_block_reason || "Request correction"}
                               onClick={() => openResolutionModal(t)}
-                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <Flag className="w-3 h-3 text-[#3B4FBF] shrink-0" />
                               {slotAllowRes
@@ -2025,7 +2025,7 @@ export default function TeacherPortalPage() {
                 </div>
 
                 {/* Desktop Tabular Schedule View */}
-                <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
+                <div className="hidden md:block card-clean rounded-xl overflow-hidden bg-white">
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
@@ -2078,7 +2078,7 @@ export default function TeacherPortalPage() {
                             <td className="px-3 py-2">
                               <div className="cell-2line max-w-[230px]">
                                 <span
-                                  className="inline-flex px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold text-[#010440] mr-1"
+                                  className="inline-flex px-1.5 py-0.5 rounded-lg border text-[10px] font-semibold text-[#010440] mr-1"
                                   style={{
                                     backgroundColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBg,
                                     borderColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBorder,
@@ -2112,7 +2112,7 @@ export default function TeacherPortalPage() {
                                       <button
                                         type="button"
                                         onClick={() => openEodDrawer(t)}
-                                        className="px-1.5 py-0.5 rounded-[4px] bg-[#EEF2FF] hover:bg-[#3B4FBF] text-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-bold whitespace-nowrap btn-tactile"
+                                        className="px-1.5 py-0.5 rounded-lg bg-[#EEF2FF] hover:bg-[#3B4FBF] text-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-bold whitespace-nowrap btn-tactile"
                                       >
                                         Select Lecture / Topic
                                       </button>
@@ -2139,7 +2139,7 @@ export default function TeacherPortalPage() {
                                 <span className="text-slate-400">Break Window</span>
                               ) : t.monitoring_log ? (
                                 <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${
                                     floorOk
                                       ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                                       : floorIssue
@@ -2151,7 +2151,7 @@ export default function TeacherPortalPage() {
                                   {t.monitoring_log.credit_minutes}m)
                                 </span>
                               ) : (
-                                <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                                <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
                                   Pending Floor Log
                                 </span>
                               )}
@@ -2175,7 +2175,7 @@ export default function TeacherPortalPage() {
                                     "Saved"}
                                 </div>
                               ) : (
-                                <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-900 whitespace-nowrap">
+                                <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-900 whitespace-nowrap">
                                   Pending EOD
                                 </span>
                               )}
@@ -2214,7 +2214,7 @@ export default function TeacherPortalPage() {
                                     disabled={!slotAllowRes}
                                     title={t.resolution_block_reason || "Request correction"}
                                     onClick={() => openResolutionModal(t)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
                                   >
                                     <Flag className="w-3 h-3 text-[#3B4FBF]" />
                                     {slotAllowRes
@@ -2232,13 +2232,13 @@ export default function TeacherPortalPage() {
                                     <button
                                       type="button"
                                       onClick={() => openEodDrawer(t)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
                                     >
                                       <BookOpenCheck className="w-3 h-3" />
                                       {t.eod_teaching_log ? "Edit EOD" : "Log EOD"}
                                     </button>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-semibold text-slate-500">
+                                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[10px] font-semibold text-slate-500">
                                       <Lock className="w-2.5 h-2.5" /> Locked
                                     </span>
                                   ))}
@@ -2260,7 +2260,7 @@ export default function TeacherPortalPage() {
         {tab === "eod" && (
           <form onSubmit={submitDailyEodReport} className="space-y-4">
             {/* Official Excel DPR Sheet Header Strip (Faculty Code | Dept | Name | Status=Present | Date) */}
-            <div className="card-clean rounded-lg overflow-hidden bg-white">
+            <div className="card-clean rounded-xl overflow-hidden bg-white">
               <div className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold inline-flex items-center gap-1.5">
@@ -2272,7 +2272,7 @@ export default function TeacherPortalPage() {
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="px-2.5 py-1 rounded-[4px] bg-[#99A637] text-[#010440] text-[11px] font-bold whitespace-nowrap">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#99A637] text-[#010440] text-[11px] font-bold whitespace-nowrap">
                     Status = Present
                   </span>
                 </div>
@@ -2326,7 +2326,7 @@ export default function TeacherPortalPage() {
 
               <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-slate-200/60">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-[4px] border border-[#010440]/20 bg-[#F6F8FA] text-[#010440] text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0">
+                  <span className="px-2 py-0.5 rounded-lg border border-[#010440]/20 bg-[#F6F8FA] text-[#010440] text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0">
                     Saved EOD: {eodDoneCount}/{reportableTasks.length}
                   </span>
                   {EOD_STATUS_OPTIONS.map((opt) => {
@@ -2336,7 +2336,7 @@ export default function TeacherPortalPage() {
                     return (
                       <span
                         key={opt.value}
-                        className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 ${opt.badgeClass}`}
+                        className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 ${opt.badgeClass}`}
                       >
                         {opt.label}: {count}
                       </span>
@@ -2359,13 +2359,13 @@ export default function TeacherPortalPage() {
                           return updated;
                         });
                       }}
-                      className="px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile"
                     >
                       Mark All Completed
                     </button>
                   )}
                   {isLateEodWindow && canEditEod && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-[4px] whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-lg whitespace-nowrap">
                       Late after 12 AM (+{lateEodMinutes}m) — Marked Late &amp; DPR_PENDING
                     </span>
                   )}
@@ -2422,14 +2422,14 @@ export default function TeacherPortalPage() {
                         {/* Top Class Header Band */}
                         <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0 text-xs">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#010440] text-white font-semibold tabular-nums">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#010440] text-white font-semibold tabular-nums">
                               <Clock className="w-3 h-3 shrink-0" />
                               {t.start_time}–{t.end_time}
                             </span>
-                            <span className="px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 border border-[#3B4FBF]/25 font-bold text-[#3B4FBF]">
+                            <span className="px-2 py-0.5 rounded-lg bg-[#3B4FBF]/10 border border-[#3B4FBF]/25 font-bold text-[#3B4FBF]">
                               {taskShort}
                             </span>
-                            <span className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 font-semibold text-[#010440] tabular-nums">
+                            <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-semibold text-[#010440] tabular-nums">
                               {t.campus_code || "—"}
                               {t.room_no ? ` · ${t.room_no}` : ""}
                             </span>
@@ -2455,7 +2455,7 @@ export default function TeacherPortalPage() {
                                   type="button"
                                   disabled={!canEditEod}
                                   onClick={() => handleDraftStatusChange(t, opt.value)}
-                                  className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold whitespace-nowrap transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold whitespace-nowrap transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                                     active
                                       ? opt.activeClass
                                       : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
@@ -2473,7 +2473,7 @@ export default function TeacherPortalPage() {
                           {renderDailyDspPicker(t, draft)}
 
                           {t.dsp_progress && (t.dsp_progress.selectable_lectures?.length || 0) === 0 && (
-                            <div className="px-2.5 py-1.5 rounded-[4px] bg-[#EEF2FF]/70 border border-[#3B4FBF]/25 text-[11px] font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-2">
+                            <div className="px-2.5 py-1.5 rounded-lg bg-[#EEF2FF]/70 border border-[#3B4FBF]/25 text-[11px] font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-2">
                               <span>
                                 DSP Target L{t.dsp_progress.target_lecture_no}:{" "}
                                 {t.dsp_progress.target_topic || "Planned Lecture"}
@@ -2493,7 +2493,7 @@ export default function TeacherPortalPage() {
                                 updateDraftField(t.id, "remarks", ev.target.value)
                               }
                               placeholder="Remark / note (optional)"
-                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                             />
                           ) : (
                             <div className="space-y-2">
@@ -2510,7 +2510,7 @@ export default function TeacherPortalPage() {
                                       updateDraftField(t.id, "topic_name", ev.target.value)
                                     }
                                     placeholder="Topic taught or duty work covered today..."
-                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                                   />
                                 </div>
                                 <div className="sm:col-span-3">
@@ -2525,7 +2525,7 @@ export default function TeacherPortalPage() {
                                       updateDraftField(t.id, "lecture_no", ev.target.value)
                                     }
                                     placeholder="e.g. L1"
-                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                                   />
                                 </div>
                               </div>
@@ -2538,7 +2538,7 @@ export default function TeacherPortalPage() {
                                     updateDraftField(t.id, "test_name", ev.target.value)
                                   }
                                   placeholder="Test Name (optional)"
-                                  className="sm:col-span-4 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                  className="sm:col-span-4 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                                 />
                                 <input
                                   type="number"
@@ -2550,7 +2550,7 @@ export default function TeacherPortalPage() {
                                     updateDraftField(t.id, "students_count", ev.target.value)
                                   }
                                   placeholder="Students"
-                                  className="sm:col-span-2 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                  className="sm:col-span-2 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                                 />
                                 <input
                                   type="text"
@@ -2560,7 +2560,7 @@ export default function TeacherPortalPage() {
                                     updateDraftField(t.id, "remarks", ev.target.value)
                                   }
                                   placeholder="Class remark / pending note (optional)"
-                                  className="sm:col-span-6 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                  className="sm:col-span-6 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                                 />
                               </div>
                             </div>
@@ -2583,7 +2583,7 @@ export default function TeacherPortalPage() {
                       value={remarksByFaculty}
                       onChange={(e) => setRemarksByFaculty(e.target.value)}
                       placeholder="Summarize what was completed today, any pending lectures/DCs, or syllabus adjustments..."
-                      className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                      className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                     />
                   </div>
 
@@ -2598,12 +2598,12 @@ export default function TeacherPortalPage() {
                         value={facultySignature}
                         onChange={(e) => setFacultySignature(e.target.value)}
                         placeholder={schedule?.faculty?.name || "Faculty Name"}
-                        className="w-full px-3 py-2 text-xs font-semibold border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                        className="w-full px-3 py-2 text-xs font-semibold border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#010440] mb-1">Date</label>
-                      <div className="w-full px-3 py-2 text-xs tabular-nums font-bold border border-slate-200 rounded-[4px] bg-[#F6F8FA] text-[#010440]">
+                      <div className="w-full px-3 py-2 text-xs tabular-nums font-bold border border-slate-200 rounded-lg bg-[#F6F8FA] text-[#010440]">
                         {date}
                       </div>
                     </div>
@@ -2612,7 +2612,7 @@ export default function TeacherPortalPage() {
                         <button
                           type="submit"
                           disabled={savingDailyEod}
-                          className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border-0 text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60 ${
+                          className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border-0 text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60 ${
                             isLateEodWindow
                               ? "bg-amber-400 hover:bg-amber-500 text-amber-950"
                               : "bg-[#99A637] hover:bg-[#88942e] text-[#010440]"
@@ -2633,7 +2633,7 @@ export default function TeacherPortalPage() {
                         <button
                           type="button"
                           disabled
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border border-slate-200 bg-slate-100 text-slate-500 text-xs font-bold whitespace-nowrap cursor-not-allowed"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 text-xs font-bold whitespace-nowrap cursor-not-allowed"
                         >
                           <Lock className="w-3.5 h-3.5 shrink-0" />
                           Future Date (Read-Only)
@@ -2669,7 +2669,7 @@ export default function TeacherPortalPage() {
         {/* TAB: WEEKLY RECTANGULAR GRID */}
         {tab === "weekly_grid" && (
           <div className="space-y-3">
-            <div className="card-clean rounded-md overflow-hidden bg-white">
+            <div className="card-clean rounded-xl overflow-hidden bg-white">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs sm:text-sm font-bold">
@@ -2694,7 +2694,7 @@ export default function TeacherPortalPage() {
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     Print Grid
@@ -2712,7 +2712,7 @@ export default function TeacherPortalPage() {
                           "timetable_weekly"
                         )
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Download Week PDF
@@ -2794,7 +2794,7 @@ export default function TeacherPortalPage() {
                                               backgroundColor: cTok.cardBg,
                                               borderColor: cTok.cardBorder,
                                             }}
-                                            className="p-1.5 rounded-[4px] border text-[#010440]"
+                                            className="p-1.5 rounded-lg border text-[#010440]"
                                           >
                                             <div className="font-bold text-[11px] truncate">
                                               {item.subject || item.task_label}
@@ -2916,7 +2916,7 @@ export default function TeacherPortalPage() {
                         </td>
                         <td className="px-3.5 py-2.5 whitespace-nowrap">
                           <span
-                            className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border whitespace-nowrap ${
                               day.is_finalized
                                 ? "bg-[#F6F8FA] border-slate-200 text-slate-600"
                                 : "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
@@ -2932,7 +2932,7 @@ export default function TeacherPortalPage() {
                               setDate(day.date);
                               setTab("schedule");
                             }}
-                            className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+                            className="px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
                           >
                             View Day
                           </button>
@@ -2968,28 +2968,28 @@ export default function TeacherPortalPage() {
                   </h3>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
-                  <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] font-bold text-[#010440]">
+                  <span className="px-2 py-0.5 rounded-lg border border-slate-200 bg-[#F6F8FA] font-bold text-[#010440]">
                     Total: {paperSummary.total}
                   </span>
-                  <span className="px-2 py-0.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF2FF] font-bold text-[#3B4FBF]">
+                  <span className="px-2 py-0.5 rounded-lg border border-[#3B4FBF]/30 bg-[#EEF2FF] font-bold text-[#3B4FBF]">
                     Pending: {paperSummary.pending}
                   </span>
                   {paperSummary.overdue > 0 && (
-                    <span className="px-2 py-0.5 rounded-[4px] border border-rose-300 bg-rose-50 font-bold text-rose-800">
+                    <span className="px-2 py-0.5 rounded-lg border border-rose-300 bg-rose-50 font-bold text-rose-800">
                       Overdue: {paperSummary.overdue}
                     </span>
                   )}
-                  <span className="px-2 py-0.5 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/15 font-bold text-[#010440]">
+                  <span className="px-2 py-0.5 rounded-lg border border-[#99A637]/60 bg-[#99A637]/15 font-bold text-[#010440]">
                     On Time: {paperSummary.on_time}
                   </span>
-                  <span className="px-2 py-0.5 rounded-[4px] border border-amber-300 bg-amber-50 font-bold text-amber-900">
+                  <span className="px-2 py-0.5 rounded-lg border border-amber-300 bg-amber-50 font-bold text-amber-900">
                     Late: {paperSummary.late}
                   </span>
                 </div>
               </div>
 
               {paperTasks.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-[4px]">
+                <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-lg">
                   No question paper preparation tasks assigned yet.
                 </div>
               ) : (
@@ -3000,7 +3000,7 @@ export default function TeacherPortalPage() {
                     return (
                       <div
                         key={t.id}
-                        className={`p-3.5 rounded-[4px] border space-y-2 text-xs ${
+                        className={`p-3.5 rounded-lg border space-y-2 text-xs ${
                           t.effective_status === "OVERDUE"
                             ? "bg-rose-50/60 border-rose-300"
                             : "bg-white border-slate-200"
@@ -3010,7 +3010,7 @@ export default function TeacherPortalPage() {
                           <div className="space-y-0.5 min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                   t.effective_status === "OVERDUE"
                                     ? "bg-rose-50 border-rose-300 text-rose-800"
                                     : t.effective_status === "SUBMITTED_LATE"
@@ -3023,7 +3023,7 @@ export default function TeacherPortalPage() {
                               >
                                 {t.effective_status_label}
                               </span>
-                              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold">
+                              <span className="px-1.5 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold">
                                 {t.exam_type}
                               </span>
                               {t.batch_label && (
@@ -3063,13 +3063,13 @@ export default function TeacherPortalPage() {
                         </div>
 
                         {t.instructions && (
-                          <div className="text-[11px] text-slate-700 bg-[#F6F8FA] px-2.5 py-1.5 rounded-[4px] border border-slate-200/70">
+                          <div className="text-[11px] text-slate-700 bg-[#F6F8FA] px-2.5 py-1.5 rounded-lg border border-slate-200/70">
                             <strong className="text-[#010440]">Instructions:</strong> {t.instructions}
                           </div>
                         )}
 
                         {(t.submission_note || t.submission_link) && (
-                          <div className="text-[11px] text-[#010440] bg-[#99A637]/10 px-2.5 py-1.5 rounded-[4px] border border-[#99A637]/30 flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] text-[#010440] bg-[#99A637]/10 px-2.5 py-1.5 rounded-lg border border-[#99A637]/30 flex flex-wrap items-center justify-between gap-2">
                             <span>
                               <strong>Your Submission:</strong> {t.submission_note || "Submitted"}
                             </span>
@@ -3092,12 +3092,12 @@ export default function TeacherPortalPage() {
                         {(t.delay_penalty || t.correction_count > 0 || t.linked_notice) && (
                           <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                             {t.delay_penalty && (
-                              <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-900 font-bold tabular-nums">
+                              <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold tabular-nums">
                                 {t.delay_penalty.rule_code} (+{t.delay_penalty.total_points} pt · {t.delay_penalty.status})
                               </span>
                             )}
                             {t.correction_count > 0 && (
-                              <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-300 text-rose-800 font-bold">
+                              <span className="px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 font-bold">
                                 Corrections Logged: {t.correction_count}
                                 {t.correction_note ? ` — ${t.correction_note}` : ""}
                               </span>
@@ -3106,7 +3106,7 @@ export default function TeacherPortalPage() {
                               <button
                                 type="button"
                                 onClick={() => setTab("notices")}
-                                className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold hover:bg-[#3B4FBF] hover:text-white"
+                                className="px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold hover:bg-[#3B4FBF] hover:text-white"
                               >
                                 Notice: {t.linked_notice.reference_no || `#${t.linked_notice.id}`}
                               </button>
@@ -3128,7 +3128,7 @@ export default function TeacherPortalPage() {
                                   setPaperSubCount(t.question_count ? String(t.question_count) : "");
                                 }
                               }}
-                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 text-xs font-bold btn-tactile ${
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 text-xs font-bold btn-tactile ${
                                 t.status === "ASSIGNED"
                                   ? t.effective_status === "OVERDUE"
                                     ? "bg-amber-500 hover:bg-amber-600 text-white"
@@ -3151,10 +3151,10 @@ export default function TeacherPortalPage() {
                         {isOpenSubmit && (
                           <form
                             onSubmit={(e) => void handleSubmitQuestionPaper(e, t)}
-                            className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2"
+                            className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-2"
                           >
                             {t.effective_status === "OVERDUE" && (
-                              <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] font-semibold text-amber-950">
+                              <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-semibold text-amber-950">
                                 Deadline passed by +{t.late_by_label} — submitting now marks this paper as LATE &amp; links it to PAPER_DELAY for Academic Head review.
                               </div>
                             )}
@@ -3169,7 +3169,7 @@ export default function TeacherPortalPage() {
                                   value={paperSubNote}
                                   onChange={(e) => setPaperSubNote(e.target.value)}
                                   placeholder="e.g. Submitted typed bilingual paper & answer key to Test Cell / HOD"
-                                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
                                 />
                               </label>
                               <label className="block space-y-0.5">
@@ -3183,7 +3183,7 @@ export default function TeacherPortalPage() {
                                   value={paperSubCount}
                                   onChange={(e) => setPaperSubCount(e.target.value)}
                                   placeholder="45"
-                                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs tabular-nums"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs tabular-nums"
                                 />
                               </label>
                               <label className="sm:col-span-3 block space-y-0.5">
@@ -3195,7 +3195,7 @@ export default function TeacherPortalPage() {
                                   value={paperSubLink}
                                   onChange={(e) => setPaperSubLink(e.target.value)}
                                   placeholder="Google Drive / Docs link or Test Cell Receipt Ref"
-                                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
                                 />
                               </label>
                             </div>
@@ -3203,14 +3203,14 @@ export default function TeacherPortalPage() {
                               <button
                                 type="button"
                                 onClick={() => setPaperSubmitId(null)}
-                                className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold text-slate-600"
+                                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600"
                               >
                                 Cancel
                               </button>
                               <button
                                 type="submit"
                                 disabled={paperSubmitting}
-                                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-bold disabled:opacity-60"
+                                className="px-4 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-bold disabled:opacity-60"
                               >
                                 {paperSubmitting ? "Submitting..." : "Confirm Paper Submission"}
                               </button>
@@ -3512,7 +3512,7 @@ export default function TeacherPortalPage() {
                         if (opt.value === "NOT_COMPLETED") setEodActualMinutes("0");
                       }
                     }}
-                    className={`px-2.5 py-1.5 rounded-[4px] border text-xs font-bold ${
+                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold ${
                       eodSlotStatus === opt.value
                         ? opt.activeClass
                         : "bg-white border-slate-200 text-[#010440]"
@@ -3538,7 +3538,7 @@ export default function TeacherPortalPage() {
                     value={topicName}
                     onChange={(e) => setTopicName(e.target.value)}
                     placeholder="e.g. Biomolecules / Doubt desk / Paper check"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -3552,7 +3552,7 @@ export default function TeacherPortalPage() {
                       value={lectureNo}
                       onChange={(e) => setLectureNo(e.target.value)}
                       placeholder="e.g. Lecture 5"
-                      className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                      className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
                     />
                   </div>
                   <div>
@@ -3567,7 +3567,7 @@ export default function TeacherPortalPage() {
                       value={eodStudentsCount}
                       onChange={(e) => setEodStudentsCount(e.target.value)}
                       placeholder="e.g. 95"
-                      className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                      className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
                     />
                   </div>
                 </div>
@@ -3581,7 +3581,7 @@ export default function TeacherPortalPage() {
                     value={eodTestName}
                     onChange={(e) => setEodTestName(e.target.value)}
                     placeholder="e.g. Minor Test-07"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
                   />
                 </div>
               </>
@@ -3596,11 +3596,11 @@ export default function TeacherPortalPage() {
                 value={eodSlotRemarks}
                 onChange={(e) => setEodSlotRemarks(e.target.value)}
                 placeholder="Completion note, remaining topics, or reschedule reason..."
-                className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
               />
             </div>
             {eodDrawerErr && (
-              <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+              <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
                 {eodDrawerErr}
               </div>
             )}
@@ -3608,14 +3608,14 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setEodTask(null)}
-                className="px-3.5 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/45 bg-white rounded-[4px] btn-tactile"
+                className="px-3.5 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/45 bg-white rounded-lg btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={!canEditEod || eodSlotBusy}
-                className="px-4 py-2 text-xs font-bold bg-[#99A637] hover:bg-[#88942e] border-0 text-[#010440] rounded-[4px] btn-tactile disabled:opacity-60"
+                className="px-4 py-2 text-xs font-bold bg-[#99A637] hover:bg-[#88942e] border-0 text-[#010440] rounded-lg btn-tactile disabled:opacity-60"
               >
                 {eodSlotBusy ? "Saving..." : "Save (Auto-Accept)"}
               </button>
@@ -3647,7 +3647,7 @@ export default function TeacherPortalPage() {
               <select
                 value={resType}
                 onChange={(e) => setResType(e.target.value as typeof resType)}
-                className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white"
               >
                 <option value="TIMING_ERROR">Wrong Arrival / Exit Timing</option>
                 <option value="SCHEDULE_ERROR">Wrong Schedule / Batch / Room</option>
@@ -3664,7 +3664,7 @@ export default function TeacherPortalPage() {
                 <select
                   value={reqStatus}
                   onChange={(e) => setReqStatus(e.target.value)}
-                  className="w-full px-2 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                  className="w-full px-2 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white"
                 >
                   <option value="HELD">Held</option>
                   <option value="NAHI_HUA">Not Held</option>
@@ -3680,7 +3680,7 @@ export default function TeacherPortalPage() {
                   type="time"
                   value={reqInTime}
                   onChange={(e) => setReqInTime(e.target.value)}
-                  className="w-full px-2 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                  className="w-full px-2 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums"
                 />
               </div>
               <div>
@@ -3691,7 +3691,7 @@ export default function TeacherPortalPage() {
                   type="time"
                   value={reqOutTime}
                   onChange={(e) => setReqOutTime(e.target.value)}
-                  className="w-full px-2 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                  className="w-full px-2 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums"
                 />
               </div>
             </div>
@@ -3707,12 +3707,12 @@ export default function TeacherPortalPage() {
                 value={resReason}
                 onChange={(e) => setResReason(e.target.value)}
                 placeholder="e.g. Floor monitor marked late/absent by mistake; I was in Principal meeting / took class on time."
-                className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white"
               />
             </div>
 
             {resDrawerErr && (
-              <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+              <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
                 {resDrawerErr}
               </div>
             )}
@@ -3721,14 +3721,14 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setResTask(null)}
-                className="px-3.5 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/45 bg-white rounded-[4px] btn-tactile"
+                className="px-3.5 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/45 bg-white rounded-lg btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={resSubmitting}
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#2d3fa6] border-0 text-white rounded-[4px] btn-tactile disabled:opacity-60"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#2d3fa6] border-0 text-white rounded-lg btn-tactile disabled:opacity-60"
               >
                 {resSubmitting ? "Submitting..." : "Send to Admin Incharge"}
               </button>
@@ -3759,7 +3759,7 @@ export default function TeacherPortalPage() {
                     setLeaveFromDate(next);
                     setLeaveToDate((prev) => (prev < next ? next : prev));
                   }}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums"
                 />
               </div>
               <div>
@@ -3770,7 +3770,7 @@ export default function TeacherPortalPage() {
                   min={leaveFromDate}
                   value={leaveToDate}
                   onChange={(e) => setLeaveToDate(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums"
                 />
               </div>
             </div>
@@ -3781,7 +3781,7 @@ export default function TeacherPortalPage() {
                 <select
                   value={leaveType}
                   onChange={(e) => setLeaveType(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="CL">Casual Leave (CL)</option>
                   <option value="HALF_CL">Half CL</option>
@@ -3796,7 +3796,7 @@ export default function TeacherPortalPage() {
                 <select
                   value={leaveScope}
                   onChange={(e) => setLeaveScope(e.target.value as LeaveScopeType)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="FULL_DAY">Full Day</option>
                   <option value="HALF_FIRST">1st Half (till 13:30)</option>
@@ -3815,7 +3815,7 @@ export default function TeacherPortalPage() {
                     required
                     value={leaveStartTime}
                     onChange={(e) => setLeaveStartTime(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums"
                   />
                 </div>
                 <div>
@@ -3825,7 +3825,7 @@ export default function TeacherPortalPage() {
                     required
                     value={leaveEndTime}
                     onChange={(e) => setLeaveEndTime(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums"
                   />
                 </div>
               </div>
@@ -3840,7 +3840,7 @@ export default function TeacherPortalPage() {
                 value={leaveReason}
                 onChange={(e) => setLeaveReason(e.target.value)}
                 placeholder="Reason for leave request..."
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
               />
             </div>
 
@@ -3848,14 +3848,14 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setLeaveDrawerOpen(false)}
-                className="px-3.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+                className="px-3.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={leaveSaving}
-                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+                className="px-4 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
               >
                 {leaveSaving ? "Submitting..." : "Submit Leave Request"}
               </button>

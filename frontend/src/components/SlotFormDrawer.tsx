@@ -1129,9 +1129,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
   return (
     <div className="space-y-4">
-      <form onSubmit={saveSlot} className="card-clean rounded-md p-4 bg-white space-y-4">
+      <form onSubmit={saveSlot} className="card-clean rounded-xl p-4 bg-white space-y-4">
         {calendarDayLock && (!canPlanFutureDates || planMode === "single") && (
-          <div className="p-3 rounded-[4px] border border-amber-300 bg-amber-50 text-xs text-amber-950 flex items-start gap-2">
+          <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-950 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
             <div>
               <strong>
@@ -1145,13 +1145,13 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         )}
 
         {canPlanFutureDates && (
-          <div className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA] space-y-2.5 text-xs">
+          <div className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA] space-y-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#010440]">
                 <CalendarRange className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Schedule Planning Date
               </span>
-              <div className="inline-flex rounded-[4px] border border-slate-200 bg-white overflow-hidden">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white overflow-hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -1203,7 +1203,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     setBulkResult(null);
                     setEffectiveDate(e.target.value);
                   }}
-                  className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                  className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums"
                 />
                 {effectiveDate !== scheduleDate && (
                   <span className="text-[11px] text-[#3B4FBF] font-semibold">
@@ -1231,7 +1231,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                           if (multiTo < v) setMultiTo(shiftDateYmd(v, 6));
                         }
                       }}
-                      className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                      className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums"
                     />
                   </label>
                   <label className="space-y-1">
@@ -1241,7 +1241,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                       value={multiTo}
                       min={multiFrom >= todayIst ? multiFrom : todayIst}
                       onChange={(e) => setMultiTo(e.target.value)}
-                      className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                      className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums"
                     />
                   </label>
                 </div>
@@ -1259,7 +1259,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                               : [...prev, wd.iso].sort((a, b) => a - b)
                           )
                         }
-                        className={`px-2 py-1 rounded-[4px] border text-[10px] font-bold btn-tactile ${
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold btn-tactile ${
                           active
                             ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                             : "bg-white text-slate-600 border-slate-200 hover:border-[#3B4FBF]/45"
@@ -1317,7 +1317,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   }
                 }
               }}
-              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white font-semibold"
             >
               {meta.ocs_divisions.map((div) => (
                 <option key={div.id} value={div.id}>
@@ -1371,7 +1371,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   setFormIsSelfStudy(false);
                 }
               }}
-              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
             >
               {taskTypeOptions.map((tt) => (
                 <option key={tt.code} value={tt.code}>
@@ -1389,7 +1389,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               <select
                 value={formExecCampusId}
                 onChange={(e) => setFormExecCampusId(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
               >
                 {meta.campuses.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -1402,21 +1402,21 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         </div>
 
         {isLunchBreak && (
-          <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
+          <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
             <strong>Custom Teacher Lunch Break:</strong> Select the teacher and break window below —
             this overrides the global lunch break strictly for that teacher on {scheduleDate}.
           </div>
         )}
 
         {isRoomBreak && (
-          <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
+          <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
             <strong>Classroom Break Slot:</strong> Uses the exact Start–End time you select —
             system/room-level only; flags overlapping classes in Clash Shield &amp; Room Reports.
           </div>
         )}
 
         {isUnifiedRoomBreakManager ? (
-          <div className="space-y-3 p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+          <div className="space-y-3 p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
@@ -1435,7 +1435,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                       setFormEndTime("10:30");
                     }
                   }}
-                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-[#010440]"
                 >
                   <option value="CLASS_BREAK">Class / Washroom Break</option>
                   <option value="LUNCH_BREAK">Classroom Lunch Break</option>
@@ -1446,7 +1446,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
                   Applies To Date
                 </label>
-                <div className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440] font-semibold font-mono tabular-nums">
+                <div className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-[#010440] font-semibold font-mono tabular-nums">
                   {scheduleDate} only
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1">
@@ -1462,7 +1462,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               <select
                 value={rbBuildingFilterId}
                 onChange={(e) => setRbBuildingFilterId(Number(e.target.value))}
-                className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-[#010440]"
               >
                 <option value={0}>All Buildings ({divisionBuildings.length})</option>
                 {divisionBuildings.map((b) => (
@@ -1495,7 +1495,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   </button>
                 </div>
               </div>
-              <div className="max-h-28 overflow-y-auto ocs-scroll flex flex-wrap gap-1.5 p-2 rounded-[4px] border border-slate-200 bg-white">
+              <div className="max-h-28 overflow-y-auto ocs-scroll flex flex-wrap gap-1.5 p-2 rounded-lg border border-slate-200 bg-white">
                 {rbVisibleRooms.map((r) => {
                   const checked = rbSelectedRoomIds.includes(r.id);
                   const bCode = divisionBuildings.find((b) => b.id === r.building_id)?.code || "";
@@ -1508,7 +1508,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                           prev.includes(r.id) ? prev.filter((id) => id !== r.id) : [...prev, r.id]
                         )
                       }
-                      className={`px-2 py-1 rounded-[4px] border text-[11px] font-mono btn-tactile ${
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-mono btn-tactile ${
                         checked
                           ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                           : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -1537,7 +1537,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   const firstRoom = divisionCampusRooms.find((r) => r.building_id === bId);
                   setFormRoomId(allowNoRoom && formRoomId === 0 ? 0 : firstRoom?.id || 0);
                 }}
-                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
               >
                 {divisionBuildings.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -1552,7 +1552,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               <select
                 value={formRoomId}
                 onChange={(e) => setFormRoomId(Number(e.target.value))}
-                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
               >
                 {allowNoRoom && <option value={0}>No Room (Optional)</option>}
                 {divisionCampusRooms
@@ -1568,7 +1568,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         ) : null}
 
         {strictWingSlotMode ? (
-          <div className="space-y-2 p-3 rounded-[4px] border border-[#3B4FBF]/25 bg-[#F6F8FA]">
+          <div className="space-y-2 p-3 rounded-lg border border-[#3B4FBF]/25 bg-[#F6F8FA]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-semibold text-[#010440] inline-flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1596,7 +1596,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   setFormEndTime(en);
                 }
               }}
-              className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-[4px] bg-white font-mono font-semibold text-[#010440] tabular-nums"
+              className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white font-mono font-semibold text-[#010440] tabular-nums"
             >
               {isLegacyUnlistedTime && (
                 <option value={currentTimeKey}>
@@ -1642,7 +1642,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   value={formStartTime}
                   onChange={(e) => setFormStartTime(e.target.value)}
                   required
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
                 />
               </div>
               <div>
@@ -1664,7 +1664,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                           );
                           setFormEndTime(addMinutesToHhmm(formStartTime, mins));
                         }}
-                        className="px-1.5 py-0.5 rounded-[3px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[10px] font-semibold text-[#010440] tabular-nums"
+                        className="px-1.5 py-0.5 rounded-md border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[10px] font-semibold text-[#010440] tabular-nums"
                         title="Set End Time using this Wing's default period duration from Settings"
                       >
                         +{getWingDefaultPeriodMinutes(meta, Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id)}m
@@ -1677,7 +1677,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   value={formEndTime}
                   onChange={(e) => setFormEndTime(e.target.value)}
                   required
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
                 />
               </div>
             </div>
@@ -1722,7 +1722,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   setFormSubject(f?.subject ? f.subject : "");
                 }
               }}
-              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
             >
               <option value="">-- Select Faculty --</option>
               {eligibleDrawerFaculty.map((f) => {
@@ -1756,7 +1756,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               placeholder={
                 isRoomBreak ? "e.g. NEET Classroom Lunch / Tea Break" : "e.g. Personal Lunch Break"
               }
-              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
             />
           </div>
         ) : (
@@ -1769,7 +1769,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   value={formShortLabel}
                   onChange={(e) => setFormShortLabel(e.target.value)}
                   placeholder="11th NEET"
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
                 />
               </div>
               <div>
@@ -1783,7 +1783,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   setBulkResult(null);
                 }}
                   placeholder="Physics"
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
                 />
               </div>
             </div>
@@ -1796,7 +1796,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 <select
                   value={formSubstituteFacultyId}
                   onChange={(e) => setFormSubstituteFacultyId(e.target.value)}
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="">-- No Substitute --</option>
                   {eligibleDrawerFaculty
@@ -1808,7 +1808,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     ))}
                 </select>
               </div>
-              <label className="flex items-center gap-2 px-2.5 py-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-xs font-semibold text-[#010440] cursor-pointer">
+              <label className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-[#F6F8FA] text-xs font-semibold text-[#010440] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formIsSelfStudy}
@@ -1847,7 +1847,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     setFormBatch("");
                   }
                 }}
-                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium"
               >
                 <option value={0}>-- Select Batch --</option>
                 {divisionBatches.map((b) => (
@@ -1870,12 +1870,12 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     setBulkResult(null);
                   }}
                   placeholder="Enter batch or duty label (e.g. N-Striker Beta EM / Doubt Clearing)"
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
                 />
               )}
 
               {!isBreakSlot && (teacherDspPlans.length > 0 || matchedSlotDspPlan) && (
-                <div className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] space-y-1.5 text-[11px]">
+                <div className="p-2.5 rounded-lg border border-slate-200 bg-[#F6F8FA] space-y-1.5 text-[11px]">
                   {matchedSlotDspPlan ? (
                     <div className="text-[#010440] font-semibold flex flex-wrap items-center gap-1.5">
                       <span className="px-1.5 py-0.5 rounded bg-[#99A637]/20 border border-[#99A637] text-[#495113] text-[10px] font-bold">
@@ -1925,7 +1925,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                               setFormPlannedLectureId(0);
                               setBulkResult(null);
                             }}
-                            className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-semibold btn-tactile ${
+                            className={`px-2 py-0.5 rounded-lg border text-[10px] font-semibold btn-tactile ${
                               isCurrent
                                 ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                                 : "bg-white text-[#010440] border-slate-300 hover:border-[#3B4FBF]"
@@ -1946,7 +1946,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   Planned Topic / Lecture <span className="text-slate-400 font-normal">(optional)</span>
                 </label>
                 {matchedSlotDspPlan && (
-                  <div className="p-2.5 rounded-[4px] border border-slate-200 bg-white space-y-2 text-[11px]">
+                  <div className="p-2.5 rounded-lg border border-slate-200 bg-white space-y-2 text-[11px]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-[#010440]">
                         DSP Plan Lecture ({dspLectures.length} lectures)
@@ -1976,7 +1976,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                             setFormTopicName(lbl ? `L${lec.lecture_no}: ${lbl}` : `Lecture ${lec.lecture_no}`);
                           }
                         }}
-                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
                       >
                         <option value={0}>
                           {canPlanFutureDates && planMode === "multi" && autoSequenceLectures
@@ -2017,7 +2017,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   onChange={(e) => setFormTopicName(e.target.value)}
                   placeholder="Optional topic note (auto-filled when a DSP lecture is picked)"
                   maxLength={200}
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
                 />
               </div>
             </div>
@@ -2027,7 +2027,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         {!isUnifiedRoomBreakManager &&
           clashPreview?.room_break_warnings &&
           clashPreview.room_break_warnings.length > 0 && (
-            <div className="p-3 rounded-[4px] bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-1">
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-1">
               <div className="font-bold inline-flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-amber-700" />
                 Room Break Overlap Warning
@@ -2042,13 +2042,13 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           )}
 
         {!isUnifiedRoomBreakManager && clashPreview?.has_clash && (
-          <div role="alert" className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
+          <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
             <div className="font-bold flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-rose-700" />
               Real-Time Clash Shield
             </div>
             {clashPreview.on_leave && (
-              <div className="p-2 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-950 font-medium">
+              <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 font-medium">
                 • <strong>Teacher on Approved Leave</strong> (
                 {clashPreview.leave_details?.leave_type || "LEAVE"} ·{" "}
                 {clashPreview.leave_details?.leave_scope || "FULL_DAY"}
@@ -2104,7 +2104,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         )}
 
         {bulkResult && (
-          <div className="p-3 rounded-[4px] border border-amber-300 bg-amber-50 text-xs text-amber-950 space-y-2">
+          <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-950 space-y-2">
             <div className="font-bold">{bulkResult.message}</div>
             {bulkResult.skipped.length > 0 && (
               <div className="space-y-1">
@@ -2122,7 +2122,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1 rounded-[4px] bg-[#010440] text-white text-[11px] font-semibold"
+                className="px-3 py-1 rounded-lg bg-[#010440] text-white text-[11px] font-semibold"
               >
                 Done
               </button>
@@ -2136,7 +2136,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               type="button"
               onClick={() => onRequestDelete(editingSlot)}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Delete
@@ -2147,7 +2147,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
           <div className="flex flex-col items-end gap-2">
             {slotFormErr && (
-              <div role="alert" className="w-full p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+              <div role="alert" className="w-full p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
                 {slotFormErr}
               </div>
             )}
@@ -2155,7 +2155,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
+                className="px-3.5 py-2 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
               >
                 Cancel
               </button>
@@ -2171,7 +2171,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     ((clashPreview?.faculty_clashes?.length || 0) > 0 ||
                       (!isBreakSlot && Boolean(clashPreview?.on_leave) && !formSubstituteFacultyId)))
                 }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
               >
                 {isUnifiedRoomBreakManager && <Plus className="w-3.5 h-3.5" />}
                 {saving
@@ -2192,16 +2192,16 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       </form>
 
       {isUnifiedRoomBreakManager && (
-        <div className="card-clean rounded-md p-3.5 bg-white space-y-2 text-xs">
+        <div className="card-clean rounded-xl p-3.5 bg-white space-y-2 text-xs">
           <div className="text-[11px] font-bold uppercase text-[#4B71BF]">
             Active Room Break Slots ({activeVisibleRoomBreaks.length})
           </div>
           {activeVisibleRoomBreaks.length === 0 ? (
-            <div className="p-3 rounded-[4px] border border-dashed border-slate-200 text-slate-500 text-center">
+            <div className="p-3 rounded-lg border border-dashed border-slate-200 text-slate-500 text-center">
               No room-specific break slots configured yet for this selection.
             </div>
           ) : (
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-[4px] overflow-hidden max-h-56 overflow-y-auto ocs-scroll">
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden max-h-56 overflow-y-auto ocs-scroll">
               {activeVisibleRoomBreaks.map((brk) => (
                 <div
                   key={brk.id}
@@ -2227,7 +2227,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     type="button"
                     disabled={rbDeletingId === brk.id}
                     onClick={() => void handleDeleteRoomBreak(brk.id)}
-                    className="p-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-slate-500 hover:text-rose-700 hover:border-rose-300 disabled:opacity-50"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-slate-500 hover:text-rose-700 hover:border-rose-300 disabled:opacity-50"
                     title="Remove room break slot"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

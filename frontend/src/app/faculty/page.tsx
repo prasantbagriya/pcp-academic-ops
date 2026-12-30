@@ -738,7 +738,7 @@ export default function FacultyDprPage() {
                 key={chip.id}
                 type="button"
                 onClick={() => setDirFilter(chip.id as typeof dirFilter)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border btn-tactile ${
                   dirFilter === chip.id
                     ? chip.id === "BIRTHDAY"
                       ? "bg-[#99A637] text-[#010440] border-[#99A637]"
@@ -770,7 +770,7 @@ export default function FacultyDprPage() {
                     setSelectedFacultyId(f.id);
                   }}
                   className={`w-full text-left px-3 py-2.5 text-xs transition-colors ${
-                    active ? "bg-[#010440] text-white" : "hover:bg-[#F6F8FA] text-[#010440]"
+                    active ? "bg-[#3B4FBF]/[0.10] text-[#010440]" : "hover:bg-[#F6F8FA] text-[#010440]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -878,7 +878,7 @@ export default function FacultyDprPage() {
                         </span>
                       )}
                       {(dpr.faculty.is_birthday_today || dpr.faculty.is_birthday_on_date) && (
-                        <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#010440] font-bold">
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-lg bg-[#99A637]/20 border border-[#99A637] text-[#010440] font-bold">
                           <Cake className="w-3.5 h-3.5" />
                           {dpr.faculty.is_birthday_today
                             ? `Birthday Today (${dpr.faculty.birth_day_label || "Today"})`
@@ -895,7 +895,7 @@ export default function FacultyDprPage() {
                         </strong>
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                           meta?.faculty.find((f) => f.id === dpr.faculty.id)?.visibility_mode ===
                           "GLOBAL"
                             ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
@@ -945,7 +945,7 @@ export default function FacultyDprPage() {
                       })()}
                     </div>
                     {visEditing && (
-                      <div className="mt-2.5 p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2 text-xs">
+                      <div className="mt-2.5 p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-2 text-xs">
                         {(() => {
                           const isSuper = Boolean(user.is_super_admin || user.role === "ADMIN_HEAD");
                           const campusChoices = meta?.shareable_campuses || meta?.campuses || [];
@@ -966,7 +966,7 @@ export default function FacultyDprPage() {
                                         key={m}
                                         type="button"
                                         onClick={() => setVisMode(m)}
-                                        className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold btn-tactile ${
                                           visMode === m
                                             ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
                                             : "bg-white text-[#010440] border-slate-200"
@@ -985,7 +985,7 @@ export default function FacultyDprPage() {
                                     return (
                                       <label
                                         key={c.id}
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border text-[11px] ${
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] ${
                                           isLockedPrimary ? "cursor-default" : "cursor-pointer"
                                         } ${
                                           checked
@@ -1021,7 +1021,7 @@ export default function FacultyDprPage() {
                             type="button"
                             disabled={visSaving}
                             onClick={() => void saveFacultyWingVisibility()}
-                            className="px-3 py-1 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-[11px] font-semibold btn-tactile disabled:opacity-60"
+                            className="px-3 py-1 rounded-lg bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-[11px] font-semibold btn-tactile disabled:opacity-60"
                           >
                             {visSaving ? "Saving..." : "Save Wing Scope"}
                           </button>
@@ -1102,13 +1102,13 @@ export default function FacultyDprPage() {
                           .finally(() => setDownloadingPdf(null));
                       }}
                       title="Download Complete DPR, Notices & Compliance Audit PDF"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
                     >
                       {downloadingPdf === "full" ? "Preparing..." : "Full PDF"}
                     </button>
                     <Link
                       href="/governance?tab=leaves"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold whitespace-nowrap btn-tactile"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold whitespace-nowrap btn-tactile"
                     >
                       <CalendarOff className="w-3.5 h-3.5" />
                       Manage Leaves →
@@ -1122,7 +1122,7 @@ export default function FacultyDprPage() {
                           setNotifyModalOpen(true);
                         }}
                         title="Send schedule update alert for this date"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
                       >
                         <BellRing className="w-3.5 h-3.5 text-[#3B4FBF]" />
                         Notify Schedule
@@ -1133,7 +1133,7 @@ export default function FacultyDprPage() {
                         type="button"
                         onClick={() => setNoticesListOpen(true)}
                         title="View all official notices, objections, and removed notices for this teacher"
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap btn-tactile ${
                           facultyNoticeCounts.pendingObjections > 0
                             ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950"
                             : "border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440]"
@@ -1153,7 +1153,7 @@ export default function FacultyDprPage() {
                         type="button"
                         onClick={() => setTeacherPlansOpen(true)}
                         title="View this teacher's Lecture Plans"
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap btn-tactile ${
                           teacherPlans.some((p) => (p.flagged_lectures || 0) > 0)
                             ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950"
                             : "border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440]"
@@ -1170,7 +1170,7 @@ export default function FacultyDprPage() {
                         type="button"
                         onClick={() => setPaperDrawerOpen(true)}
                         title="Assign & review Question Paper tasks"
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap btn-tactile ${
                           (paperSummaryOverride?.overdue ??
                             dpr.profile?.stats?.question_papers_overdue ??
                             0) > 0
@@ -1199,7 +1199,7 @@ export default function FacultyDprPage() {
                       <Link
                         href={`/notices?compose=1&faculty_id=${dpr.faculty.id}`}
                         title="Open Notice Studio for this teacher"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
                       >
                         <Send className="w-3.5 h-3.5" />
                         Send Notice →
@@ -1286,7 +1286,7 @@ export default function FacultyDprPage() {
                         min={date}
                         value={leaveToDate}
                         onChange={(e) => setLeaveToDate(e.target.value)}
-                        className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white font-mono"
+                        className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white font-mono"
                       />
                     </label>
                     <label className="space-y-1">
@@ -1294,7 +1294,7 @@ export default function FacultyDprPage() {
                       <select
                         value={leaveScope}
                         onChange={(e) => setLeaveScope(e.target.value as LeaveScopeType)}
-                        className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                        className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white"
                       >
                         <option value="FULL_DAY">Full Day</option>
                         <option value="HALF_FIRST">1st Half</option>
@@ -1307,7 +1307,7 @@ export default function FacultyDprPage() {
                       <select
                         value={leaveType}
                         onChange={(e) => setLeaveType(e.target.value)}
-                        className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                        className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white"
                       >
                         <option value="CL">CL</option>
                         <option value="HALF_CL">Half CL</option>
@@ -1326,7 +1326,7 @@ export default function FacultyDprPage() {
                             required
                             value={leaveStartTime}
                             onChange={(e) => setLeaveStartTime(e.target.value)}
-                            className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white font-mono"
+                            className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white font-mono"
                           />
                         </label>
                         <label className="space-y-1">
@@ -1336,7 +1336,7 @@ export default function FacultyDprPage() {
                             required
                             value={leaveEndTime}
                             onChange={(e) => setLeaveEndTime(e.target.value)}
-                            className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white font-mono"
+                            className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white font-mono"
                           />
                         </label>
                       </>
@@ -1348,12 +1348,12 @@ export default function FacultyDprPage() {
                       placeholder="Leave reason / note"
                       className={`${
                         leaveScope === "CUSTOM_WINDOW" ? "sm:col-span-2 lg:col-span-5" : "sm:col-span-2 lg:col-span-2"
-                      } px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white`}
+                      } px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white`}
                     />
                     <button
                       type="submit"
                       disabled={leaveSaving}
-                      className="sm:col-span-2 lg:col-span-1 w-full px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+                      className="sm:col-span-2 lg:col-span-1 w-full px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
                     >
                       {leaveSaving ? "Saving..." : "Confirm Leave"}
                     </button>
@@ -1383,11 +1383,11 @@ export default function FacultyDprPage() {
                         Teacher EOD Summary ({dpr.schedule_date})
                       </span>
                       {dpr.daily_eod_report.is_late_submission ? (
-                        <span className="px-2 py-0.5 rounded-[4px] border border-amber-400 bg-amber-100 text-amber-950 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-lg border border-amber-400 bg-amber-100 text-amber-950 text-[10px] font-bold">
                           LATE EOD (+{dpr.daily_eod_report.late_by_minutes ?? 0}m) · DPR_PENDING Linked
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/20 text-[#010440] text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-lg border border-[#99A637]/60 bg-[#99A637]/20 text-[#010440] text-[10px] font-bold">
                           ON TIME
                         </span>
                       )}
@@ -1432,7 +1432,7 @@ export default function FacultyDprPage() {
                         <div className="space-y-0.5 min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                              className={`px-1.5 py-0.5 rounded-lg border text-[10px] font-bold ${
                                 qp.effective_status === "OVERDUE"
                                   ? "bg-rose-50 border-rose-300 text-rose-800"
                                   : qp.effective_status === "SUBMITTED_LATE"
@@ -1457,7 +1457,7 @@ export default function FacultyDprPage() {
                           </div>
                         </div>
                         {qp.delay_penalty && (
-                          <span className="px-2 py-0.5 rounded-[4px] border border-amber-300 bg-amber-50 text-amber-900 font-mono text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-mono text-[10px] font-bold">
                             {qp.delay_penalty.rule_code} ({qp.delay_penalty.total_points}pt · {qp.delay_penalty.status})
                           </span>
                         )}
@@ -1477,7 +1477,7 @@ export default function FacultyDprPage() {
                         ? `Merged Schedule (${dpr.tasks.length} entries on ${dpr.schedule_date})`
                         : `Upcoming Planned (${upcomingData?.total_slots ?? 0} entries)`}
                     </span>
-                    <div className="inline-flex rounded-[4px] border border-slate-200 bg-white overflow-hidden">
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-white overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setScheduleViewMode("day")}
@@ -1511,7 +1511,7 @@ export default function FacultyDprPage() {
                         <button
                           type="button"
                           onClick={() => setFullDprOpen(true)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
                           title={`View full DPR for ${dpr.schedule_date}`}
                         >
                           <Eye className="w-3.5 h-3.5 shrink-0" />
@@ -1528,7 +1528,7 @@ export default function FacultyDprPage() {
                         setEditingDateOverride(null);
                         setSlotDrawerOpen(true);
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
                     >
                       <Plus className="w-3.5 h-3.5 shrink-0" />
                       Add Slot
@@ -1557,7 +1557,7 @@ export default function FacultyDprPage() {
                             type="date"
                             value={upcomingFrom}
                             onChange={(e) => setUpcomingFrom(e.target.value)}
-                            className="px-2 py-1 text-[11px] border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                            className="px-2 py-1 text-[11px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums"
                           />
                         </label>
                         <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#010440]">
@@ -1566,14 +1566,14 @@ export default function FacultyDprPage() {
                             type="date"
                             value={upcomingTo}
                             onChange={(e) => setUpcomingTo(e.target.value)}
-                            className="px-2 py-1 text-[11px] border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                            className="px-2 py-1 text-[11px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums"
                           />
                         </label>
                         <button
                           type="button"
                           onClick={() => void loadUpcoming()}
                           disabled={upcomingLoading}
-                          className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440] btn-tactile disabled:opacity-60"
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440] btn-tactile disabled:opacity-60"
                         >
                           {upcomingLoading ? "Loading..." : "Refresh"}
                         </button>
@@ -1615,7 +1615,7 @@ export default function FacultyDprPage() {
                                   setScheduleViewMode("day");
                                   setFullDprOpen(true);
                                 }}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold whitespace-nowrap btn-tactile"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold whitespace-nowrap btn-tactile"
                               >
                                 <Eye className="w-3 h-3" />
                                 View DPR
@@ -1684,7 +1684,7 @@ export default function FacultyDprPage() {
                                             {t.room_no ? ` / ${t.room_no}` : ""}
                                           </div>
                                           <span
-                                            className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded-[3px] border font-bold ${
+                                            className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded-md border font-bold ${
                                               t.status === "PUBLISHED"
                                                 ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#495113]"
                                                 : "bg-amber-50 border-amber-200 text-amber-900"
@@ -1698,7 +1698,7 @@ export default function FacultyDprPage() {
                                             <button
                                               type="button"
                                               onClick={() => openEditMergedTask(t, dayGroup.date)}
-                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold whitespace-nowrap btn-tactile"
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold whitespace-nowrap btn-tactile"
                                             >
                                               <Pencil className="w-3 h-3" />
                                               Edit Slot
@@ -1827,7 +1827,7 @@ export default function FacultyDprPage() {
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1 mt-1">
                                   <span
-                                    className={`text-[10px] px-1.5 py-0.5 rounded-[3px] border font-bold ${
+                                    className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold ${
                                       t.status === "PUBLISHED"
                                         ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#495113]"
                                         : "bg-amber-50 border-amber-200 text-amber-900"
@@ -1845,7 +1845,7 @@ export default function FacultyDprPage() {
                               <td className="px-3.5 py-3 min-w-[200px] space-y-1">
                                 <div className="flex flex-wrap items-center gap-1 text-[10px]">
                                   <span
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-bold ${
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg border font-bold ${
                                       mLog?.status === "HELD"
                                         ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                                         : mLog?.status === "NAHI_HUA" || mLog?.status === "CHHUTTI"
@@ -1867,7 +1867,7 @@ export default function FacultyDprPage() {
                                 {(!t.dsp_sessions || t.dsp_sessions.length === 0) && t.dsp_target && (
                                   <div className="flex flex-wrap items-center gap-1">
                                     <span
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border tabular-nums text-[10px] font-bold ${
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg border tabular-nums text-[10px] font-bold ${
                                         t.dsp_target.completion_pct >= 100
                                           ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#495113]"
                                           : t.dsp_target.completion_pct > 0
@@ -1887,7 +1887,7 @@ export default function FacultyDprPage() {
                                     {t.dsp_sessions.map((ds, dsIdx) => (
                                       <span
                                         key={dsIdx}
-                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-mono text-[10px] font-bold ${
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg border font-mono text-[10px] font-bold ${
                                           ds.verify_status === "FLAGGED"
                                             ? "bg-rose-50 border-rose-300 text-rose-800"
                                             : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
@@ -1902,7 +1902,7 @@ export default function FacultyDprPage() {
                                 {t.eod_teaching_log && (
                                   <div className="flex flex-wrap items-center gap-1 text-[10px]">
                                     <span
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-bold ${
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg border font-bold ${
                                         t.eod_teaching_log.eod_status === "COMPLETED"
                                           ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                                           : t.eod_teaching_log.eod_status === "IN_PROCESS"
@@ -1915,7 +1915,7 @@ export default function FacultyDprPage() {
                                       EOD: {String(t.eod_teaching_log.eod_status || "LOGGED").replace(/_/g, " ")}
                                     </span>
                                     {t.eod_teaching_log.is_late_submission && (
-                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] border border-amber-400 bg-amber-100 text-amber-950 font-bold">
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-lg border border-amber-400 bg-amber-100 text-amber-950 font-bold">
                                         LATE (+{t.eod_teaching_log.late_by_minutes ?? 0}m)
                                       </span>
                                     )}
@@ -1933,7 +1933,7 @@ export default function FacultyDprPage() {
                                     <button
                                       type="button"
                                       onClick={() => openEditMergedTask(t)}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
                                       title="Edit this slot right here"
                                     >
                                       <Pencil className="w-3 h-3" />
@@ -1950,7 +1950,7 @@ export default function FacultyDprPage() {
                                             [t.id]: Number(e.target.value),
                                           }))
                                         }
-                                        className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px] max-w-[155px]"
+                                        className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-[11px] max-w-[155px]"
                                       >
                                         <option value={0}>Select substitute...</option>
                                         {eligibleSubs.map((f) => (
@@ -1968,7 +1968,7 @@ export default function FacultyDprPage() {
                                             subTaskMap[t.id] ?? t.substitute_faculty_id ?? 0
                                           )
                                         }
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold disabled:opacity-60"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold disabled:opacity-60"
                                       >
                                         <UserCheck className="w-3 h-3" />
                                         {subBusyId === t.id ? "..." : "Set Sub"}
@@ -1978,7 +1978,7 @@ export default function FacultyDprPage() {
                                           type="button"
                                           disabled={subBusyId === t.id}
                                           onClick={() => void handleAssignDprSubstitute(t.id, null)}
-                                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
+                                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
                                         >
                                           Clear
                                         </button>
@@ -1991,14 +1991,14 @@ export default function FacultyDprPage() {
                                         <button
                                           type="button"
                                           onClick={() => void removeManualTask(t.id)}
-                                          className="px-2 py-1 rounded-[4px] bg-rose-600 text-white text-[10px] font-bold"
+                                          className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-bold"
                                         >
                                           Confirm
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => setPendingDeleteId(null)}
-                                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[10px] font-semibold text-slate-600"
+                                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-600"
                                         >
                                           Cancel
                                         </button>
@@ -2008,7 +2008,7 @@ export default function FacultyDprPage() {
                                         type="button"
                                         onClick={() => setPendingDeleteId(t.id)}
                                         title="Delete manual non-OCS slot"
-                                        className="p-1.5 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
+                                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
@@ -2088,7 +2088,7 @@ export default function FacultyDprPage() {
               >
                 <div className="space-y-4 text-xs">
                   {/* Official DPR Day Header Strip */}
-                  <div className="card-clean rounded-md bg-[#F6F8FA] p-3.5 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[11px]">
+                  <div className="card-clean rounded-xl bg-[#F6F8FA] p-3.5 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[11px]">
                     <div>
                       <span className="text-[10px] font-bold uppercase text-slate-500 block">Faculty Code</span>
                       <span className="font-mono font-bold text-[#3B4FBF]">{dpr.faculty.faculty_code}</span>
@@ -2156,7 +2156,7 @@ export default function FacultyDprPage() {
                             )
                             .finally(() => setDownloadingPdf(null));
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold btn-tactile disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold btn-tactile disabled:opacity-60"
                       >
                         <Download className="w-3.5 h-3.5" />
                         {downloadingPdf === "daily" ? "Preparing..." : "Daily Rect PDF"}
@@ -2184,7 +2184,7 @@ export default function FacultyDprPage() {
                             )
                             .finally(() => setDownloadingPdf(null));
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-white hover:border-[#3B4FBF] text-[#010440] text-[11px] font-bold btn-tactile disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/35 bg-white hover:border-[#3B4FBF] text-[#010440] text-[11px] font-bold btn-tactile disabled:opacity-60"
                       >
                         <Download className="w-3.5 h-3.5" />
                         {downloadingPdf === "weekly" ? "Preparing..." : "Weekly Rect PDF"}
@@ -2210,7 +2210,7 @@ export default function FacultyDprPage() {
                             )
                             .finally(() => setDownloadingPdf(null));
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold btn-tactile disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold btn-tactile disabled:opacity-60"
                       >
                         <Download className="w-3.5 h-3.5" />
                         {downloadingPdf === "full" ? "Preparing..." : "Full DPR PDF"}
@@ -2218,13 +2218,13 @@ export default function FacultyDprPage() {
                     </div>
                   </div>
                   {fullDprPdfErr && (
-                    <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+                    <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
                       {fullDprPdfErr}
                     </div>
                   )}
 
                   {/* Full-Day Time Table cum DPR Sheet */}
-                  <div className="card-clean rounded-md border border-slate-200 overflow-hidden bg-white">
+                  <div className="card-clean rounded-xl border border-slate-200 overflow-hidden bg-white">
                     {dpr.tasks.length === 0 ? (
                       <div className="p-8 text-center text-xs text-slate-500">
                         No DPR entries recorded for {dpr.schedule_date}.
@@ -2233,7 +2233,7 @@ export default function FacultyDprPage() {
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse text-[11px]">
                           <thead>
-                            <tr className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                            <tr className="bg-[#F6F8FA] text-slate-600 border-b border-[#CCD3D9]/60 text-[10.5px] font-semibold">
                               <th className="px-3 py-2.5 whitespace-nowrap">Time</th>
                               <th className="px-3 py-2.5">Task / Batch / Subject</th>
                               <th className="px-3 py-2.5 whitespace-nowrap">Wing / Room</th>
@@ -2294,7 +2294,7 @@ export default function FacultyDprPage() {
                                   </td>
                                   <td className="px-3 py-2.5 min-w-[155px] space-y-0.5">
                                     <span
-                                      className={`inline-flex px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${
+                                      className={`inline-flex px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${
                                         mLog?.status === "HELD"
                                           ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#010440]"
                                           : mLog?.status === "NAHI_HUA" || mLog?.status === "CHHUTTI"
@@ -2323,7 +2323,7 @@ export default function FacultyDprPage() {
                                       <>
                                         <div className="flex flex-wrap items-center gap-1">
                                           <span
-                                            className={`inline-flex px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${
+                                            className={`inline-flex px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${
                                               t.eod_teaching_log.eod_status === "COMPLETED"
                                                 ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#010440]"
                                                 : t.eod_teaching_log.eod_status === "IN_PROCESS"
@@ -2334,7 +2334,7 @@ export default function FacultyDprPage() {
                                             {String(t.eod_teaching_log.eod_status || "LOGGED").replace(/_/g, " ")}
                                           </span>
                                           {t.eod_teaching_log.is_late_submission && (
-                                            <span className="px-1.5 py-0.5 rounded-[3px] border border-amber-400 bg-amber-100 text-amber-950 text-[10px] font-bold">
+                                            <span className="px-1.5 py-0.5 rounded-md border border-amber-400 bg-amber-100 text-amber-950 text-[10px] font-bold">
                                               LATE +{t.eod_teaching_log.late_by_minutes ?? 0}m
                                             </span>
                                           )}
@@ -2384,7 +2384,7 @@ export default function FacultyDprPage() {
 
                   {/* Overall Teacher EOD Summary & Remarks */}
                   {dpr.daily_eod_report && (
-                    <div className="card-clean rounded-md p-3.5 bg-[#EEF2FF]/60 border border-[#3B4FBF]/25 space-y-1 text-[11px]">
+                    <div className="card-clean rounded-xl p-3.5 bg-[#EEF2FF]/60 border border-[#3B4FBF]/25 space-y-1 text-[11px]">
                       <div className="font-bold text-[#010440]">
                         Overall EOD Remarks ({dpr.schedule_date})
                         {dpr.daily_eod_report.faculty_signature
@@ -2402,7 +2402,7 @@ export default function FacultyDprPage() {
 
                   {/* Question Paper Daily Notes */}
                   {(dpr.question_paper_daily_notes?.length || 0) > 0 && (
-                    <div className="card-clean rounded-md p-3.5 bg-white border border-slate-200 space-y-1.5 text-[11px]">
+                    <div className="card-clean rounded-xl p-3.5 bg-white border border-slate-200 space-y-1.5 text-[11px]">
                       <div className="font-bold text-[#010440]">
                         Question Paper Daily Notes ({dpr.question_paper_daily_notes?.length || 0})
                       </div>
@@ -2420,7 +2420,7 @@ export default function FacultyDprPage() {
 
                   {/* Covered Substitute Classes */}
                   {(dpr.covered_tasks?.length || 0) > 0 && (
-                    <div className="card-clean rounded-md p-3.5 bg-[#99A637]/10 border border-[#99A637]/40 space-y-1.5 text-[11px]">
+                    <div className="card-clean rounded-xl p-3.5 bg-[#99A637]/10 border border-[#99A637]/40 space-y-1.5 text-[11px]">
                       <div className="font-bold text-[#010440]">
                         Covered Classes as Substitute ({dpr.covered_tasks?.length || 0})
                       </div>
@@ -2442,7 +2442,7 @@ export default function FacultyDprPage() {
                     <button
                       type="button"
                       onClick={() => setFullDprOpen(false)}
-                      className="px-4 py-2 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA]"
+                      className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA]"
                     >
                       Close
                     </button>
@@ -2499,9 +2499,9 @@ export default function FacultyDprPage() {
                           <button
                             type="button"
                             onClick={() => setNoticesListTab("active")}
-                            className={`px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
                               noticesListTab === "active"
-                                ? "bg-[#010440] text-white border-[#010440]"
+                                ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                                 : "bg-white text-[#010440] border-slate-200"
                             }`}
                           >
@@ -2510,9 +2510,9 @@ export default function FacultyDprPage() {
                           <button
                             type="button"
                             onClick={() => setNoticesListTab("rejected")}
-                            className={`px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
                               noticesListTab === "rejected"
-                                ? "bg-[#010440] text-white border-[#010440]"
+                                ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                                 : "bg-white text-slate-600 border-slate-200"
                             }`}
                           >
@@ -2522,7 +2522,7 @@ export default function FacultyDprPage() {
                         {userHasPermission(user, "notices_dispatch") && (
                           <Link
                             href={`/notices?compose=1&faculty_id=${dpr.faculty.id}`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                           >
                             <Send className="w-3 h-3" />
                             Send Notice →
@@ -2536,7 +2536,7 @@ export default function FacultyDprPage() {
                           ? activeFacultyNotices
                           : rejectedFacultyNotices
                         ).length === 0 ? (
-                        <div className="card-clean rounded-md p-6 text-center text-xs text-slate-500 bg-white">
+                        <div className="card-clean rounded-xl p-6 text-center text-xs text-slate-500 bg-white">
                           {noticesListTab === "active"
                             ? `No active notices issued to ${dpr.faculty.faculty_code} yet.`
                             : `No notices have been rejected or removed for ${dpr.faculty.faculty_code}.`}
@@ -2605,7 +2605,7 @@ export default function FacultyDprPage() {
                     onKeyDown={(e) => {
                       if (e.key === "Escape" && !notifySending) setNotifyModalOpen(false);
                     }}
-                    className="w-full max-w-md bg-white card-clean rounded-lg overflow-hidden"
+                    className="w-full max-w-md bg-white card-clean rounded-xl overflow-hidden"
                   >
                     <div className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] px-4 py-3 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
@@ -2653,7 +2653,7 @@ export default function FacultyDprPage() {
                           value={notifyNote}
                           onChange={(e) => setNotifyNote(e.target.value)}
                           placeholder="e.g. Room shifted from B4-201 to B4-305 for 09:30 class"
-                          className="w-full px-2.5 py-2 rounded-[4px] border border-slate-200 focus:border-[#3B4FBF] bg-white text-xs text-[#010440] focus:outline-none"
+                          className="w-full px-2.5 py-2 rounded-lg border border-slate-200 focus:border-[#3B4FBF] bg-white text-xs text-[#010440] focus:outline-none"
                         />
                       </label>
 

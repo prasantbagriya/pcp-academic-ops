@@ -642,7 +642,7 @@ export default function SettingsPage() {
           {bannerMsg && (
             <div
               role={bannerMsg.type === "err" ? "alert" : "status"}
-              className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center gap-2 ${
+              className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
                 bannerMsg.type === "ok"
                   ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                   : "bg-rose-50 border-rose-200 text-rose-800"
@@ -658,14 +658,14 @@ export default function SettingsPage() {
           )}
 
           {/* Section 0: Live Rule Overview Card */}
-          <div className="card-clean rounded-md bg-white overflow-hidden">
+          <div className="card-clean rounded-xl bg-white overflow-hidden">
             <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                 <Settings className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Active Operational Policy Summary
               </div>
               {policy?.updated_at && (
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-slate-600">
+                <span className="text-[10px] font-medium px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600">
                   Last updated by {policy.updated_by?.name || "System"}
                 </span>
               )}
@@ -673,7 +673,7 @@ export default function SettingsPage() {
 
             <div className="p-4 space-y-3 text-xs text-[#010440]">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
                     Daily Publish Cutoff
                   </div>
@@ -693,7 +693,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
                     Lunch &amp; Room Break
                   </div>
@@ -703,7 +703,7 @@ export default function SettingsPage() {
                   <div className="text-[11px] text-slate-500">Transfer = Duty (tagged)</div>
                 </div>
 
-                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
                     Late Flags &amp; Lunch Alert
                   </div>
@@ -713,7 +713,7 @@ export default function SettingsPage() {
                   <div className="text-[11px] text-slate-500">Lunch late alert ≥ {lunchLateAlert}m</div>
                 </div>
 
-                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
                     Period &amp; Floor Window
                   </div>
@@ -730,7 +730,7 @@ export default function SettingsPage() {
 
           {/* Wing Admin Single-Wing Config (Super Admin manages all wings inside Per-Wing Rules below — no duplicate card) */}
           {!isSuperAdmin && (
-            <div id="wing-slots" className="card-clean rounded-md bg-white overflow-hidden">
+            <div id="wing-slots" className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -745,7 +745,7 @@ export default function SettingsPage() {
               <div className="p-4 space-y-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   {user.wing_restricted_campus_id ? (
-                    <div className="px-3 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
+                    <div className="px-3 py-1.5 rounded-lg bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
                       Active Wing: {activeWingCfg ? `${activeWingCfg.code} — ${activeWingCfg.name}` : user.campus?.code || "Assigned Wing"}
                     </div>
                   ) : (
@@ -755,7 +755,7 @@ export default function SettingsPage() {
                           key={wc.campus_id}
                           type="button"
                           onClick={() => syncActiveWingState(wingConfigs, wc.campus_id)}
-                          className={`px-3 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile ${
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold btn-tactile ${
                             activeWingCfg?.campus_id === wc.campus_id
                               ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
                               : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -770,7 +770,7 @@ export default function SettingsPage() {
 
                 {wingSlotMsg && (
                   <div
-                    className={`p-2.5 rounded-[4px] border text-xs font-medium ${
+                    className={`p-2.5 rounded-lg border text-xs font-medium ${
                       wingSlotMsg.type === "ok"
                         ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
                         : "bg-rose-50 border-rose-200 text-rose-900"
@@ -811,7 +811,7 @@ export default function SettingsPage() {
                                     : e.target.value === "SHOW"
                                 )
                               }
-                              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440] font-semibold"
+                              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-[#010440] font-semibold"
                             >
                               <option value="INHERIT">
                                 Inherit ({activeWingCfg.global_lunch_break_enabled !== false ? "Show" : "Hide"})
@@ -826,7 +826,7 @@ export default function SettingsPage() {
                               type="time"
                               value={wingLunchStart}
                               onChange={(e) => setWingLunchStart(e.target.value)}
-                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white tabular-nums"
                             />
                           </label>
                           <label className="space-y-1">
@@ -835,7 +835,7 @@ export default function SettingsPage() {
                               type="time"
                               value={wingLunchEnd}
                               onChange={(e) => setWingLunchEnd(e.target.value)}
-                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white tabular-nums"
                             />
                           </label>
                           <label className="space-y-1">
@@ -848,7 +848,7 @@ export default function SettingsPage() {
                               placeholder={String(activeWingCfg.global_default_period_minutes ?? (defaultPeriodMinutes || 80))}
                               value={wingPeriodMinutes}
                               onChange={(e) => setWingPeriodMinutes(e.target.value)}
-                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono font-bold tabular-nums"
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono font-bold tabular-nums"
                             />
                           </label>
                           <label className="space-y-1">
@@ -858,7 +858,7 @@ export default function SettingsPage() {
                               min={getTodayIstYmd()}
                               value={wingEffectiveFrom}
                               onChange={(e) => setWingEffectiveFrom(e.target.value || getTodayIstYmd())}
-                              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums"
                             />
                           </label>
                         </div>
@@ -874,7 +874,7 @@ export default function SettingsPage() {
                             type="button"
                             disabled={wingSlotsBusy}
                             onClick={() => void handleSaveWingLunch(true)}
-                            className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 btn-tactile disabled:opacity-60"
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 btn-tactile disabled:opacity-60"
                           >
                             Use Global ({activeWingCfg.global_lunch_window_start}–{activeWingCfg.global_lunch_window_end} · {activeWingCfg.global_default_period_minutes ?? 80}m)
                           </button>
@@ -883,7 +883,7 @@ export default function SettingsPage() {
                           type="button"
                           disabled={wingSlotsBusy}
                           onClick={() => void handleSaveWingLunch(false)}
-                          className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                          className="px-3.5 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                         >
                           {wingEffectiveFrom > getTodayIstYmd()
                             ? `Schedule ${activeWingCfg.code} (${wingEffectiveFrom})`
@@ -899,7 +899,7 @@ export default function SettingsPage() {
           )}
 
           {/* Per-Wing Standard Time Slots & Effective-Date Replacement (Super Admin & Academic Head) */}
-          <div id="wing-time-slots" className="card-clean rounded-md bg-white overflow-hidden">
+          <div id="wing-time-slots" className="card-clean rounded-xl bg-white overflow-hidden">
             <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -919,7 +919,7 @@ export default function SettingsPage() {
             <div className="p-4 space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {user.wing_restricted_campus_id ? (
-                  <div className="px-3 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
+                  <div className="px-3 py-1.5 rounded-lg bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
                     Active Wing: {activeWingCfg ? `${activeWingCfg.code} — ${activeWingCfg.name}` : user.campus?.code || "Assigned Wing"}
                   </div>
                 ) : (
@@ -932,7 +932,7 @@ export default function SettingsPage() {
                           setReplacingSlot(null);
                           syncActiveWingState(wingConfigs, wc.campus_id);
                         }}
-                        className={`px-3 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile ${
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold btn-tactile ${
                           activeWingCfg?.campus_id === wc.campus_id
                             ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
                             : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -947,7 +947,7 @@ export default function SettingsPage() {
 
               {wingSlotMsg && (
                 <div
-                  className={`p-2.5 rounded-[4px] border text-xs font-medium ${
+                  className={`p-2.5 rounded-lg border text-xs font-medium ${
                     wingSlotMsg.type === "ok"
                       ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
                       : "bg-rose-50 border-rose-200 text-rose-900"
@@ -962,7 +962,7 @@ export default function SettingsPage() {
                   {/* Add New Wing Slot Form */}
                   <form
                     onSubmit={handleAddWingSlot}
-                    className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end"
+                    className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end"
                   >
                     <label className="space-y-1 sm:col-span-1">
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Label</span>
@@ -971,7 +971,7 @@ export default function SettingsPage() {
                         value={newSlotLabel}
                         onChange={(e) => setNewSlotLabel(e.target.value)}
                         placeholder="e.g. Slot 1"
-                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[#010440]"
                       />
                     </label>
                     <label className="space-y-1">
@@ -981,7 +981,7 @@ export default function SettingsPage() {
                         required
                         value={newSlotStart}
                         onChange={(e) => setNewSlotStart(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums font-mono"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums font-mono"
                       />
                     </label>
                     <label className="space-y-1">
@@ -991,7 +991,7 @@ export default function SettingsPage() {
                         required
                         value={newSlotEnd}
                         onChange={(e) => setNewSlotEnd(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums font-mono"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums font-mono"
                       />
                     </label>
                     <label className="space-y-1">
@@ -1000,13 +1000,13 @@ export default function SettingsPage() {
                         type="date"
                         value={newSlotEffectiveFrom}
                         onChange={(e) => setNewSlotEffectiveFrom(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums"
                       />
                     </label>
                     <button
                       type="submit"
                       disabled={wingSlotsBusy}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold btn-tactile disabled:opacity-60 h-[34px]"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold btn-tactile disabled:opacity-60 h-[34px]"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add Slot
@@ -1014,7 +1014,7 @@ export default function SettingsPage() {
                   </form>
 
                   {/* Active Wing Slots Table */}
-                  <div className="overflow-x-auto border border-slate-200 rounded-[4px]">
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-xs text-left tabular-nums">
                       <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                         <tr>
@@ -1053,7 +1053,7 @@ export default function SettingsPage() {
                                     type="button"
                                     disabled={wingSlotsBusy}
                                     onClick={() => startReplaceWingSlot(slot)}
-                                    className="px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] hover:bg-[#3B4FBF] hover:text-white text-[11px] font-semibold btn-tactile"
+                                    className="px-2.5 py-1 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] hover:bg-[#3B4FBF] hover:text-white text-[11px] font-semibold btn-tactile"
                                   >
                                     Replace Time (From Date)
                                   </button>
@@ -1062,7 +1062,7 @@ export default function SettingsPage() {
                                   type="button"
                                   disabled={wingSlotsBusy}
                                   onClick={() => void handleDeleteWingSlot(slot)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-300 text-[11px] font-semibold"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-300 text-[11px] font-semibold"
                                   title="Remove slot"
                                 >
                                   <Trash2 className="w-3 h-3" />
@@ -1086,7 +1086,7 @@ export default function SettingsPage() {
                   {replacingSlot && (
                     <form
                       onSubmit={handleConfirmReplaceWingSlot}
-                      className="p-3.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF2FF]/45 space-y-3"
+                      className="p-3.5 rounded-lg border border-[#3B4FBF]/30 bg-[#EEF2FF]/45 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="font-bold text-[#010440]">
@@ -1108,7 +1108,7 @@ export default function SettingsPage() {
                             required
                             value={repNewStart}
                             onChange={(e) => setRepNewStart(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white font-mono tabular-nums"
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono tabular-nums"
                           />
                         </label>
                         <label className="space-y-1">
@@ -1118,7 +1118,7 @@ export default function SettingsPage() {
                             required
                             value={repNewEnd}
                             onChange={(e) => setRepNewEnd(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white font-mono tabular-nums"
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono tabular-nums"
                           />
                         </label>
                         <label className="space-y-1">
@@ -1128,7 +1128,7 @@ export default function SettingsPage() {
                             value={repNewLabel}
                             onChange={(e) => setRepNewLabel(e.target.value)}
                             placeholder={replacingSlot.label || "Slot label"}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white"
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                           />
                         </label>
                         <label className="space-y-1">
@@ -1138,7 +1138,7 @@ export default function SettingsPage() {
                             required
                             value={repEffectiveFrom}
                             onChange={(e) => setRepEffectiveFrom(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white tabular-nums"
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white tabular-nums"
                           />
                         </label>
                       </div>
@@ -1148,7 +1148,7 @@ export default function SettingsPage() {
                           value={repReason}
                           onChange={(e) => setRepReason(e.target.value)}
                           placeholder="Reason (optional, e.g. Winter timetable shift)"
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white"
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                         />
                         <label className="flex items-center gap-2 cursor-pointer text-[11px] font-semibold text-[#010440]">
                           <input
@@ -1163,7 +1163,7 @@ export default function SettingsPage() {
                         <button
                           type="submit"
                           disabled={wingSlotsBusy}
-                          className="px-4 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                          className="px-4 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                         >
                           {wingSlotsBusy ? "Applying..." : `Apply Replacement From ${repEffectiveFrom}`}
                         </button>
@@ -1177,7 +1177,7 @@ export default function SettingsPage() {
                       <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
                         Recent Slot Replacements ({activeWingCfg.code})
                       </div>
-                      <div className="overflow-x-auto border border-slate-200 rounded-[4px]">
+                      <div className="overflow-x-auto border border-slate-200 rounded-lg">
                         <table className="w-full text-[11px] text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
                             <tr>
@@ -1222,7 +1222,7 @@ export default function SettingsPage() {
           {isSuperAdmin && (
             <form id="policy-settings-form" onSubmit={savePolicy} className="space-y-4">
               {/* Super Admin Daily Scheduled Publish Dispatch Time */}
-              <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                     <Send className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1250,7 +1250,7 @@ export default function SettingsPage() {
                           value={schedulerSubmissionCutoff}
                           onChange={(e) => setSchedulerSubmissionCutoff(e.target.value)}
                           required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
                       </label>
 
@@ -1263,7 +1263,7 @@ export default function SettingsPage() {
                           value={dailyPublishTime}
                           onChange={(e) => setDailyPublishTime(e.target.value)}
                           required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
                       </label>
 
@@ -1276,7 +1276,7 @@ export default function SettingsPage() {
                           value={eodOnTimeCutoff}
                           onChange={(e) => setEodOnTimeCutoff(e.target.value)}
                           required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
                         <span className="block text-[10px] text-slate-500">
                           {eodDeadlineMode === "AFTER_LAST_CLASS"
@@ -1287,13 +1287,13 @@ export default function SettingsPage() {
                     </div>
 
                     {/* DPR Filing Deadline Mode (Global: After Last Class Grace vs Fixed Cutoff) */}
-                    <div className="p-3 rounded-[4px] border border-[#3B4FBF]/25 bg-[#F6F8FA] space-y-2.5">
+                    <div className="p-3 rounded-lg border border-[#3B4FBF]/25 bg-[#F6F8FA] space-y-2.5">
                       <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
                         DPR Filing Deadline Mode (Global Late Rule)
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <label
-                          className={`flex items-start gap-2 p-2 rounded-[4px] border cursor-pointer ${
+                          className={`flex items-start gap-2 p-2 rounded-lg border cursor-pointer ${
                             eodDeadlineMode === "FIXED_CUTOFF"
                               ? "border-[#3B4FBF] bg-white"
                               : "border-slate-200 bg-white/60"
@@ -1315,7 +1315,7 @@ export default function SettingsPage() {
                           </span>
                         </label>
                         <label
-                          className={`flex items-start gap-2 p-2 rounded-[4px] border cursor-pointer ${
+                          className={`flex items-start gap-2 p-2 rounded-lg border cursor-pointer ${
                             eodDeadlineMode === "AFTER_LAST_CLASS"
                               ? "border-[#3B4FBF] bg-white"
                               : "border-slate-200 bg-white/60"
@@ -1348,7 +1348,7 @@ export default function SettingsPage() {
                             max={720}
                             value={eodAfterLastClassMinutes}
                             onChange={(e) => setEodAfterLastClassMinutes(e.target.value)}
-                            className="w-20 px-2 py-1 border border-slate-300 rounded-[4px] bg-white font-mono font-bold text-[#010440] tabular-nums"
+                            className="w-20 px-2 py-1 border border-slate-300 rounded-lg bg-white font-mono font-bold text-[#010440] tabular-nums"
                           />
                           <span className="text-[10px] text-slate-600">
                             (e.g., last class ends 4:30 PM + {eodAfterLastClassMinutes || 60}m → deadline updates automatically)
@@ -1375,7 +1375,7 @@ export default function SettingsPage() {
                     </label>
                   </div>
 
-                  <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
+                  <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
                     <div className="font-bold text-[#010440]">How Wing Publish &amp; Notifications Work:</div>
                     <p>
                       • Adding, editing, or deleting individual slots in OCS / DPR sends <strong>zero auto-notifications</strong> to teachers.
@@ -1388,7 +1388,7 @@ export default function SettingsPage() {
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* Section 1: Cross-Wing Break & Lunch Window */}
-                <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="card-clean rounded-xl bg-white overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
                     <h2 className="text-xs font-semibold flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1398,7 +1398,7 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="p-4 space-y-3">
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] cursor-pointer text-xs">
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-200 bg-[#F6F8FA] cursor-pointer text-xs">
                       <input
                         type="checkbox"
                         checked={lunchBreakEnabled}
@@ -1427,7 +1427,7 @@ export default function SettingsPage() {
                             value={lunchStart}
                             onChange={(e) => setLunchStart(e.target.value)}
                             required
-                            className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+                            className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] tabular-nums"
                           />
                         </label>
 
@@ -1440,12 +1440,12 @@ export default function SettingsPage() {
                             value={lunchEnd}
                             onChange={(e) => setLunchEnd(e.target.value)}
                             required
-                            className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+                            className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] tabular-nums"
                           />
                         </label>
                       </div>
                     ) : (
-                      <div className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                      <div className="p-2.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
                         <span>
                           Global lunch banner is <strong>OFF</strong> — configure each wing&apos;s lunch time below in{" "}
                           <strong>Per-Wing Lunch, Period &amp; Break Rules</strong>.
@@ -1459,14 +1459,14 @@ export default function SettingsPage() {
                               el.scrollIntoView({ behavior: "smooth", block: "center" });
                             }
                           }}
-                          className="px-2.5 py-1 rounded-[4px] bg-white border border-[#3B4FBF]/40 text-[#3B4FBF] font-semibold hover:bg-indigo-50 btn-tactile"
+                          className="px-2.5 py-1 rounded-lg bg-white border border-[#3B4FBF]/40 text-[#3B4FBF] font-semibold hover:bg-indigo-50 btn-tactile"
                         >
                           Open Per-Wing Rules
                         </button>
                       </div>
                     )}
 
-                    <div className="p-2.5 rounded-[4px] border border-indigo-200 bg-indigo-50/50 text-[11px] text-[#010440] space-y-1">
+                    <div className="p-2.5 rounded-lg border border-indigo-200 bg-indigo-50/50 text-[11px] text-[#010440] space-y-1">
                       <div className="font-bold text-[#3B4FBF]">Active Wing Transfer &amp; Lunch Rules</div>
                       <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                         <li>Manual teacher <strong>Lunch Break</strong> slot overrides wing/global lunch.</li>
@@ -1479,7 +1479,7 @@ export default function SettingsPage() {
                 </div>
 
                 {/* Section 2: Academic Head Punctuality Flag & Lunch Alert */}
-                <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="card-clean rounded-xl bg-white overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
                     <h2 className="text-xs font-semibold flex items-center gap-1.5">
                       <Bell className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1501,7 +1501,7 @@ export default function SettingsPage() {
                           value={singleLateFlag}
                           onChange={(e) => setSingleLateFlag(e.target.value)}
                           required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
                       </label>
 
@@ -1516,7 +1516,7 @@ export default function SettingsPage() {
                           value={lunchLateAlert}
                           onChange={(e) => setLunchLateAlert(e.target.value)}
                           required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
                       </label>
                     </div>
@@ -1533,7 +1533,7 @@ export default function SettingsPage() {
                           value={weeklyLateDays}
                           onChange={(e) => setWeeklyLateDays(e.target.value)}
                           required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
                       </label>
 
@@ -1548,7 +1548,7 @@ export default function SettingsPage() {
                           value={weeklyLateMins}
                           onChange={(e) => setWeeklyLateMins(e.target.value)}
                           required
-                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
                       </label>
                     </div>
@@ -1569,7 +1569,7 @@ export default function SettingsPage() {
               </div>
 
               {/* Section 3: Teacher Fault Points, CL Deduction & CA Cycle (Teachers Only) */}
-              <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold">
                     3. Teacher Fault Points, CL Deduction &amp; CA Cycle (Teachers Only)
@@ -1581,7 +1581,7 @@ export default function SettingsPage() {
                   </span>
                 </div>
                 <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-end">
-                  <div className="md:col-span-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA] px-3 py-2.5">
+                  <div className="md:col-span-3 rounded-lg border border-slate-200 bg-[#F6F8FA] px-3 py-2.5">
                     <label className="flex items-start gap-2.5 text-xs cursor-pointer">
                       <input
                         type="checkbox"
@@ -1611,7 +1611,7 @@ export default function SettingsPage() {
                       onChange={(e) => setPenaltyPointsPerHalfCl(e.target.value)}
                       disabled={!clDeductionEnabled}
                       required={clDeductionEnabled}
-                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                     />
                     <span className="text-[10px] text-slate-500 block">
                       Approved points from Notices &amp; Auto-Late trigger CL deduction at this total.
@@ -1629,7 +1629,7 @@ export default function SettingsPage() {
                       onChange={(e) => setPenaltyCycleDay(e.target.value)}
                       disabled={!clDeductionEnabled}
                       required={clDeductionEnabled}
-                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                     />
                   </label>
                   <label className={`space-y-1 block ${!clDeductionEnabled ? "opacity-55" : ""}`}>
@@ -1645,7 +1645,7 @@ export default function SettingsPage() {
                       onChange={(e) => setPenaltyClStep(e.target.value)}
                       disabled={!clDeductionEnabled}
                       required={clDeductionEnabled}
-                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                     />
                   </label>
                   <div className="md:col-span-3 grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/70">
@@ -1661,7 +1661,7 @@ export default function SettingsPage() {
                         onChange={(e) => setCaDispatchDay(e.target.value)}
                         disabled={!autoSendCaEnabled}
                         required={autoSendCaEnabled}
-                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
+                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                       />
                     </label>
                     <label className={`space-y-1 block ${!autoSendCaEnabled ? "opacity-55" : ""}`}>
@@ -1674,7 +1674,7 @@ export default function SettingsPage() {
                         onChange={(e) => setCaDispatchTime(e.target.value)}
                         disabled={!autoSendCaEnabled}
                         required={autoSendCaEnabled}
-                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
+                        className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                       />
                     </label>
                     <div className="flex flex-col justify-end gap-2 pb-1">
@@ -1731,11 +1731,11 @@ export default function SettingsPage() {
 
               {/* Section 3B: Fault Point Rules Catalog (Academic Head / Super Admin) — collapsed by default */}
               {(canEditPenaltyRules || penaltyRules.length > 0) && (
-                <details className="card-clean rounded-md bg-white overflow-hidden group">
+                <details className="card-clean rounded-xl bg-white overflow-hidden group">
                   <summary className="px-4 py-2.5 bg-[#F6F8FA] border-b border-transparent group-open:border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden min-h-[42px]">
                     <div className="text-xs font-semibold flex items-center gap-2">
                       <span>3B. Teacher Fault / Credit Point Rules Catalog ({penaltyRules.length})</span>
-                      <span className="text-[10px] font-semibold px-2 py-1 sm:py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#3B4FBF]">
+                      <span className="text-[10px] font-semibold px-2 py-1 sm:py-0.5 rounded-lg bg-white border border-slate-200 text-[#3B4FBF]">
                         <span className="group-open:hidden">Show Rules</span>
                         <span className="hidden group-open:inline">Hide Rules</span>
                       </span>
@@ -1748,7 +1748,7 @@ export default function SettingsPage() {
                     {ruleMsg && (
                       <div
                         role={ruleMsg.type === "err" ? "alert" : "status"}
-                        className={`px-3 py-2 rounded-[4px] border text-[11px] font-semibold ${
+                        className={`px-3 py-2 rounded-lg border text-[11px] font-semibold ${
                           ruleMsg.type === "ok"
                             ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                             : "bg-rose-50 border-rose-200 text-rose-800"
@@ -1757,7 +1757,7 @@ export default function SettingsPage() {
                         {ruleMsg.text}
                       </div>
                     )}
-                    <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                    <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-lg">
                       <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
                         <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                           <tr>
@@ -1788,7 +1788,7 @@ export default function SettingsPage() {
                                       prev.map((r) => (r.id === rule.id ? { ...r, name: val } : r))
                                     );
                                   }}
-                                  className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-xs text-[#010440]"
+                                  className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white text-xs text-[#010440]"
                                 />
                                 {rule.description && (
                                   <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">
@@ -1807,7 +1807,7 @@ export default function SettingsPage() {
                                       )
                                     );
                                   }}
-                                  className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-xs text-[#010440]"
+                                  className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-xs text-[#010440]"
                                 >
                                   <option value="PUNCTUALITY">PUNCTUALITY</option>
                                   <option value="DISCIPLINE">DISCIPLINE</option>
@@ -1838,7 +1838,7 @@ export default function SettingsPage() {
                                           )
                                         );
                                       }}
-                                      className="w-14 px-1.5 py-1 border border-slate-200 rounded-[4px] font-mono bg-white text-xs text-[#010440]"
+                                      className="w-14 px-1.5 py-1 border border-slate-200 rounded-lg font-mono bg-white text-xs text-[#010440]"
                                     />
                                     <span className="text-slate-400">–</span>
                                     <input
@@ -1857,7 +1857,7 @@ export default function SettingsPage() {
                                           )
                                         );
                                       }}
-                                      className="w-14 px-1.5 py-1 border border-slate-200 rounded-[4px] font-mono bg-white text-xs text-[#010440]"
+                                      className="w-14 px-1.5 py-1 border border-slate-200 rounded-lg font-mono bg-white text-xs text-[#010440]"
                                     />
                                     <span className="text-[10px] text-slate-500">m</span>
                                   </div>
@@ -1879,7 +1879,7 @@ export default function SettingsPage() {
                                       )
                                     );
                                   }}
-                                  className="w-16 px-2 py-1 border border-slate-200 rounded-[4px] font-mono font-bold bg-white"
+                                  className="w-16 px-2 py-1 border border-slate-200 rounded-lg font-mono font-bold bg-white"
                                 />
                               </td>
                               <td className="px-3 py-2 whitespace-nowrap">
@@ -1958,7 +1958,7 @@ export default function SettingsPage() {
                                       setRuleBusyId(null);
                                     }
                                   }}
-                                  className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold disabled:opacity-60"
+                                  className="px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold disabled:opacity-60"
                                 >
                                   Save
                                 </button>
@@ -1975,20 +1975,20 @@ export default function SettingsPage() {
                         value={newRuleCode}
                         onChange={(e) => setNewRuleCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))}
                         placeholder="CODE (e.g. DRESS_CODE)"
-                        className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono text-[11px]"
+                        className="px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono text-[11px]"
                       />
                       <input
                         type="text"
                         value={newRuleName}
                         onChange={(e) => setNewRuleName(e.target.value)}
                         placeholder="Rule Name"
-                        className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] text-[11px] sm:col-span-2"
+                        className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-[11px] sm:col-span-2"
                       />
                       <div className="flex gap-1.5">
                         <select
                           value={newRuleCategory}
                           onChange={(e) => setNewRuleCategory(e.target.value)}
-                          className="flex-1 px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                          className="flex-1 px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-[11px]"
                         >
                           <option value="ACADEMIC">ACADEMIC</option>
                           <option value="PUNCTUALITY">PUNCTUALITY</option>
@@ -2002,7 +2002,7 @@ export default function SettingsPage() {
                           max={50}
                           value={newRulePoints}
                           onChange={(e) => setNewRulePoints(e.target.value)}
-                          className="w-14 px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono text-[11px]"
+                          className="w-14 px-2 py-1.5 border border-slate-200 rounded-lg font-mono text-[11px]"
                         />
                       </div>
                       <button
@@ -2046,7 +2046,7 @@ export default function SettingsPage() {
                             });
                           }
                         }}
-                        className="px-3 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold"
+                        className="px-3 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold"
                       >
                         + Add Rule
                       </button>
@@ -2056,7 +2056,7 @@ export default function SettingsPage() {
               )}
 
               {/* Section 4: Floor / Building / OCS Global Operations Policy (Separate from Teacher CL) */}
-              <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold">
                     4. Floor / Building / OCS Global Operations Policy
@@ -2077,7 +2077,7 @@ export default function SettingsPage() {
                       value={floorWindowMinutes}
                       onChange={(e) => setFloorWindowMinutes(e.target.value)}
                       required
-                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                     />
                     <span className="text-[10px] text-slate-500 block">
                       5–1440 min (up to 24 hrs). Applies to Floor Manager entry/exit logging &amp; Building oversight defaults.
@@ -2115,7 +2115,7 @@ export default function SettingsPage() {
 
                   {/* Separate Staff (Floor / Building / OCS) CL Deduction Policy — Default OFF */}
                   <div className="md:col-span-3 pt-3 border-t border-slate-200/70 space-y-3">
-                    <div className="rounded-[4px] border border-slate-200 bg-[#F6F8FA] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="rounded-lg border border-slate-200 bg-[#F6F8FA] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <label className="flex items-start gap-2.5 text-xs cursor-pointer">
                         <input
                           type="checkbox"
@@ -2132,7 +2132,7 @@ export default function SettingsPage() {
                           </span>
                         </span>
                       </label>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#010440]">
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[#010440]">
                         {staffClDeductionEnabled
                           ? `ON · ${staffPenaltyPointsPerHalfCl || 9} pts = ${staffPenaltyClStep || 0.5} CL`
                           : "OFF · Tracking Format Ready"}
@@ -2152,7 +2152,7 @@ export default function SettingsPage() {
                           onChange={(e) => setStaffPenaltyPointsPerHalfCl(e.target.value)}
                           disabled={!staffClDeductionEnabled}
                           required={staffClDeductionEnabled}
-                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
                         />
                       </label>
                       <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
@@ -2168,7 +2168,7 @@ export default function SettingsPage() {
                           onChange={(e) => setStaffPenaltyClStep(e.target.value)}
                           disabled={!staffClDeductionEnabled}
                           required={staffClDeductionEnabled}
-                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
                         />
                       </label>
                       <label className={`space-y-1 block ${!staffClDeductionEnabled ? "opacity-55" : ""}`}>
@@ -2183,7 +2183,7 @@ export default function SettingsPage() {
                           onChange={(e) => setStaffPenaltyCycleDay(e.target.value)}
                           disabled={!staffClDeductionEnabled}
                           required={staffClDeductionEnabled}
-                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white disabled:bg-slate-100 font-mono font-bold text-[#010440]"
                         />
                       </label>
                       <label className={`flex items-start gap-2 text-xs pb-2 ${!staffClDeductionEnabled ? "opacity-55 cursor-not-allowed" : "cursor-pointer"}`}>
@@ -2199,14 +2199,14 @@ export default function SettingsPage() {
                     </div>
 
                     {staffPenaltyRules.length > 0 && (
-                      <details className="rounded-[4px] border border-slate-200 bg-[#F6F8FA] p-2.5">
+                      <details className="rounded-lg border border-slate-200 bg-[#F6F8FA] p-2.5">
                         <summary className="cursor-pointer text-xs font-semibold text-[#010440] py-1">
                           4B. Staff Fault Point Rules Catalog ({staffPenaltyRules.length} rules — separate from Teachers)
                         </summary>
                         {staffRuleMsg && (
                           <div
                             role={staffRuleMsg.type === "err" ? "alert" : "status"}
-                            className={`mt-2 px-3 py-2 rounded-[4px] border text-[11px] font-semibold ${
+                            className={`mt-2 px-3 py-2 rounded-lg border text-[11px] font-semibold ${
                               staffRuleMsg.type === "ok"
                                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                                 : "bg-rose-50 border-rose-200 text-rose-800"
@@ -2245,7 +2245,7 @@ export default function SettingsPage() {
                                           prev.map((x) => (x.id === sr.id ? { ...x, default_points: v } : x))
                                         );
                                       }}
-                                      className="w-14 px-1.5 py-0.5 border border-slate-200 rounded-[4px] text-right font-mono font-bold"
+                                      className="w-14 px-1.5 py-0.5 border border-slate-200 rounded-lg text-right font-mono font-bold"
                                     />
                                   </td>
                                   <td className="px-2.5 py-1.5 text-right">
@@ -2264,7 +2264,7 @@ export default function SettingsPage() {
                                             setStaffRuleMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save rule." });
                                           }
                                         }}
-                                        className="px-2.5 py-1.5 sm:py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold min-h-[34px] sm:min-h-0"
+                                        className="px-2.5 py-1.5 sm:py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold min-h-[34px] sm:min-h-0"
                                       >
                                         Save
                                       </button>
@@ -2282,7 +2282,7 @@ export default function SettingsPage() {
               </div>
 
               {/* Section 5: Lecture Plan Tracking Rules */}
-              <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="card-clean rounded-xl bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                     5. Lecture Plan Tracking Rules
@@ -2307,7 +2307,7 @@ export default function SettingsPage() {
                       step={5}
                       value={defaultPeriodMinutes}
                       onChange={(e) => setDefaultPeriodMinutes(e.target.value)}
-                      className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono font-bold tabular-nums"
+                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg font-mono font-bold tabular-nums"
                     />
                   </label>
                   <label className="space-y-1 block">
@@ -2320,7 +2320,7 @@ export default function SettingsPage() {
                       max={20}
                       value={dspSlipAlertLectures}
                       onChange={(e) => setDspSlipAlertLectures(e.target.value)}
-                      className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono font-bold"
+                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg font-mono font-bold"
                     />
                   </label>
                   <label className="space-y-1 block">
@@ -2333,7 +2333,7 @@ export default function SettingsPage() {
                       max={30}
                       value={dspSlipAlertDays}
                       onChange={(e) => setDspSlipAlertDays(e.target.value)}
-                      className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono font-bold"
+                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg font-mono font-bold"
                     />
                   </label>
                   <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
@@ -2373,12 +2373,12 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <details id="wing-lunch-rules" className="card-clean rounded-md bg-white overflow-hidden group">
+              <details id="wing-lunch-rules" className="card-clean rounded-xl bg-white overflow-hidden group">
                 <summary className="px-4 py-2.5 bg-[#F6F8FA] border-b border-transparent group-open:border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden min-h-[42px]">
                   <div className="text-xs font-semibold inline-flex items-center gap-2 flex-wrap">
                     <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
                     <span>Per-Wing Lunch, Period &amp; Break Rules ({wingPolicies.length})</span>
-                    <span className="text-[10px] font-semibold px-2 py-1 sm:py-0.5 rounded-[4px] bg-white border border-slate-200 text-[#3B4FBF]">
+                    <span className="text-[10px] font-semibold px-2 py-1 sm:py-0.5 rounded-lg bg-white border border-slate-200 text-[#3B4FBF]">
                       <span className="group-open:hidden">Show Table</span>
                       <span className="hidden group-open:inline">Hide Table</span>
                     </span>
@@ -2404,14 +2404,14 @@ export default function SettingsPage() {
                     >
                       <div className="space-y-1 sm:col-span-2 lg:col-span-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#010440] border border-[#3B4FBF]/25">
+                          <span className="font-mono font-bold px-2 py-0.5 rounded-lg bg-[#3B4FBF]/10 text-[#010440] border border-[#3B4FBF]/25">
                             {w.code}
                           </span>
                           <span className="font-bold text-[#010440] truncate">{w.name}</span>
                         </div>
                         <div className="flex items-center gap-2">
                           <span
-                            className={`inline-flex px-1.5 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                            className={`inline-flex px-1.5 py-0.5 rounded-lg text-[10px] font-bold border ${
                               w.is_wing_override
                                 ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                 : "bg-[#F6F8FA] border-slate-200 text-slate-600"
@@ -2452,7 +2452,7 @@ export default function SettingsPage() {
                                   : e.target.value === "SHOW",
                             })
                           }
-                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] font-semibold"
                         >
                           <option value="INHERIT">Global ({lunchBreakEnabled ? "Show" : "Hide"})</option>
                           <option value="SHOW">Show</option>
@@ -2472,7 +2472,7 @@ export default function SettingsPage() {
                               lunch_window_start: e.target.value || null,
                             })
                           }
-                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] tabular-nums"
                         />
                       </label>
 
@@ -2488,7 +2488,7 @@ export default function SettingsPage() {
                               lunch_window_end: e.target.value || null,
                             })
                           }
-                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] tabular-nums"
                         />
                       </label>
 
@@ -2509,7 +2509,7 @@ export default function SettingsPage() {
                                 e.target.value === "" ? null : Number(e.target.value),
                             })
                           }
-                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums font-mono"
+                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] tabular-nums font-mono"
                         />
                       </label>
 
@@ -2529,7 +2529,7 @@ export default function SettingsPage() {
                                 e.target.value === "" ? null : Number(e.target.value),
                             })
                           }
-                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums font-mono"
+                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white text-[#010440] tabular-nums font-mono"
                         />
                       </label>
                     </div>
@@ -2538,7 +2538,7 @@ export default function SettingsPage() {
               </details>
 
               {/* Forward-only effective date bar so rule changes never alter past data */}
-              <div className="bg-slate-50 border border-slate-200 rounded-[4px] p-3 space-y-2.5">
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
@@ -2553,7 +2553,7 @@ export default function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => setEffectiveFrom(getTodayIstYmd())}
-                      className={`px-2 py-1 text-[11px] font-semibold rounded-[4px] border btn-tactile ${
+                      className={`px-2 py-1 text-[11px] font-semibold rounded-lg border btn-tactile ${
                         effectiveFrom === getTodayIstYmd()
                           ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                           : "bg-white text-[#010440] border-slate-300 hover:bg-slate-100"
@@ -2564,7 +2564,7 @@ export default function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => setEffectiveFrom(getTomorrowIstYmd())}
-                      className={`px-2 py-1 text-[11px] font-semibold rounded-[4px] border btn-tactile ${
+                      className={`px-2 py-1 text-[11px] font-semibold rounded-lg border btn-tactile ${
                         effectiveFrom === getTomorrowIstYmd()
                           ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                           : "bg-white text-[#010440] border-slate-300 hover:bg-slate-100"
@@ -2585,7 +2585,7 @@ export default function SettingsPage() {
                       min={getTodayIstYmd()}
                       value={effectiveFrom}
                       onChange={(e) => setEffectiveFrom(e.target.value || getTodayIstYmd())}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 focus:border-[#3B4FBF] rounded-[4px] bg-white text-xs text-[#010440] font-mono tabular-nums"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 focus:border-[#3B4FBF] rounded-lg bg-white text-xs text-[#010440] font-mono tabular-nums"
                     />
                   </label>
                   <label className="space-y-1 md:col-span-2">
@@ -2598,13 +2598,13 @@ export default function SettingsPage() {
                       placeholder="e.g. Floor entry window increased for new schedule cycle"
                       value={policyChangeNote}
                       onChange={(e) => setPolicyChangeNote(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 focus:border-[#3B4FBF] rounded-[4px] bg-white text-xs text-[#010440]"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 focus:border-[#3B4FBF] rounded-lg bg-white text-xs text-[#010440]"
                     />
                   </label>
                 </div>
 
                 {policy?.scheduled_changes && policy.scheduled_changes.length > 0 && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-[4px] px-2.5 py-2 space-y-1">
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 space-y-1">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
                       Upcoming Scheduled Policy Changes ({policy.scheduled_changes.length})
                     </div>
@@ -2631,7 +2631,7 @@ export default function SettingsPage() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-50"
                   >
                     <Save className="w-4 h-4" />
                     {saving

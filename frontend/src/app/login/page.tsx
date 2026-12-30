@@ -59,7 +59,7 @@ function PortalCrest({ size = "md" }: { size?: "sm" | "md" }) {
 
   return (
     <span
-      className={`${dim} rounded-md bg-[#010440] text-[#99A637] border border-[#010440]/20 inline-flex items-center justify-center shrink-0`}
+      className={`${dim} rounded-xl bg-[#010440] text-[#99A637] inline-flex items-center justify-center shrink-0`}
       aria-hidden="true"
     >
       <ShieldCheck className={iconDim} strokeWidth={1.7} />
@@ -454,7 +454,7 @@ export default function LoginPage() {
       <div id="firebase-recaptcha-box" />
 
       <div className="flex-1 flex flex-col justify-center">
-        <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-2xl border-[0.5px] border-[#CCD3D9]/75 shadow-[0_12px_36px_rgba(1,4,64,0.05)] overflow-hidden">
         {/* Compact Mobile Top Header Strip */}
         <div className="md:hidden bg-[#010440] text-white px-4 py-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -513,7 +513,7 @@ export default function LoginPage() {
         <div className="md:col-span-7 px-6 py-8 sm:p-7 lg:p-9">
           {mode === "login" && (
             <>
-              <div className="flex items-center gap-3 pb-5 mb-5 sm:pb-4 sm:mb-4 border-b border-slate-100">
+              <div className="hidden md:flex items-center gap-3 pb-4 mb-4 border-b border-[#CCD3D9]/45">
                 <PortalCrest />
                 <div className="min-w-0">
                   <div className="text-[15px] sm:text-sm font-bold text-[#010440] leading-tight">
@@ -538,7 +538,7 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="mt-6 sm:mt-5 space-y-5 sm:space-y-3.5">
+              <form onSubmit={handleSubmit} className="mt-6 sm:mt-5 space-y-5 sm:space-y-4">
                 <div>
                   <label htmlFor="login-mobile" className="block text-[13px] sm:text-xs font-semibold text-[#010440] mb-1.5 sm:mb-1">
                     Registered Mobile Number
@@ -558,7 +558,7 @@ export default function LoginPage() {
                       onChange={(e) => setMobile(sanitizePhoneInput(e.target.value))}
                       required
                       placeholder="Enter 10-digit mobile number"
-                      className="w-full pl-10 sm:pl-9 pr-3.5 sm:pr-3 py-3 sm:py-2 text-base sm:text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full pl-10 sm:pl-9 pr-3.5 sm:pr-3 py-3 sm:py-2.5 text-base sm:text-sm border-[0.5px] border-[#CCD3D9]/80 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                 </div>
@@ -576,7 +576,7 @@ export default function LoginPage() {
                         setPhoneInput((prev) => prev || mobile);
                         setResetError(null);
                       }}
-                      className="text-[13px] sm:text-xs font-semibold text-[#3B4FBF] hover:underline"
+                      className="text-[13px] sm:text-xs font-medium text-[#3B4FBF] hover:underline"
                     >
                       Forgot Password?
                     </button>
@@ -589,7 +589,7 @@ export default function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
-                      className="w-full px-3.5 sm:px-3 py-3 sm:py-2 pr-11 sm:pr-10 text-base sm:text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 sm:px-3 py-3 sm:py-2.5 pr-11 sm:pr-10 text-base sm:text-sm border-[0.5px] border-[#CCD3D9]/80 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                     <button
                       type="button"
@@ -607,7 +607,7 @@ export default function LoginPage() {
                 )}
 
                 {error && (
-                  <div role="alert" className="p-3 sm:p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                  <div role="alert" className="p-3 sm:p-2.5 rounded-xl bg-rose-50 border-[0.5px] border-rose-200 text-xs font-medium text-rose-700">
                     {error}
                   </div>
                 )}
@@ -615,7 +615,7 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={submitting || passkeyBusy}
-                  className="w-full inline-flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[15px] sm:text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[15px] sm:text-sm font-semibold rounded-xl btn-tactile disabled:opacity-60"
                 >
                   <LogIn className="w-4 h-4" strokeWidth={1.6} />
                   {submitting ? "Signing in" : "Sign In"}
@@ -625,10 +625,10 @@ export default function LoginPage() {
                   <>
                     <div className="relative py-1">
                       <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                        <div className="w-full border-t border-slate-200" />
+                        <div className="w-full border-t border-[#CCD3D9]/55" />
                       </div>
                       <div className="relative flex justify-center">
-                        <span className="bg-white px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        <span className="bg-white px-2.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
                           Or
                         </span>
                       </div>
@@ -638,9 +638,9 @@ export default function LoginPage() {
                       type="button"
                       disabled={submitting || passkeyBusy}
                       onClick={() => void handlePasskeyLogin()}
-                      className="w-full inline-flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 bg-[#F6F8FA] hover:bg-[#EEF2FF] text-[#010440] border border-slate-300 hover:border-[#3B4FBF] text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
+                      className="w-full inline-flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 bg-[#F6F8FA] hover:bg-[#3B4FBF]/[0.06] text-[#010440] border-[0.5px] border-[#CCD3D9]/80 hover:border-[#3B4FBF]/40 text-sm font-medium rounded-xl btn-tactile disabled:opacity-60"
                     >
-                      <Fingerprint className="w-4 h-4 text-[#3B4FBF]" strokeWidth={1.8} />
+                      <Fingerprint className="w-4 h-4 text-[#3B4FBF]" strokeWidth={1.7} />
                       {passkeyBusy ? "Waiting for fingerprint / Face ID..." : "Sign in with Fingerprint / Passkey"}
                     </button>
                   </>

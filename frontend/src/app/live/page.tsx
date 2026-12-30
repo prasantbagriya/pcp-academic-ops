@@ -343,7 +343,7 @@ export default function LiveClassesPage() {
     >
       <div className="space-y-4">
         {/* Wing-Wise Tabs (Live Count Badge on Every Wing) */}
-        <div className="card-clean rounded-lg p-3 bg-white space-y-3">
+        <div className="card-clean rounded-xl p-3 bg-white space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {!isWingLocked && (data?.wings.length || 0) > 1 && (
               <button
@@ -384,7 +384,7 @@ export default function LiveClassesPage() {
                 >
                   <span>{w.campus_code}</span>
                   <span
-                    className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-semibold ${
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
                       active
                         ? "bg-white/20 text-white"
                         : w.live_count > 0
@@ -409,7 +409,7 @@ export default function LiveClassesPage() {
                 setDate(e.target.value);
                 setBatchFilter("ALL");
               }}
-              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440] tabular-nums"
+              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-medium text-[#010440] tabular-nums"
             />
             <div className="lg:col-span-3 flex items-center gap-1.5 min-w-0">
               <input
@@ -417,7 +417,7 @@ export default function LiveClassesPage() {
                 aria-label="Check time (IST)"
                 value={customTime || data?.checked_time_ist || ""}
                 onChange={(e) => setCustomTime(e.target.value)}
-                className="flex-1 min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440] tabular-nums"
+                className="flex-1 min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-medium text-[#010440] tabular-nums"
               />
               {!isLiveMode && (
                 <button
@@ -426,7 +426,7 @@ export default function LiveClassesPage() {
                     setDate(getTodayIstYmd());
                     setCustomTime("");
                   }}
-                  className="px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] font-semibold whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1.5 rounded-lg border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] font-semibold whitespace-nowrap shrink-0"
                 >
                   Now
                 </button>
@@ -439,7 +439,7 @@ export default function LiveClassesPage() {
                 setBuildingFilter(e.target.value);
                 setFloorFilter("ALL");
               }}
-              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440]"
+              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-medium text-[#010440]"
             >
               <option value="ALL">All Blocks ({data?.buildings.length || 0})</option>
               {(data?.buildings || []).map((b) => (
@@ -452,7 +452,7 @@ export default function LiveClassesPage() {
               aria-label="Filter floor"
               value={floorFilter}
               onChange={(e) => setFloorFilter(e.target.value)}
-              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440]"
+              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-medium text-[#010440]"
             >
               <option value="ALL">All Floors ({floorOptions.length})</option>
               {floorOptions.map((fl) => (
@@ -468,7 +468,7 @@ export default function LiveClassesPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Room, batch, lecture, teacher..."
-                className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
+                className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
               />
             </div>
           </div>
@@ -486,7 +486,7 @@ export default function LiveClassesPage() {
                 aria-label="Filter batch"
                 value={batchFilter}
                 onChange={(e) => setBatchFilter(e.target.value)}
-                className="w-full sm:w-auto sm:min-w-[260px] sm:max-w-[380px] px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440] tabular-nums focus:border-[#3B4FBF] outline-none"
+                className="w-full sm:w-auto sm:min-w-[260px] sm:max-w-[380px] px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-medium text-[#010440] tabular-nums focus:border-[#3B4FBF] outline-none"
               >
                 <option value="ALL">
                   All Batches ({data?.batches_summary?.length || 0})
@@ -591,7 +591,7 @@ export default function LiveClassesPage() {
         </div>
 
         {errMsg && (
-          <div role="alert" className="px-3.5 py-2.5 rounded-[5px] border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
+          <div role="alert" className="px-3.5 py-2.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
             {errMsg}
           </div>
         )}
@@ -601,7 +601,7 @@ export default function LiveClassesPage() {
         ) : viewTab === "batches" ? (
           <div className="space-y-3">
             {visibleBatches.length === 0 ? (
-              <div className="card-clean rounded-lg p-10 bg-white text-center text-xs text-slate-500">
+              <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
                 No batch classes found for this date.
               </div>
             ) : (
@@ -614,11 +614,11 @@ export default function LiveClassesPage() {
                 return (
                   <div
                     key={`${b.campus_id}-${b.batch_display}`}
-                    className="card-clean rounded-[8px] bg-white overflow-hidden"
+                    className="card-clean rounded-xl bg-white overflow-hidden"
                   >
-                    <div className="px-3.5 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="px-4 py-3 bg-[#F6F8FA]/70 border-b border-[#CCD3D9]/50 text-[#010440] flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="px-1.5 py-0.5 rounded-[3px] bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20 text-[10px] font-semibold">
+                        <span className="px-1.5 py-0.5 rounded-md bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20 text-[10px] font-semibold">
                           {b.campus_code}
                         </span>
                         <strong className="text-sm truncate text-[#010440]">{b.batch_display}</strong>
@@ -628,14 +628,14 @@ export default function LiveClassesPage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold tabular-nums">
                         {b.live_count > 0 && (
-                          <span className="px-2 py-0.5 rounded-[3px] bg-[#99A637]/20 text-[#495113] border border-[#99A637]/35">
+                          <span className="px-2 py-0.5 rounded-md bg-[#99A637]/20 text-[#495113] border border-[#99A637]/35">
                             {b.live_count} live
                           </span>
                         )}
-                        <span className="px-2 py-0.5 rounded-[3px] bg-white border border-slate-200 text-slate-600">
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600">
                           {b.total_day_slots} class{b.total_day_slots === 1 ? "" : "es"} · {b.total_minutes}m
                         </span>
-                        <span className="px-2 py-0.5 rounded-[3px] bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20">
+                        <span className="px-2 py-0.5 rounded-md bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20">
                           {b.planned_slots_count}/{b.total_day_slots} planned
                         </span>
                       </div>
@@ -651,7 +651,7 @@ export default function LiveClassesPage() {
                               <span className="font-bold text-[#010440] tabular-nums">
                                 {s.start_time}–{s.end_time}
                               </span>
-                              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-bold text-[#010440]">
+                              <span className="px-1.5 py-0.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-[10px] font-bold text-[#010440]">
                                 {s.room_no}
                               </span>
                               <strong className="text-[#3B4FBF]">{s.subject || s.task_label}</strong>
@@ -672,7 +672,7 @@ export default function LiveClassesPage() {
                             )}
                           </div>
                           <span
-                            className={`px-2 py-0.5 rounded-[3px] text-[10px] font-bold tabular-nums shrink-0 ${
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${
                               s.is_live_now
                                 ? "bg-[#99A637]/25 text-[#495113]"
                                 : s.is_upcoming
@@ -695,7 +695,7 @@ export default function LiveClassesPage() {
             )}
           </div>
         ) : viewTab === "free" ? (
-          <div className="card-clean rounded-lg p-4 bg-white space-y-3">
+          <div className="card-clean rounded-xl p-4 bg-white space-y-3">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-bold text-[#010440] flex items-center gap-1.5">
                 <DoorOpen className="w-4 h-4 text-[#495113]" />
@@ -711,7 +711,7 @@ export default function LiveClassesPage() {
                 {visibleFreeRooms.map((r) => (
                   <div
                     key={r.room_id}
-                    className="p-2.5 rounded-[6px] border border-slate-200 bg-[#F6F8FA] text-xs"
+                    className="p-2.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-xs"
                   >
                     <div className="text-[10px] font-bold text-[#4B71BF] truncate">
                       {r.campus_code} · {r.building_code || "Block"}
@@ -726,7 +726,7 @@ export default function LiveClassesPage() {
             )}
           </div>
         ) : groupedSlots.length === 0 ? (
-          <div className="card-clean rounded-lg p-10 bg-white text-center space-y-3 text-xs">
+          <div className="card-clean rounded-xl p-10 bg-white text-center space-y-3 text-xs">
             <Clock className="w-7 h-7 text-slate-400 mx-auto" />
             <div className="text-sm font-semibold text-[#010440]">
               {viewTab === "live"
@@ -740,7 +740,7 @@ export default function LiveClassesPage() {
                 <button
                   type="button"
                   onClick={() => setViewTab("all")}
-                  className="px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-bold"
+                  className="px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-bold"
                 >
                   Show All {data?.summary.total_day_slots} Slots of {date}
                 </button>
@@ -753,7 +753,7 @@ export default function LiveClassesPage() {
                     setCustomTime("10:00");
                     setViewTab("live");
                   }}
-                  className="px-3 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:border-[#3B4FBF] text-[#010440] font-bold tabular-nums"
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#3B4FBF] text-[#010440] font-bold tabular-nums"
                 >
                   Check Latest Scheduled Date ({data.latest_scheduled_date})
                 </button>
@@ -782,7 +782,7 @@ export default function LiveClassesPage() {
                   {grp.items.map((s) => (
                     <div
                       key={s.id}
-                      className={`card-clean rounded-[8px] p-3.5 bg-white border-l-4 space-y-2 ${
+                      className={`card-clean rounded-xl p-4 bg-white border-l-[3px] space-y-2 ${
                         s.is_live_now
                           ? "border-l-[#99A637]"
                           : s.is_upcoming
@@ -792,7 +792,7 @@ export default function LiveClassesPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20 text-xs font-semibold tabular-nums shrink-0">
+                          <span className="px-2 py-0.5 rounded-lg bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20 text-xs font-semibold tabular-nums shrink-0">
                             {s.room_no}
                           </span>
                           {s.division_name && (
@@ -802,7 +802,7 @@ export default function LiveClassesPage() {
                           )}
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold tabular-nums shrink-0 ${
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold tabular-nums shrink-0 ${
                             s.is_live_now
                               ? "bg-[#99A637]/25 text-[#495113]"
                               : s.is_upcoming
@@ -829,7 +829,7 @@ export default function LiveClassesPage() {
                         </div>
                         {s.dsp_lecture ? (
                           <div
-                            className={`mt-1.5 px-2 py-1 rounded-[4px] border text-[10px] font-bold tabular-nums ${
+                            className={`mt-1.5 px-2 py-1 rounded-lg border text-[10px] font-bold tabular-nums ${
                               s.dsp_lecture.completion_pct >= 100
                                 ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#495113]"
                                 : s.dsp_lecture.completion_pct > 0
@@ -844,7 +844,7 @@ export default function LiveClassesPage() {
                           </div>
                         ) : (
                           s.task_type === "OFFLINE_CLASS" && (
-                            <div className="mt-1.5 px-2 py-0.5 rounded-[4px] border border-amber-200 bg-amber-50/70 text-[10px] font-semibold text-amber-900 inline-block">
+                            <div className="mt-1.5 px-2 py-0.5 rounded-lg border border-amber-200 bg-amber-50/70 text-[10px] font-semibold text-amber-900 inline-block">
                               No Lecture Plan Assigned
                             </div>
                           )
@@ -854,7 +854,7 @@ export default function LiveClassesPage() {
                       <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span
-                            className={`px-1.5 py-0.5 rounded-[3px] border font-bold text-[10px] shrink-0 ${
+                            className={`px-1.5 py-0.5 rounded-md border font-bold text-[10px] shrink-0 ${
                               s.teacher_on_leave
                                 ? "bg-rose-50 border-rose-300 text-rose-800 line-through"
                                 : "bg-[#F6F8FA] border-slate-200 text-[#010440]"
@@ -869,18 +869,18 @@ export default function LiveClassesPage() {
 
                         <div className="flex items-center gap-1 shrink-0">
                           {s.substitute_faculty_code && (
-                            <span className="px-1.5 py-0.5 rounded-[3px] bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[10px]">
                               Sub: {s.substitute_faculty_code}
                             </span>
                           )}
                           {s.teacher_on_leave && !s.substitute_faculty_code && (
-                            <span className="px-1.5 py-0.5 rounded-[3px] bg-rose-50 border border-rose-300 text-rose-800 font-bold text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-300 text-rose-800 font-bold text-[10px]">
                               {s.leave_type || "Leave"}
                             </span>
                           )}
                           {s.floor_status && (
                             <span
-                              className={`px-1.5 py-0.5 rounded-[3px] font-bold text-[10px] ${
+                              className={`px-1.5 py-0.5 rounded-md font-bold text-[10px] ${
                                 s.floor_status === "HELD"
                                   ? "bg-[#99A637]/20 text-[#495113]"
                                   : "bg-slate-100 text-slate-700"
@@ -890,7 +890,7 @@ export default function LiveClassesPage() {
                             </span>
                           )}
                           {typeof s.student_count === "number" && s.student_count > 0 && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] bg-[#EEF2FF] text-[#3B4FBF] font-bold text-[10px] tabular-nums">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#EEF2FF] text-[#3B4FBF] font-bold text-[10px] tabular-nums">
                               <Users className="w-2.5 h-2.5" />
                               {s.student_count}
                             </span>

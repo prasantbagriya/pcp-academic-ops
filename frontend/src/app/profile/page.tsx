@@ -348,7 +348,7 @@ export default function ProfileAndDirectoryPage() {
         {(tab === "mine" || !canViewDirectory) && (
           <div className="space-y-4">
             {/* Organized Sub-Navigation for My Profile */}
-            <div className="card-clean rounded-lg overflow-hidden bg-white">
+            <div className="card-clean rounded-xl overflow-hidden bg-white">
               <ResponsiveTabs
                 variant="underline"
                 activeId={effectiveSection}
@@ -359,12 +359,12 @@ export default function ProfileAndDirectoryPage() {
             </div>
 
             {profileErr && (
-              <div role="alert" className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center justify-between gap-2">
+              <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center justify-between gap-2">
                 <span>{profileErr}</span>
                 <button
                   type="button"
                   onClick={() => void loadMine()}
-                  className="px-2.5 py-1 rounded-[4px] bg-white border border-rose-300 text-rose-800 font-semibold"
+                  className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-800 font-semibold"
                 >
                   Retry
                 </button>
@@ -451,7 +451,7 @@ export default function ProfileAndDirectoryPage() {
                     onAvatarUpdated={(updated) => setMyProfile(updated)}
                   />
                 ) : (
-                  <div className="card-clean rounded-lg p-8 bg-white text-center text-xs text-slate-500">
+                  <div className="card-clean rounded-xl p-8 bg-white text-center text-xs text-slate-500">
                     {profileErr
                       ? "Could not load profile bio-data."
                       : "Loading your profile bio-data..."}
@@ -576,7 +576,7 @@ export default function ProfileAndDirectoryPage() {
 
         {canViewDirectory && tab === "directory" && (
           <div className="space-y-4">
-            <div className="card-clean rounded-lg p-3.5 bg-white space-y-3">
+            <div className="card-clean rounded-xl p-3.5 bg-white space-y-3">
               {canFullDirectory ? (
                 <div className="flex items-center gap-1.5 overflow-x-auto ocs-scroll pb-0.5 sm:flex-wrap">
                   {[
@@ -595,7 +595,7 @@ export default function ProfileAndDirectoryPage() {
                       key={r.id}
                       type="button"
                       onClick={() => setRoleGroup(r.id as typeof roleGroup)}
-                      className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
+                      className={`px-3 min-h-[36px] py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                         roleGroup === r.id
                           ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                           : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -606,7 +606,7 @@ export default function ProfileAndDirectoryPage() {
                   ))}
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#010440] bg-[#F6F8FA] border border-slate-200 rounded-[4px] px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#010440] bg-[#F6F8FA] border border-slate-200 rounded-lg px-3 py-2">
                   <span className="font-semibold">
                     Assigned Building Floor Incharges ({counts.ALL})
                   </span>
@@ -630,7 +630,7 @@ export default function ProfileAndDirectoryPage() {
                         ? "Search Floor Incharge name, EMP ID, city..."
                         : "Search name, code (RSZ, MKPC), EMP ID, qualification, subject, city..."
                     }
-                    className="w-full pl-8 pr-8 py-2 text-xs border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF]"
+                    className="w-full pl-8 pr-8 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF]"
                   />
                   {search && (
                     <button
@@ -648,7 +648,7 @@ export default function ProfileAndDirectoryPage() {
                   <select
                     value={campusId}
                     onChange={(e) => setCampusId(e.target.value)}
-                    className="px-3 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440] sm:w-56"
+                    className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium text-[#010440] sm:w-56"
                   >
                     <option value="">All Campuses</option>
                     {campuses.map((c) => (
@@ -664,7 +664,7 @@ export default function ProfileAndDirectoryPage() {
             {busyDir && profiles.length === 0 ? (
               <LoadingState label="Loading directory profiles..." compact />
             ) : profiles.length === 0 ? (
-              <div className="card-clean rounded-lg p-10 bg-white text-center text-xs text-slate-500">
+              <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
                 No matching profiles found.
               </div>
             ) : (
@@ -710,11 +710,11 @@ export default function ProfileAndDirectoryPage() {
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                                   {p.faculty_code ? (
-                                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white">
+                                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[#3B4FBF] text-white">
                                       {p.faculty_code}
                                     </span>
                                   ) : (
-                                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-[#010440] text-white">
+                                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[#010440] text-white">
                                       {p.role === "ADMIN_HEAD"
                                         ? "SUPER"
                                         : p.role === "ACADEMIC_HEAD"
@@ -735,7 +735,7 @@ export default function ProfileAndDirectoryPage() {
                               </div>
                             </div>
 
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-[3px] bg-[#99A637]/20 text-[#010440] shrink-0">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#99A637]/20 text-[#010440] shrink-0">
                               {p.visibility_mode === "WING_SCOPED" &&
                               (p.assigned_campuses?.length || 0) > 0
                                 ? p.assigned_campuses
@@ -787,7 +787,7 @@ export default function ProfileAndDirectoryPage() {
                     <button
                       type="button"
                       onClick={() => setVisibleCount((c) => c + 60)}
-                      className="min-h-[38px] px-4 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
+                      className="min-h-[38px] px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
                     >
                       Show More Profiles (+{Math.min(60, profiles.length - visibleCount)})
                     </button>
@@ -820,7 +820,7 @@ export default function ProfileAndDirectoryPage() {
         {selectedProfile && (
           <div className="space-y-4">
             {(Boolean(selectedFacId) && (canInspectPlans || canInspectNotices)) && (
-              <div className="card-clean rounded-lg overflow-hidden bg-white">
+              <div className="card-clean rounded-xl overflow-hidden bg-white">
                 <ResponsiveTabs
                   variant="underline"
                   activeId={drawerSection}

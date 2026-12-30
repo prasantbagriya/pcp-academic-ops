@@ -30,7 +30,7 @@ export function SessionHistoryStrip({
         return (
           <span
             key={h.session_id}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border tabular-nums ${
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border tabular-nums ${
               h.mismatch_flag
                 ? "bg-rose-50 border-rose-300 text-rose-800"
                 : h.cumulative_pct >= 100
@@ -133,7 +133,7 @@ export function TopicProgressList({
   }
 
   return (
-    <div className="divide-y divide-slate-100 rounded-[5px] border border-slate-200/80 bg-white overflow-hidden">
+    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200/80 bg-white overflow-hidden">
       {visible.map((row) => (
         <div
           key={row.path}
@@ -183,7 +183,7 @@ export function TopicProgressList({
               />
             </div>
             <span
-              className={`min-w-[68px] text-center px-1.5 py-0.5 rounded-[4px] border tabular-nums text-[10px] font-bold ${
+              className={`min-w-[68px] text-center px-1.5 py-0.5 rounded-lg border tabular-nums text-[10px] font-bold ${
                 row.state === "DONE"
                   ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                   : row.state === "RUNNING"

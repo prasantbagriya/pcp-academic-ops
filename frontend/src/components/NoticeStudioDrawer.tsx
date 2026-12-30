@@ -1045,7 +1045,7 @@ function NoticeStudioDrawerBody({
   return (
     <form onSubmit={handleDispatch} className="space-y-3 text-xs">
       {/* Top Format / Template Bar — Notice For + Saved Format on ONE single clean row */}
-      <div className="card-clean rounded-[4px] p-3 bg-[#F6F8FA] space-y-2.5">
+      <div className="card-clean rounded-xl p-3 bg-[#F6F8FA] space-y-2.5">
         <div className="flex flex-col lg:flex-row lg:items-end gap-2">
           {!isLockedRecipient && (
             <label className="w-full lg:w-52 shrink-0">
@@ -1055,7 +1055,7 @@ function NoticeStudioDrawerBody({
               <select
                 value={targetRole}
                 onChange={(e) => handleTargetRoleSwitch(e.target.value as NoticeTargetRole)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs font-bold text-[#010440]"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-bold text-[#010440]"
               >
                 {TARGET_ROLE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -1082,7 +1082,7 @@ function NoticeStudioDrawerBody({
                 const found = templates.find((t) => String(t.id) === val);
                 if (found) applyTemplate(found);
               }}
-              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs font-semibold text-[#010440]"
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-semibold text-[#010440]"
             >
               <option value="">-- Blank Custom Notice / Create New Format --</option>
               {templates.map((t) => (
@@ -1111,7 +1111,7 @@ function NoticeStudioDrawerBody({
               disabled={importingDocx}
               onClick={() => docxInputRef.current?.click()}
               title="Upload any Word .docx notice file to load & save its content"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile disabled:opacity-60"
             >
               <Upload className="w-3 h-3 text-[#3B4FBF]" />
               {importingDocx ? "Importing..." : "Import .docx"}
@@ -1121,7 +1121,7 @@ function NoticeStudioDrawerBody({
                 type="button"
                 disabled={savingFmt}
                 onClick={() => void handleSaveTemplate("update")}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold btn-tactile"
               >
                 <Save className="w-3 h-3" />
                 Update Format
@@ -1133,7 +1133,7 @@ function NoticeStudioDrawerBody({
                 setFmtName(title.trim() ? `${title.trim()} (Custom)` : "");
                 setSaveFmtOpen((v) => !v);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#99A637] bg-[#F3F5E4] hover:bg-[#99A637] text-[#010440] text-[11px] font-bold btn-tactile"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#99A637] bg-[#F3F5E4] hover:bg-[#99A637] text-[#010440] text-[11px] font-bold btn-tactile"
             >
               <BookmarkPlus className="w-3 h-3" />
               Save as Template
@@ -1142,7 +1142,7 @@ function NoticeStudioDrawerBody({
         </div>
 
         {saveFmtOpen && (
-          <div className="p-2.5 rounded-[4px] bg-white border border-[#99A637]/60 flex flex-col sm:flex-row sm:items-end gap-2">
+          <div className="p-2.5 rounded-lg bg-white border border-[#99A637]/60 flex flex-col sm:flex-row sm:items-end gap-2">
             <label className="flex-1 space-y-1">
               <span className="block text-[10px] font-bold text-[#010440]">New Template Name *</span>
               <input
@@ -1150,7 +1150,7 @@ function NoticeStudioDrawerBody({
                 value={fmtName}
                 onChange={(e) => setFmtName(e.target.value)}
                 placeholder="e.g. Monthly Exam Invigilation Notice"
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] text-xs"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
               />
             </label>
             {user.is_super_admin && !user.wing_restricted_campus_id && (
@@ -1167,7 +1167,7 @@ function NoticeStudioDrawerBody({
               type="button"
               disabled={savingFmt}
               onClick={() => void handleSaveTemplate("create")}
-              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               <Check className="w-3.5 h-3.5" />
               {savingFmt ? "Saving..." : "Save Format"}
@@ -1177,12 +1177,12 @@ function NoticeStudioDrawerBody({
       </div>
 
       {errMsg && (
-        <div role="alert" className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
+        <div role="alert" className="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
           {errMsg}
         </div>
       )}
       {okMsg && (
-        <div role="status" className="px-3 py-2 rounded-[4px] border border-[#99A637]/60 bg-[#F3F5E4] text-xs font-semibold text-[#010440]">
+        <div role="status" className="px-3 py-2 rounded-lg border border-[#99A637]/60 bg-[#F3F5E4] text-xs font-semibold text-[#010440]">
           {okMsg}
         </div>
       )}
@@ -1192,7 +1192,7 @@ function NoticeStudioDrawerBody({
         <button
           type="button"
           onClick={() => setMobileTab("compose")}
-          className={`px-3 py-2 rounded-[4px] border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+          className={`px-3 py-2 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
             mobileTab === "compose"
               ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
               : "bg-white text-[#010440] border-slate-200"
@@ -1204,7 +1204,7 @@ function NoticeStudioDrawerBody({
         <button
           type="button"
           onClick={() => setMobileTab("preview")}
-          className={`px-3 py-2 rounded-[4px] border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+          className={`px-3 py-2 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
             mobileTab === "preview"
               ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
               : "bg-white text-[#010440] border-slate-200"
@@ -1220,11 +1220,11 @@ function NoticeStudioDrawerBody({
         {/* Left: Compose Form */}
         <div className={`lg:col-span-7 space-y-3 ${mobileTab === "preview" ? "hidden lg:block" : ""}`}>
           {/* Recipients + Date + Reference */}
-          <div className="card-clean rounded-[4px] p-3 bg-white space-y-2.5">
+          <div className="card-clean rounded-xl p-3 bg-white space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-[#010440]">Recipient &amp; Dispatch Details</span>
               {isLockedRecipient ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-semibold text-[#64748B]">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[10px] font-semibold text-[#64748B]">
                   <Lock className="w-3 h-3 text-[#3B4FBF]" />
                   Locked to Selected Teacher
                 </span>
@@ -1232,7 +1232,7 @@ function NoticeStudioDrawerBody({
                 <button
                   type="button"
                   onClick={() => setMultiMode((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
                 >
                   <Users className="w-3 h-3 text-[#3B4FBF]" />
                   {effectiveMultiMode
@@ -1243,7 +1243,7 @@ function NoticeStudioDrawerBody({
             </div>
 
             {isLockedRecipient ? (
-              <div className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA] flex items-center justify-between gap-2">
+              <div className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-[#F6F8FA] flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-[#010440] truncate">
                     {activeFaculty
@@ -1259,7 +1259,7 @@ function NoticeStudioDrawerBody({
               </div>
             ) : isStaffMode ? (
               roleFilteredStaff.length === 0 ? (
-                <div className="px-3 py-2 rounded-[4px] border border-amber-200 bg-amber-50 text-[11px] text-amber-900 font-medium">
+                <div className="px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 text-[11px] text-amber-900 font-medium">
                   No active {activeRoleOption.label} accounts found in your wing scope.
                 </div>
               ) : !effectiveMultiMode ? (
@@ -1267,7 +1267,7 @@ function NoticeStudioDrawerBody({
                   required
                   value={activeStaffRecipient ? String(activeStaffRecipient.id) : ""}
                   onChange={(e) => setStaffRecipientId(e.target.value)}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-xs font-medium"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white text-xs font-medium"
                 >
                   {roleFilteredStaff.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -1279,13 +1279,13 @@ function NoticeStudioDrawerBody({
                   ))}
                 </select>
               ) : (
-                <div className="space-y-1.5 border border-slate-200 rounded-[4px] p-2 bg-[#F6F8FA]">
+                <div className="space-y-1.5 border border-slate-200 rounded-lg p-2 bg-[#F6F8FA]">
                   <input
                     type="text"
                     value={facSearch}
                     onChange={(e) => setFacSearch(e.target.value)}
                     placeholder={`Search ${activeRoleOption.short}, building or wing...`}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs"
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
                   />
                   <div className="max-h-32 overflow-y-auto ocs-scroll grid grid-cols-1 sm:grid-cols-2 gap-1">
                     {filteredStaffRecipients.map((s) => {
@@ -1293,7 +1293,7 @@ function NoticeStudioDrawerBody({
                       return (
                         <label
                           key={s.id}
-                          className={`flex items-center gap-1.5 px-2 py-1 rounded-[4px] border text-[11px] cursor-pointer ${
+                          className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] cursor-pointer ${
                             checked ? "bg-white border-[#3B4FBF] font-semibold" : "bg-white/70 border-slate-200"
                           }`}
                         >
@@ -1322,7 +1322,7 @@ function NoticeStudioDrawerBody({
                 required
                 value={facultyId}
                 onChange={(e) => setFacultyId(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-xs font-medium"
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white text-xs font-medium"
               >
                 {facultyList.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -1331,13 +1331,13 @@ function NoticeStudioDrawerBody({
                 ))}
               </select>
             ) : (
-              <div className="space-y-1.5 border border-slate-200 rounded-[4px] p-2 bg-[#F6F8FA]">
+              <div className="space-y-1.5 border border-slate-200 rounded-lg p-2 bg-[#F6F8FA]">
                 <input
                   type="text"
                   value={facSearch}
                   onChange={(e) => setFacSearch(e.target.value)}
                   placeholder="Search faculty code, name or campus..."
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
                 />
                 <div className="max-h-32 overflow-y-auto ocs-scroll grid grid-cols-1 sm:grid-cols-2 gap-1">
                   {filteredRecipients.map((f) => {
@@ -1345,7 +1345,7 @@ function NoticeStudioDrawerBody({
                     return (
                       <label
                         key={f.id}
-                        className={`flex items-center gap-1.5 px-2 py-1 rounded-[4px] border text-[11px] cursor-pointer ${
+                        className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] cursor-pointer ${
                           checked ? "bg-white border-[#3B4FBF] font-semibold" : "bg-white/70 border-slate-200"
                         }`}
                       >
@@ -1372,14 +1372,14 @@ function NoticeStudioDrawerBody({
               <label className="space-y-1">
                 <span className="block font-semibold text-[#010440]">Issuing Wing *</span>
                 {user.wing_restricted_campus_id ? (
-                  <div className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] text-xs font-bold text-[#010440] truncate">
+                  <div className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] text-xs font-bold text-[#010440] truncate">
                     {selectedWingCampus ? `${selectedWingCampus.code} — ${selectedWingCampus.name}` : "Assigned Wing"}
                   </div>
                 ) : (
                   <select
                     value={wingCampusId}
                     onChange={(e) => setWingCampusId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs font-semibold text-[#010440]"
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-semibold text-[#010440]"
                   >
                     {(meta?.campuses || []).map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1396,7 +1396,7 @@ function NoticeStudioDrawerBody({
                   required
                   value={noticeDate}
                   onChange={(e) => setNoticeDate(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
                 />
               </label>
               <div className="space-y-1">
@@ -1412,7 +1412,7 @@ function NoticeStudioDrawerBody({
                   ) : refMeta ? (
                     <span
                       title="Saved active/approved notices count for this teacher"
-                      className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px] bg-[#EEF2FF] text-[#3B4FBF] font-bold"
+                      className="text-[10px] font-mono px-1.5 py-0.5 rounded-lg bg-[#EEF2FF] text-[#3B4FBF] font-bold"
                     >
                       Saved: {refMeta.existing_active_count} · #{refMeta.next_sequence}
                     </span>
@@ -1421,7 +1421,7 @@ function NoticeStudioDrawerBody({
                 <div
                   aria-readonly="true"
                   title="System-generated from saved DB count and strictly locked to prevent manipulation"
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] font-mono text-[11px] font-bold text-[#010440] flex items-center justify-between gap-1.5 select-all"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] font-mono text-[11px] font-bold text-[#010440] flex items-center justify-between gap-1.5 select-all"
                 >
                   <span className="truncate">
                     {effectiveMultiMode
@@ -1430,7 +1430,7 @@ function NoticeStudioDrawerBody({
                         ? "Fetching from DB..."
                         : refMeta?.reference_no || `${activeRoleOption.prefix}-${tokenMap["{{campus_code}}"]}/1/`}
                   </span>
-                  <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-white border border-slate-200 text-[#64748B] shrink-0">
+                  <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[#64748B] shrink-0">
                     Locked
                   </span>
                 </div>
@@ -1440,7 +1440,7 @@ function NoticeStudioDrawerBody({
                 <select
                   value={severity}
                   onChange={(e) => setSeverity(e.target.value as typeof severity)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="INFO">INFO</option>
                   <option value="WARNING">WARNING</option>
@@ -1455,7 +1455,7 @@ function NoticeStudioDrawerBody({
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value as typeof category)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="NOTICE">Official Notice / Reminder</option>
                   <option value="COMPLIANCE_WARNING">Compliance Warning</option>
@@ -1470,14 +1470,14 @@ function NoticeStudioDrawerBody({
                   value={customTypeLabel}
                   onChange={(e) => setCustomTypeLabel(e.target.value)}
                   placeholder="e.g. Show Cause, Appreciation, Circular"
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
                 />
               </label>
             </div>
 
             {/* Linked Fault Point Rule (Teacher notices only; excluded for Floor/Building/OCS staff) */}
             {!isStaffMode && (
-            <div className="p-2.5 rounded-[4px] border border-rose-200 bg-rose-50/40 space-y-2">
+            <div className="p-2.5 rounded-lg border border-rose-200 bg-rose-50/40 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[#010440] cursor-pointer">
                   <input
@@ -1496,7 +1496,7 @@ function NoticeStudioDrawerBody({
                   <span>Link Fault Point Rule (Auto-queue with Notice)</span>
                 </label>
                 {applyFaultPoints && resolvedFaultTotalPts > 0 && (
-                  <span className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-300 font-mono text-[10px] font-bold text-rose-800">
+                  <span className="px-2 py-0.5 rounded-lg bg-white border border-rose-300 font-mono text-[10px] font-bold text-rose-800">
                     {isPaperCorrectionRule
                       ? `+${resolvedFaultTotalPts} pt (${safeFaultQty} correction${safeFaultQty === 1 ? "" : "s"} · PDF Tier)`
                       : `+${resolvedFaultTotalPts} pt (${safeFaultQty} × ${resolvedFaultUnitPts} pt)`}
@@ -1524,7 +1524,7 @@ function NoticeStudioDrawerBody({
                             setCustomFaultName("");
                           }
                         }}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-medium"
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-[11px] font-medium"
                       >
                         <option value="">-- Custom Discipline Fault --</option>
                         {penaltyRules.map((r) => (
@@ -1544,7 +1544,7 @@ function NoticeStudioDrawerBody({
                         max={100}
                         value={faultQuantity}
                         onChange={(e) => setFaultQuantity(e.target.value)}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white font-mono text-[11px]"
                       />
                     </label>
                     <label className="sm:col-span-3 space-y-1">
@@ -1559,12 +1559,12 @@ function NoticeStudioDrawerBody({
                         value={isPaperCorrectionRule ? String(resolvedFaultUnitPts) : faultPointsOverride}
                         onChange={(e) => setFaultPointsOverride(e.target.value)}
                         placeholder={String(effectiveFaultRule?.default_points || 1)}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px] disabled:bg-slate-100 disabled:text-[#010440]"
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white font-mono text-[11px] disabled:bg-slate-100 disabled:text-[#010440]"
                       />
                     </label>
                   </div>
                   {isPaperCorrectionRule && (
-                    <div className="text-[10px] font-mono text-[#3B4FBF] bg-white/80 border border-[#3B4FBF]/20 rounded-[4px] px-2 py-1">
+                    <div className="text-[10px] font-mono text-[#3B4FBF] bg-white/80 border border-[#3B4FBF]/20 rounded-lg px-2 py-1">
                       Official PDF Tier: 1→2 pt · 2→3 pt · 3→4 pt · 4→5 pt · 5+→10 pt (editable in Settings &amp; Policy)
                     </div>
                   )}
@@ -1574,7 +1574,7 @@ function NoticeStudioDrawerBody({
                       value={customFaultName}
                       onChange={(e) => setCustomFaultName(e.target.value)}
                       placeholder="Custom fault name (e.g. Unannounced class exit)"
-                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[11px]"
                     />
                   )}
                   <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-900">
@@ -1591,7 +1591,7 @@ function NoticeStudioDrawerBody({
 
             {/* Optional Staff Fault Point Rule Link (separate Staff Fault/CL policy; default OFF = 0 CL) */}
             {isStaffMode && canManageStaffFaults && (
-              <div className="p-2.5 rounded-[4px] border border-amber-200 bg-amber-50/50 space-y-2">
+              <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50/50 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[#010440] cursor-pointer">
                     <input
@@ -1608,7 +1608,7 @@ function NoticeStudioDrawerBody({
                     />
                     <span>Link Staff Fault Rule (Separate Staff CL Policy)</span>
                   </label>
-                  <span className="px-2 py-0.5 rounded-[4px] bg-white border border-amber-300 font-mono text-[10px] font-semibold text-amber-900">
+                  <span className="px-2 py-0.5 rounded-lg bg-white border border-amber-300 font-mono text-[10px] font-semibold text-amber-900">
                     Auto-waived if notice rejected
                   </span>
                 </div>
@@ -1628,7 +1628,7 @@ function NoticeStudioDrawerBody({
                               setCustomFaultName("");
                             }
                           }}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-medium"
+                          className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-[11px] font-medium"
                         >
                           <option value="">-- Custom Staff Fault --</option>
                           {staffPenaltyRules.map((sr) => (
@@ -1646,7 +1646,7 @@ function NoticeStudioDrawerBody({
                           max={100}
                           value={faultQuantity}
                           onChange={(e) => setFaultQuantity(e.target.value)}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                          className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white font-mono text-[11px]"
                         />
                       </label>
                       <label className="sm:col-span-3 space-y-1">
@@ -1657,7 +1657,7 @@ function NoticeStudioDrawerBody({
                           max={50}
                           value={faultPointsOverride}
                           onChange={(e) => setFaultPointsOverride(e.target.value)}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                          className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white font-mono text-[11px]"
                         />
                       </label>
                     </div>
@@ -1667,7 +1667,7 @@ function NoticeStudioDrawerBody({
                         value={customFaultName}
                         onChange={(e) => setCustomFaultName(e.target.value)}
                         placeholder="Custom staff fault name (e.g. Missed floor exit logging)"
-                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[11px]"
                       />
                     )}
                     <p className="text-[10px] text-amber-900">
@@ -1679,7 +1679,7 @@ function NoticeStudioDrawerBody({
             )}
 
             {/* Optional Context Values (used by Late/Missed/Correction templates) */}
-            <details className="border border-slate-200 rounded-[4px] bg-[#F6F8FA] px-2.5 py-1.5">
+            <details className="border border-slate-200 rounded-lg bg-[#F6F8FA] px-2.5 py-1.5">
               <summary className="cursor-pointer text-[11px] font-semibold text-[#3B4FBF]">
                 Dynamic Context Values (Batch, Slot Window, Late Minutes)
               </summary>
@@ -1708,7 +1708,7 @@ function NoticeStudioDrawerBody({
                                 setCtxLateMinutes(String(lateMin));
                               }
                             }}
-                            className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 hover:border-[#3B4FBF] text-[10px] font-medium"
+                            className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 hover:border-[#3B4FBF] text-[10px] font-medium"
                           >
                             Use {t.start_time} {t.batch_display || t.task_label}
                             {lateMin > 0 ? ` (${lateMin}m late)` : ""}
@@ -1724,7 +1724,7 @@ function NoticeStudioDrawerBody({
                     value={ctxBatchName}
                     onChange={(e) => setCtxBatchName(e.target.value)}
                     placeholder="e.g. N-Igniters DELTA-II (EM)"
-                    className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                    className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white text-[11px]"
                   />
                 </label>
                 <label className="space-y-0.5">
@@ -1733,7 +1733,7 @@ function NoticeStudioDrawerBody({
                     type="text"
                     value={ctxSlotWindow}
                     onChange={(e) => setCtxSlotWindow(e.target.value)}
-                    className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                    className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white text-[11px]"
                   />
                 </label>
                 <label className="space-y-0.5">
@@ -1742,7 +1742,7 @@ function NoticeStudioDrawerBody({
                     type="text"
                     value={ctxLateMinutes}
                     onChange={(e) => setCtxLateMinutes(e.target.value)}
-                    className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px] font-mono"
+                    className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white text-[11px] font-mono"
                   />
                 </label>
               </div>
@@ -1750,7 +1750,7 @@ function NoticeStudioDrawerBody({
           </div>
 
           {/* Subject, Salutation & Editable Rich Body */}
-          <div className="card-clean rounded-[4px] p-3 bg-white space-y-2.5">
+          <div className="card-clean rounded-xl p-3 bg-white space-y-2.5">
             <label className="block space-y-1">
               <span className="font-semibold text-[#010440] block">Subject / Notice Title *</span>
               <input
@@ -1759,7 +1759,7 @@ function NoticeStudioDrawerBody({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Reminder: Late Entry in the Class."
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-medium"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-medium"
               />
             </label>
 
@@ -1770,7 +1770,7 @@ function NoticeStudioDrawerBody({
                 value={salutation}
                 onChange={(e) => setSalutation(e.target.value)}
                 placeholder="Dear {{faculty_name}},"
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
               />
             </label>
 
@@ -1780,7 +1780,7 @@ function NoticeStudioDrawerBody({
                 <button
                   type="button"
                   onClick={() => setHasTable((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${
                     hasTable
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                       : "bg-[#F6F8FA] text-[#010440] border-slate-200"
@@ -1795,7 +1795,7 @@ function NoticeStudioDrawerBody({
 
             {/* Editable Structured Table Builder (for Question Paper Corrections or Custom Tables) */}
             {hasTable && (
-              <div className="p-2.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#F6F8FA] space-y-2">
+              <div className="p-2.5 rounded-lg border border-[#3B4FBF]/30 bg-[#F6F8FA] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-[#010440] text-[11px]">
                     Embedded Notice Table (e.g., Question Paper Corrections)
@@ -1813,7 +1813,7 @@ function NoticeStudioDrawerBody({
                         ],
                       }))
                     }
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#3B4FBF] text-white text-[11px] font-semibold"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#3B4FBF] text-white text-[11px] font-semibold"
                   >
                     <Plus className="w-3 h-3" />
                     Add Row
@@ -1835,7 +1835,7 @@ function NoticeStudioDrawerBody({
                                   columns: prev.columns.map((c, i) => (i === ci ? e.target.value : c)),
                                 }))
                               }
-                              className="w-full min-w-[75px] px-1.5 py-0.5 border border-slate-200 rounded-[4px] font-bold text-[#010440]"
+                              className="w-full min-w-[75px] px-1.5 py-0.5 border border-slate-200 rounded-lg font-bold text-[#010440]"
                             />
                           </th>
                         ))}
@@ -1862,7 +1862,7 @@ function NoticeStudioDrawerBody({
                                     ),
                                   }))
                                 }
-                                className="w-full min-w-[75px] px-1.5 py-0.5 border border-slate-200 rounded-[4px]"
+                                className="w-full min-w-[75px] px-1.5 py-0.5 border border-slate-200 rounded-lg"
                               />
                             </td>
                           ))}
@@ -1875,7 +1875,7 @@ function NoticeStudioDrawerBody({
                                   rows: prev.rows.filter((_, rIdx) => rIdx !== ri),
                                 }))
                               }
-                              className="p-1 text-rose-600 hover:bg-rose-50 rounded-[4px]"
+                              className="p-1 text-rose-600 hover:bg-rose-50 rounded-lg"
                               title="Remove row"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -1898,7 +1898,7 @@ function NoticeStudioDrawerBody({
                   value={actionRequired}
                   onChange={(e) => setActionRequired(e.target.value)}
                   placeholder="e.g. Acknowledge notice & meet Academic Head before 05:00 PM."
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
                 />
               </label>
               <label className="space-y-1">
@@ -1907,7 +1907,7 @@ function NoticeStudioDrawerBody({
                   type="date"
                   value={replyDueDate}
                   onChange={(e) => setReplyDueDate(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
                 />
               </label>
             </div>
@@ -1919,7 +1919,7 @@ function NoticeStudioDrawerBody({
                   type="text"
                   value={signatoryLine}
                   onChange={(e) => setSignatoryLine(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
                 />
               </label>
               <label className="space-y-1">
@@ -1928,7 +1928,7 @@ function NoticeStudioDrawerBody({
                   type="text"
                   value={signatoryDesignation}
                   onChange={(e) => setSignatoryDesignation(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
                 />
               </label>
               <label className="space-y-1">
@@ -1938,7 +1938,7 @@ function NoticeStudioDrawerBody({
                   value={ahContactName}
                   onChange={(e) => setAhContactName(e.target.value)}
                   placeholder="{{ah_name}}"
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
                 />
               </label>
               <label className="space-y-1">
@@ -1948,7 +1948,7 @@ function NoticeStudioDrawerBody({
                   value={ahContactPhone}
                   onChange={(e) => setAhContactPhone(e.target.value)}
                   placeholder="{{ah_phone}}"
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
                 />
               </label>
               <label className="space-y-1">
@@ -1957,7 +1957,7 @@ function NoticeStudioDrawerBody({
                   type="text"
                   value={ccLine}
                   onChange={(e) => setCcLine(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
                 />
               </label>
               <label className="space-y-1">
@@ -1966,7 +1966,7 @@ function NoticeStudioDrawerBody({
                   type="text"
                   value={contactLine}
                   onChange={(e) => setContactLine(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
                 />
               </label>
             </div>
@@ -1996,10 +1996,10 @@ function NoticeStudioDrawerBody({
 
         {/* Right: Live A4 PCP Letterhead Preview */}
         <div className={`lg:col-span-5 ${mobileTab === "compose" ? "hidden lg:block" : ""}`}>
-          <div className="card-clean rounded-[4px] overflow-hidden bg-white sticky top-2">
+          <div className="card-clean rounded-xl overflow-hidden bg-white sticky top-2">
             <div className="px-5 py-4 sm:py-5 bg-[#010440] text-white border-b-4 border-[#99A637]">
               <div className="flex items-center gap-3.5">
-                <div className="w-14 h-14 rounded-[4px] border-2 border-[#99A637] bg-[#0B1259] flex flex-col items-center justify-center shrink-0 px-1">
+                <div className="w-14 h-14 rounded-lg border-[1.5px] border-[#99A637] bg-[#0B1259] flex flex-col items-center justify-center shrink-0 px-1">
                   <span className="text-[17px] font-black tracking-[0.12em] text-white leading-none">
                     PCP
                   </span>
@@ -2031,7 +2031,7 @@ function NoticeStudioDrawerBody({
                 Official {isStaffMode ? "Staff" : "Faculty"} Notice / Memorandum ({tokenMap["{{campus_code}}"]})
               </span>
               <span
-                className={`px-2 py-0.5 rounded-[4px] text-[10px] font-extrabold uppercase tracking-wider border shrink-0 ${
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider border shrink-0 ${
                   severity === "URGENT"
                     ? "bg-rose-100 text-rose-900 border-rose-300"
                     : severity === "WARNING"
@@ -2053,7 +2053,7 @@ function NoticeStudioDrawerBody({
                 <span>Date: {resolveClientNoticeTokens("{{notice_date_slash}}", tokenMap)}</span>
               </div>
 
-              <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border-l-2 border-[#3B4FBF] text-[11px] leading-snug">
+              <div className="p-2.5 rounded-lg bg-[#F6F8FA] border-l-2 border-[#3B4FBF] text-[11px] leading-snug">
                 <div className="font-bold">To,</div>
                 {isStaffMode ? (
                   <>
@@ -2078,7 +2078,7 @@ function NoticeStudioDrawerBody({
                 </div>
               </div>
 
-              <div className="px-2.5 py-1.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/20 font-bold text-xs">
+              <div className="px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/20 font-bold text-xs">
                 Subject: {previewTitle || "Notice Subject"}
               </div>
 
@@ -2114,7 +2114,7 @@ function NoticeStudioDrawerBody({
               )}
 
               {applyFaultPoints && resolvedFaultTotalPts > 0 && (
-                <div className="p-2 rounded-[4px] bg-rose-50 border border-rose-300 text-[11px] text-rose-900">
+                <div className="p-2 rounded-lg bg-rose-50 border border-rose-300 text-[11px] text-rose-900">
                   <strong>Linked Fault Credit Point:</strong>{" "}
                   {effectiveFaultRule?.name || customFaultName.trim() || "Discipline Fault"} —{" "}
                   <strong className="font-mono">+{resolvedFaultTotalPts} pt</strong>{" "}
@@ -2126,7 +2126,7 @@ function NoticeStudioDrawerBody({
               )}
 
               {(previewAction || replyDueDate) && (
-                <div className="p-2 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-0.5">
+                <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-0.5">
                   {previewAction && (
                     <div>
                       <strong>Action Required:</strong> {previewAction}
@@ -2174,7 +2174,7 @@ function NoticeStudioDrawerBody({
           type="button"
           disabled={previewBusy || (isStaffMode ? !activeStaffRecipient : !activeFaculty) || !title.trim()}
           onClick={() => void handlePreviewPdf()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-50"
         >
           <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
           {previewBusy ? "Generating Preview..." : "Preview Formal A4 PDF"}
@@ -2184,14 +2184,14 @@ function NoticeStudioDrawerBody({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold"
+            className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-[#010440] text-xs font-semibold"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={sending}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-60"
           >
             <Send className="w-3.5 h-3.5" />
             {sending
