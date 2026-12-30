@@ -740,7 +740,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 {calendarDayLock.day_type} (Schedule Locked): {calendarDayLock.title}
               </strong>
               <div className="text-[11px] text-amber-900 mt-0.5">
-                {scheduleDate} par naye slots block hain (purane records surakshit hain). Slot add karne ke liye Academic Calendar me Lock Schedule OFF karein ya Working Override add karein.
+                New slots are blocked on {scheduleDate} (existing records are preserved). To add a slot, turn OFF Lock Schedule in Academic Calendar or add a Working Override.
               </div>
             </div>
           </div>
@@ -910,7 +910,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   {scheduleDate} only
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1">
-                  Day copy karne par room breaks next date par copy honge; edit/change sirf us date par lagega.
+                  Room breaks copy to the next date when copying a day; edits apply only to that date.
                 </p>
               </div>
             </div>

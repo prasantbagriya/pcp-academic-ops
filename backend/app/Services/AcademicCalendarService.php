@@ -384,7 +384,7 @@ final class AcademicCalendarService
     }
 
     /**
-     * Complete Holiday & Staff Leave Accountability Report ("kis ki kitne din ki chhuti hui").
+     * Complete Holiday & Staff Leave Accountability Report (leave days per person).
      *
      * @param  Collection<int, FacultyLeave>|null  $preloadedLeaves
      * @param  Collection<int, Faculty>|null  $preloadedFaculties
@@ -612,7 +612,7 @@ final class AcademicCalendarService
             return true;
         })->values();
 
-        // Build per-person summary ("kis ki kitne din ki chhuti hui")
+        // Build per-person leave-days summary
         $faculties = $preloadedFaculties;
         if ($faculties === null) {
             $fq = Faculty::query()->excludeAdminAccounts()->with('homeCampus')->orderBy('faculty_code');

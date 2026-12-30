@@ -238,19 +238,19 @@ export function DspLectureTopicPicker({
         <div className="space-y-2.5">
           {allLecturesCompleted && (
             <div className="px-3 py-1.5 rounded-[5px] bg-[#99A637]/15 border border-[#99A637] text-[11px] font-semibold text-[#495113]">
-              ✓ Is plan ke saare lectures 100% complete ho gaye hain. Academic Head next plan assign karenge.
+              ✓ All lectures in this plan are 100% complete. The Academic Head will assign the next plan.
             </div>
           )}
 
-          {/* Always-Visible Day-by-Day Progress & DPR Time Strip ("Aaj Ka Hisab") */}
+          {/* Always-Visible Day-by-Day Progress & DPR Time Strip */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2 p-2.5 rounded-[6px] bg-white border border-slate-200 items-center">
             <div className="md:col-span-6 flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 tabular-nums font-bold text-amber-900">
-                Kal Tak: {basePrevPct}%
+                Previous: {basePrevPct}%
               </span>
               <span className="text-slate-400">+</span>
               <span className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 tabular-nums font-bold text-[#3B4FBF]">
-                Aaj: +{addedTodayPct}%
+                Today: +{addedTodayPct}%
               </span>
               <span className="text-slate-400">=</span>
               <span
@@ -321,7 +321,7 @@ export function DspLectureTopicPicker({
               <div className="hidden sm:grid grid-cols-12 px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
                 <div className="col-span-6">Topic (Tick = Complete)</div>
                 <div className="col-span-3">Progress</div>
-                <div className="col-span-3 text-right">Kitna % Hua?</div>
+                <div className="col-span-3 text-right">% Completed</div>
               </div>
 
               <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto ocs-scroll">

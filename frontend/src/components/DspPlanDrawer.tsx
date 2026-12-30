@@ -1038,7 +1038,7 @@ export function DspPlanDrawer({
                 </div>
                 {ocsPreview.batch_overview.streams.length === 0 ? (
                   <div className="text-[11px] text-slate-500">
-                    Is batch ki abhi koi scheduled class ya active plan nahi mila ({ocsPreview.batch_overview.week_start} → {ocsPreview.batch_overview.week_end}).
+                    No scheduled class or active plan found for this batch yet ({ocsPreview.batch_overview.week_start} → {ocsPreview.batch_overview.week_end}).
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100 rounded-[4px] border border-slate-200 overflow-hidden">

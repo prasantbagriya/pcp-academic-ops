@@ -1411,7 +1411,7 @@ export default function SettingsPage() {
                           {lunchBreakEnabled ? ` (${lunchStart}–${lunchEnd})` : ""}
                         </span>
                         <span className="text-[11px] text-slate-600 block">
-                          OFF karne par automatic <span className="font-mono">LUNCH BREAK</span> row OCS Matrix, Division PDF aur Teacher Grids se hide ho jayegi (har wing ka alag lunch time ya explicit Lunch / Room Break slots phir bhi dikhenge).
+                          When OFF, the automatic <span className="font-mono">LUNCH BREAK</span> row is hidden from the OCS Matrix, Division PDF, and Teacher Grids (each wing&apos;s custom lunch time and explicit Lunch / Room Break slots remain visible).
                         </span>
                       </span>
                     </label>
@@ -1447,8 +1447,8 @@ export default function SettingsPage() {
                     ) : (
                       <div className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
                         <span>
-                          Global lunch banner <strong>OFF</strong> hai — har wing ka alag lunch time neeche{" "}
-                          <strong>Per-Wing Lunch, Period &amp; Break Rules</strong> me set karein.
+                          Global lunch banner is <strong>OFF</strong> — configure each wing&apos;s lunch time below in{" "}
+                          <strong>Per-Wing Lunch, Period &amp; Break Rules</strong>.
                         </span>
                         <button
                           type="button"
@@ -2546,7 +2546,7 @@ export default function SettingsPage() {
                       Apply Changes Forward Only (Past Data Locked)
                     </div>
                     <p className="text-[11px] text-[#4B71BF] mt-0.5">
-                      Pichhli dates aur pichhle months ke records purane rules par hi locked rahenge. Naye rules sirf chuni hui <span className="font-mono font-semibold text-[#010440]">Effective From</span> date se aage apply honge.
+                      Past dates and previous months remain locked to their historical rules. New rules apply only from the selected <span className="font-mono font-semibold text-[#010440]">Effective From</span> date onward.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
