@@ -49,6 +49,7 @@ final class StoreOcsSlotRequest extends FormRequest
             'substitute_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'subject' => ['nullable', 'string', 'max:64'],
             'topic_name' => ['nullable', 'string', 'max:200'],
+            'planned_dsp_lecture_id' => ['nullable', 'integer', 'exists:dsp_lectures,id'],
             'task_type' => ['required', 'string', 'max:32', Rule::in(array_values(array_unique($allowedCodes)))],
             'is_self_study' => ['nullable', 'boolean'],
             'execution_campus_id' => ['nullable', 'integer', 'exists:campuses,id'],

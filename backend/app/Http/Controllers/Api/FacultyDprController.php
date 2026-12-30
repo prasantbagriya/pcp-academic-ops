@@ -180,6 +180,7 @@ final class FacultyDprController extends Controller
                 'short_class_label' => $t->short_class_label,
                 'subject' => $t->subject,
                 'topic_name' => $t->topic_name,
+                'planned_dsp_lecture_id' => $t->planned_dsp_lecture_id,
                 'faculty_id' => $t->faculty_id,
                 'faculty_code' => $t->faculty?->faculty_code,
                 'faculty_name' => $t->faculty?->name,
@@ -394,6 +395,21 @@ final class FacultyDprController extends Controller
         }
 
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+        $plannedLectureId = isset($data['planned_dsp_lecture_id']) ? (int) $data['planned_dsp_lecture_id'] : null;
+        $topicName = isset($data['topic_name']) && trim((string) $data['topic_name']) !== '' ? trim((string) $data['topic_name']) : null;
+        if ($plannedLectureId !== null && \Illuminate\Support\Facades\Schema::hasTable('dsp_lectures')) {
+            $lec = \App\Models\DspLecture::query()->with('plan:id,campus_id')->find($plannedLectureId);
+            if ($lec === null || $lec->plan === null || (int) $lec->plan->campus_id !== (int) $data['campus_id']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Selected planned lecture does not belong to this wing.',
+                ], 422);
+            }
+            if ($topicName === null) {
+                $lbl = trim((string) ($lec->lecture_name ?: $lec->topic_name));
+                $topicName = substr($lbl !== '' ? "L{$lec->lecture_no}: {$lbl}" : "Lecture {$lec->lecture_no}", 0, 200);
+            }
+        }
 
         $task = FacultyDprTask::query()->create([
             'schedule_date' => $data['schedule_date'],
@@ -407,7 +423,8 @@ final class FacultyDprController extends Controller
             'batch_display' => $batchDisplay,
             'short_class_label' => $data['short_class_label'] ?? null,
             'subject' => $data['subject'] ?? $faculty->subject,
-            'topic_name' => $data['topic_name'] ?? null,
+            'topic_name' => $topicName,
+            'planned_dsp_lecture_id' => $plannedLectureId,
             'task_type' => $taskType,
             'is_self_study' => (bool) ($data['is_self_study'] ?? false),
             'start_time' => $startTime,
@@ -581,6 +598,25 @@ final class FacultyDprController extends Controller
 
         $oldValues = $task->toArray();
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+        $plannedLectureId = array_key_exists('planned_dsp_lecture_id', $data)
+            ? ($data['planned_dsp_lecture_id'] ? (int) $data['planned_dsp_lecture_id'] : null)
+            : $task->planned_dsp_lecture_id;
+        $topicName = array_key_exists('topic_name', $data)
+            ? (trim((string) ($data['topic_name'] ?? '')) !== '' ? trim((string) $data['topic_name']) : null)
+            : $task->topic_name;
+        if ($plannedLectureId !== null && \Illuminate\Support\Facades\Schema::hasTable('dsp_lectures')) {
+            $lec = \App\Models\DspLecture::query()->with('plan:id,campus_id')->find($plannedLectureId);
+            if ($lec === null || $lec->plan === null || (int) $lec->plan->campus_id !== (int) $data['campus_id']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Selected planned lecture does not belong to this wing.',
+                ], 422);
+            }
+            if ($topicName === null) {
+                $lbl = trim((string) ($lec->lecture_name ?: $lec->topic_name));
+                $topicName = substr($lbl !== '' ? "L{$lec->lecture_no}: {$lbl}" : "Lecture {$lec->lecture_no}", 0, 200);
+            }
+        }
 
         $task->update([
             'schedule_date' => $newDate,
@@ -593,7 +629,8 @@ final class FacultyDprController extends Controller
             'batch_display' => $batchDisplay,
             'short_class_label' => $data['short_class_label'] ?? null,
             'subject' => $data['subject'] ?? $faculty->subject,
-            'topic_name' => $data['topic_name'] ?? $task->topic_name,
+            'topic_name' => $topicName,
+            'planned_dsp_lecture_id' => $plannedLectureId,
             'task_type' => $taskType,
             'is_self_study' => (bool) ($data['is_self_study'] ?? false),
             'start_time' => $startTime,
@@ -806,5 +843,335 @@ final class FacultyDprController extends Controller
             'message' => $res['message'],
             'data' => $res['data'] ?? null,
         ], $res['status']);
+    }
+
+    /**
+     * Multi-date manual DPR task planner (skips holiday / leave / clash dates cleanly).
+     */
+    public function storeBulkTasks(Request $request, Faculty $faculty): JsonResponse
+    {
+        if ($request->has('task_type')) {
+            $raw = preg_replace('/[^A-Z0-9_]+/', '_', strtoupper(trim((string) $request->input('task_type')))) ?: '';
+            $request->merge(['task_type' => trim($raw, '_')]);
+        }
+        TaskTypeOption::ensureDefaults();
+
+        $faculty->loadMissing(['user:id,is_active', 'campusAssignments']);
+        if ($faculty->user !== null && ! $faculty->user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => "Faculty member {$faculty->faculty_code} ({$faculty->name}) is deactivated.",
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'dates' => ['nullable', 'array', 'min:1', 'max:31'],
+            'dates.*' => ['date_format:Y-m-d'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+            'weekdays' => ['nullable', 'array'],
+            'weekdays.*' => ['integer', 'min:1', 'max:7'],
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'credit_campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'building_id' => ['nullable', 'integer', 'exists:buildings,id'],
+            'room_id' => ['nullable', 'integer', 'exists:rooms,id'],
+            'batch_id' => ['nullable', 'integer', 'exists:batches,id'],
+            'batch_display' => ['nullable', 'string', 'max:128'],
+            'short_class_label' => ['nullable', 'string', 'max:64'],
+            'subject' => ['nullable', 'string', 'max:64'],
+            'topic_name' => ['nullable', 'string', 'max:200'],
+            'planned_lecture_ids' => ['nullable', 'array', 'max:31'],
+            'planned_lecture_ids.*' => ['nullable', 'integer', 'exists:dsp_lectures,id'],
+            'substitute_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'is_self_study' => ['nullable', 'boolean'],
+            'task_type' => ['required', 'string', 'max:32', \Illuminate\Validation\Rule::in(TaskTypeOption::activeCodes())],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+            'allow_clash' => ['nullable', 'boolean'],
+        ]);
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only assign DPR slots in their assigned wing.',
+            ], 403);
+        }
+
+        if (! empty($data['dates']) && is_array($data['dates'])) {
+            $dates = array_values(array_unique(array_filter(array_map('strval', $data['dates']))));
+            sort($dates);
+            $dates = array_slice($dates, 0, 31);
+        } elseif (! empty($data['date_from']) && ! empty($data['date_to'])) {
+            $from = \Carbon\Carbon::createFromFormat('Y-m-d', (string) $data['date_from']);
+            $to = \Carbon\Carbon::createFromFormat('Y-m-d', (string) $data['date_to']);
+            if (! $from || ! $to || $from->diffInDays($to) > 60) {
+                return response()->json(['success' => false, 'message' => 'Date range must be 60 days or fewer.'], 422);
+            }
+            $weekdays = ! empty($data['weekdays']) ? array_values(array_unique(array_map('intval', $data['weekdays']))) : [1, 2, 3, 4, 5, 6];
+            $dates = [];
+            for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
+                if (in_array($d->dayOfWeekIso, $weekdays, true)) {
+                    $dates[] = $d->toDateString();
+                }
+                if (count($dates) >= 31) {
+                    break;
+                }
+            }
+        } else {
+            return response()->json(['success' => false, 'message' => 'Provide either dates[] or date_from + date_to.'], 422);
+        }
+        if ($dates === []) {
+            return response()->json(['success' => false, 'message' => 'No dates match the selected range and weekdays.'], 422);
+        }
+
+        $taskType = TaskTypeOption::normalizeCode($data['task_type']);
+        $startTime = $data['start_time'].':00';
+        $endTime = $data['end_time'].':00';
+        $creditCampusId = $taskType === 'VIDEO_RECORDING'
+            ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
+            : (int) $data['campus_id'];
+        if (! $faculty->isVisibleInCampus((int) $data['campus_id']) || ($creditCampusId !== (int) $data['campus_id'] && ! $faculty->isVisibleInCampus($creditCampusId))) {
+            return response()->json(['success' => false, 'message' => "Faculty {$faculty->faculty_code} is not assigned to this wing."], 422);
+        }
+
+        $batchDisplay = $data['batch_display'] ?? null;
+        if (($batchDisplay === null || trim((string) $batchDisplay) === '') && ! empty($data['batch_id'])) {
+            $batchDisplay = Batch::query()->whereKey((int) $data['batch_id'])->value('name');
+        }
+        $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+        $plannedIds = array_values($data['planned_lecture_ids'] ?? []);
+        $plannedLectureMap = [];
+        if ($plannedIds !== [] && \Illuminate\Support\Facades\Schema::hasTable('dsp_lectures')) {
+            $nonNullIds = array_values(array_unique(array_filter(array_map(static fn ($v): int => (int) ($v ?: 0), $plannedIds), static fn (int $id): bool => $id > 0)));
+            if ($nonNullIds !== []) {
+                $lecs = \App\Models\DspLecture::query()->with('plan:id,campus_id')->whereIn('id', $nonNullIds)->get()->keyBy('id');
+                foreach ($nonNullIds as $lid) {
+                    $lec = $lecs->get($lid);
+                    if ($lec === null || $lec->plan === null || (int) $lec->plan->campus_id !== (int) $data['campus_id']) {
+                        return response()->json(['success' => false, 'message' => 'Selected planned lecture does not belong to this wing.'], 422);
+                    }
+                    $lbl = trim((string) ($lec->lecture_name ?: $lec->topic_name));
+                    $plannedLectureMap[$lid] = substr($lbl !== '' ? "L{$lec->lecture_no}: {$lbl}" : "Lecture {$lec->lecture_no}", 0, 200);
+                }
+            }
+        }
+        $allowClash = (bool) ($data['allow_clash'] ?? false);
+        $calService = app(\App\Services\AcademicCalendarService::class);
+        $subFacId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
+
+        $created = [];
+        $skipped = [];
+        $lecIdx = 0;
+
+        foreach ($dates as $targetDate) {
+            $holiday = $calService->activeDayOnDate($targetDate, (int) $data['campus_id']);
+            if ($holiday !== null && $holiday->blocksSchedule()) {
+                $skipped[] = ['date' => $targetDate, 'reason_code' => 'HOLIDAY_LOCKED', 'reason' => "{$holiday->day_type}: {$holiday->title}"];
+
+                continue;
+            }
+            if (! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
+                $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $targetDate, $startTime, $endTime);
+                if ($activeLeave !== null && ($subFacId === null || $subFacId === $faculty->id)) {
+                    $skipped[] = ['date' => $targetDate, 'reason_code' => 'FACULTY_ON_LEAVE', 'reason' => "Teacher on {$activeLeave->leave_type} leave"];
+
+                    continue;
+                }
+                if ($subFacId !== null) {
+                    $subLeave = $this->leaveService->activeFacultyLeave($subFacId, $targetDate, $startTime, $endTime);
+                    if ($subLeave !== null) {
+                        $skipped[] = ['date' => $targetDate, 'reason_code' => 'SUBSTITUTE_ON_LEAVE', 'reason' => "Substitute on {$subLeave->leave_type} leave"];
+
+                        continue;
+                    }
+                }
+            }
+
+            $clash = $this->clashService->detectForCandidate(
+                scheduleDate: $targetDate,
+                facultyId: $faculty->id,
+                campusId: (int) $data['campus_id'],
+                buildingId: isset($data['building_id']) ? (int) $data['building_id'] : null,
+                roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+                startTime: $startTime,
+                endTime: $endTime,
+                taskType: $taskType,
+                batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+                batchDisplay: $batchDisplay,
+            );
+            if (! empty($clash['faculty_clashes'])) {
+                $skipped[] = ['date' => $targetDate, 'reason_code' => 'FACULTY_CLASH', 'reason' => 'Teacher time overlap'];
+
+                continue;
+            }
+            if ($clash['has_clash'] && ! $allowClash) {
+                $skipped[] = ['date' => $targetDate, 'reason_code' => 'CLASH', 'reason' => 'Room or batch clash'];
+
+                continue;
+            }
+
+            $plannedLecId = isset($plannedIds[$lecIdx]) && $plannedIds[$lecIdx] ? (int) $plannedIds[$lecIdx] : null;
+            $topicName = isset($data['topic_name']) && trim((string) $data['topic_name']) !== ''
+                ? trim((string) $data['topic_name'])
+                : ($plannedLecId !== null ? ($plannedLectureMap[$plannedLecId] ?? null) : null);
+
+            $task = FacultyDprTask::query()->create([
+                'schedule_date' => $targetDate,
+                'faculty_id' => $faculty->id,
+                'substitute_faculty_id' => $subFacId,
+                'campus_id' => (int) $data['campus_id'],
+                'credit_campus_id' => $creditCampusId,
+                'building_id' => $data['building_id'] ?? null,
+                'room_id' => $data['room_id'] ?? null,
+                'batch_id' => $data['batch_id'] ?? null,
+                'batch_display' => $batchDisplay,
+                'short_class_label' => $data['short_class_label'] ?? null,
+                'subject' => $data['subject'] ?? $faculty->subject,
+                'topic_name' => $topicName,
+                'planned_dsp_lecture_id' => $plannedLecId,
+                'task_type' => $taskType,
+                'is_self_study' => (bool) ($data['is_self_study'] ?? false),
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+                'duration_minutes' => $duration,
+                'day_rule' => 'DAILY',
+                'status' => ScheduleStatus::DRAFT->value,
+                'source' => 'MANUAL_DPR',
+            ]);
+            $this->clashService->recomputeForDate($targetDate);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'FacultyDprTask',
+                'entity_id' => $task->id,
+                'action' => 'CREATE_BULK_MANUAL_DPR_TASK',
+                'new_values' => ['schedule_date' => $targetDate, 'planned_dsp_lecture_id' => $plannedLecId],
+            ]);
+
+            $created[] = ['date' => $targetDate, 'task_id' => $task->id, 'planned_dsp_lecture_id' => $plannedLecId, 'topic_name' => $topicName];
+            $lecIdx++;
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => count($created).' DPR slot(s) created (DRAFT)'.(count($skipped) > 0 ? ', '.count($skipped).' date(s) skipped.' : '.'),
+            'data' => [
+                'created_count' => count($created),
+                'skipped_count' => count($skipped),
+                'created' => $created,
+                'skipped' => $skipped,
+            ],
+        ], 201);
+    }
+
+    /**
+     * Multi-day upcoming & planned DPR schedule for Admin/Scheduler (includes DRAFT + PUBLISHED).
+     */
+    public function upcomingSchedule(Request $request, Faculty $faculty): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: this teacher is scoped outside your assigned wing.',
+            ], 403);
+        }
+
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $rawFrom = trim((string) $request->query('date_from', $todayIst));
+        $rawTo = trim((string) $request->query('date_to', now('Asia/Kolkata')->addDays(30)->toDateString()));
+        $dateFrom = \Carbon\Carbon::canBeCreatedFromFormat($rawFrom, 'Y-m-d') ? $rawFrom : $todayIst;
+        $dateTo = \Carbon\Carbon::canBeCreatedFromFormat($rawTo, 'Y-m-d') ? $rawTo : now('Asia/Kolkata')->addDays(30)->toDateString();
+        if ($dateFrom > $dateTo) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+        $fromC = \Carbon\Carbon::createFromFormat('Y-m-d', $dateFrom);
+        $toC = \Carbon\Carbon::createFromFormat('Y-m-d', $dateTo);
+        if ($fromC && $toC && $fromC->diffInDays($toC) > 60) {
+            $dateTo = $fromC->copy()->addDays(60)->toDateString();
+        }
+
+        $tasks = FacultyDprTask::query()
+            ->with(['campus', 'creditCampus', 'building', 'room', 'ocsSlot:id,ocs_division_id', 'faculty:id,faculty_code,name', 'substituteFaculty:id,faculty_code,name', 'monitoringLog', 'eodTeachingLog'])
+            ->where(function ($q) use ($faculty): void {
+                $q->where('faculty_id', $faculty->id)
+                    ->orWhere('substitute_faculty_id', $faculty->id);
+            })
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->orderBy('schedule_date')
+            ->orderBy('start_time');
+        $rows = DateFilter::range($tasks, 'schedule_date', $dateFrom, $dateTo)->limit(500)->get();
+        $dspTargetByTask = \App\Services\DspTrackingEngineService::resolveActiveLectureMapForTasks($rows);
+
+        $grouped = [];
+        foreach ($rows as $t) {
+            $d = $t->schedule_date->toDateString();
+            $grouped[$d][] = [
+                'id' => $t->id,
+                'schedule_date' => $d,
+                'ocs_slot_id' => $t->ocs_slot_id,
+                'ocs_division_id' => $t->ocsSlot?->ocs_division_id,
+                'campus_id' => $t->campus_id,
+                'credit_campus_id' => $t->credit_campus_id,
+                'building_id' => $t->building_id,
+                'room_id' => $t->room_id,
+                'batch_id' => $t->batch_id,
+                'campus_code' => $t->campus?->code,
+                'credit_campus_code' => $t->creditCampus?->code,
+                'building_code' => $t->building?->code,
+                'room_no' => $t->room?->room_no,
+                'batch_display' => $t->batch_display,
+                'short_class_label' => $t->short_class_label,
+                'subject' => $t->subject,
+                'topic_name' => $t->topic_name,
+                'planned_dsp_lecture_id' => $t->planned_dsp_lecture_id,
+                'faculty_id' => $t->faculty_id,
+                'faculty_code' => $t->faculty?->faculty_code,
+                'faculty_name' => $t->faculty?->name,
+                'substitute_faculty_id' => $t->substitute_faculty_id,
+                'substitute_faculty_code' => $t->substituteFaculty?->faculty_code,
+                'substitute_faculty_name' => $t->substituteFaculty?->name,
+                'is_self_study' => (bool) $t->is_self_study,
+                'task_type' => $t->task_type,
+                'task_label' => TaskTypeOption::labelFor($t->task_type),
+                'task_color' => TaskTypeOption::colorFor($t->task_type),
+                'start_time' => substr((string) $t->start_time, 0, 5),
+                'end_time' => substr((string) $t->end_time, 0, 5),
+                'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                'status' => $t->status->value,
+                'source' => $t->source,
+                'has_fac_clash' => $t->has_fac_clash,
+                'has_room_clash' => $t->has_room_clash,
+                'has_batch_clash' => (bool) $t->has_batch_clash,
+                'clash_details' => $t->clash_details,
+                'monitoring_log' => $t->monitoringLog,
+                'eod_teaching_log' => $t->eodTeachingLog,
+                'dsp_target' => $dspTargetByTask[(int) $t->id] ?? null,
+            ];
+        }
+
+        $days = [];
+        foreach ($grouped as $d => $dayTasks) {
+            $days[] = [
+                'date' => $d,
+                'day_label' => \Carbon\Carbon::createFromFormat('Y-m-d', $d)?->format('D') ?? '',
+                'tasks_count' => count($dayTasks),
+                'draft_count' => count(array_filter($dayTasks, static fn (array $r): bool => $r['status'] === ScheduleStatus::DRAFT->value)),
+                'tasks' => $dayTasks,
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'date_from' => $dateFrom,
+                'date_to' => $dateTo,
+                'total_slots' => $rows->count(),
+                'days' => $days,
+            ],
+        ]);
     }
 }

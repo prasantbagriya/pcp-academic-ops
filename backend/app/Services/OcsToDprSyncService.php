@@ -55,6 +55,7 @@ final class OcsToDprSyncService
                 'short_class_label' => $slot->short_class_label,
                 'subject' => $slot->subject,
                 'topic_name' => $slot->topic_name,
+                'planned_dsp_lecture_id' => $slot->planned_dsp_lecture_id,
                 'task_type' => $taskCode,
                 'is_self_study' => (bool) $slot->is_self_study,
                 'start_time' => $slot->start_time,

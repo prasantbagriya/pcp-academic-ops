@@ -425,6 +425,7 @@ export interface OcsSlotItem {
   emp_code: string | null;
   subject: string | null;
   topic_name?: string | null;
+  planned_dsp_lecture_id?: number | null;
   task_type: TaskType;
   is_self_study?: boolean;
   task_label?: string;
@@ -467,6 +468,7 @@ export interface DprTaskItem {
   short_class_label: string | null;
   subject: string | null;
   topic_name?: string | null;
+  planned_dsp_lecture_id?: number | null;
   faculty_id?: number | null;
   faculty_code?: string | null;
   faculty_name?: string | null;
@@ -498,6 +500,8 @@ export interface DprTaskItem {
   dsp_target?: {
     plan_id: number;
     plan_title: string;
+    lecture_id?: number;
+    is_explicitly_planned?: boolean;
     owner_faculty_code: string | null;
     owner_faculty_name: string | null;
     total_lectures: number;
@@ -2849,4 +2853,30 @@ export interface SchedulerSubmissionReport {
   wing_summary: SchedulerSubmissionWingRow[];
   scheduler_summary: SchedulerSubmissionActorRow[];
   daily_rows: SchedulerSubmissionDailyRow[];
+}
+
+export interface DspLectureOption {
+  id: number;
+  week_no: number;
+  lecture_no: number;
+  lecture_name: string | null;
+  topic_name: string | null;
+  status: string;
+  completion_pct: number;
+  planned_minutes: number;
+}
+
+export interface UpcomingScheduleDay {
+  date: string;
+  day_label: string;
+  tasks_count: number;
+  draft_count: number;
+  tasks: (DprTaskItem & { schedule_date: string })[];
+}
+
+export interface UpcomingScheduleResponse {
+  date_from: string;
+  date_to: string;
+  total_slots: number;
+  days: UpcomingScheduleDay[];
 }

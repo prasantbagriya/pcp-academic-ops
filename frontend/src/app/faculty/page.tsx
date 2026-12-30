@@ -50,7 +50,7 @@ import {
   downloadFormalNoticePdf,
   downloadTeacherReportPdf,
 } from "@/lib/api";
-import { getTodayIstYmd } from "@/lib/dateIst";
+import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
@@ -66,6 +66,7 @@ import type {
   QuestionPaperTaskItem,
   TeacherDailyEodReport,
   TeacherNoticeItem,
+  UpcomingScheduleResponse,
 } from "@/lib/types";
 
 interface FacultyDprResponse {
@@ -112,6 +113,12 @@ export default function FacultyDprPage() {
   const [dirFilter, setDirFilter] = useState<"ALL" | "MULTI" | "SPECIAL" | "BIRTHDAY">("ALL");
   const [selectedFacultyId, setSelectedFacultyId] = useState<number>(0);
   const [date, setDate] = useState(() => getTodayIstYmd());
+  const [scheduleViewMode, setScheduleViewMode] = useState<"day" | "upcoming">("day");
+  const [upcomingFrom, setUpcomingFrom] = useState(() => getTodayIstYmd());
+  const [upcomingTo, setUpcomingTo] = useState(() => shiftDateYmd(getTodayIstYmd(), 30));
+  const [upcomingData, setUpcomingData] = useState<UpcomingScheduleResponse | null>(null);
+  const [upcomingLoading, setUpcomingLoading] = useState(false);
+  const [editingDateOverride, setEditingDateOverride] = useState<string | null>(null);
   const [dpr, setDpr] = useState<FacultyDprResponse | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -243,6 +250,37 @@ export default function FacultyDprPage() {
     };
   }, [user, selectedFacultyId, date, loadDpr]);
 
+  const loadUpcoming = useCallback(async () => {
+    if (!selectedFacultyId) return;
+    setUpcomingLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        date_from: upcomingFrom,
+        date_to: upcomingTo,
+      });
+      const res = await apiRequest<{ success: boolean; data: UpcomingScheduleResponse }>(
+        `/faculty/${selectedFacultyId}/upcoming-schedule?${qs.toString()}`
+      );
+      setUpcomingData(res.data);
+    } catch (err) {
+      setUpcomingData(null);
+      setFormMsg(err instanceof Error ? err.message : "Failed to load upcoming planned schedule.");
+    } finally {
+      setUpcomingLoading(false);
+    }
+  }, [selectedFacultyId, upcomingFrom, upcomingTo]);
+
+  useEffect(() => {
+    if (!user || selectedFacultyId <= 0 || scheduleViewMode !== "upcoming") return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadUpcoming();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, selectedFacultyId, scheduleViewMode, loadUpcoming]);
+
   const canManageDpr = userHasPermission(user, "faculty_dpr");
   const canUseOcsScheduler = userHasPermission(user, "ocs_scheduler");
 
@@ -250,17 +288,20 @@ export default function FacultyDprPage() {
     setSlotDrawerOpen(false);
     setEditingSlotForDrawer(null);
     setEditingDprTaskForDrawer(null);
+    setEditingDateOverride(null);
   }
 
-  function openEditMergedTask(t: DprTaskItem) {
+  function openEditMergedTask(t: DprTaskItem, overrideDate?: string) {
     if (!dpr) return;
     setFormMsg(null);
+    const slotDate = overrideDate || dpr.schedule_date;
+    setEditingDateOverride(overrideDate || null);
     if (t.ocs_slot_id && canUseOcsScheduler) {
       setEditingDprTaskForDrawer(null);
       setEditingSlotForDrawer({
         id: t.ocs_slot_id,
         ocs_division_id: t.ocs_division_id ?? null,
-        schedule_date: dpr.schedule_date,
+        schedule_date: slotDate,
         campus_id: t.campus_id ?? dpr.faculty.home_campus_id ?? 0,
         campus_code: t.campus_code,
         building_id: t.building_id ?? 0,
@@ -277,6 +318,7 @@ export default function FacultyDprPage() {
         emp_code: dpr.faculty.emp_code ?? null,
         subject: t.subject,
         topic_name: t.topic_name ?? null,
+        planned_dsp_lecture_id: t.planned_dsp_lecture_id ?? null,
         task_type: t.task_type,
         is_self_study: Boolean(t.is_self_study),
         execution_campus_id: t.credit_campus_id ?? t.campus_id ?? null,
@@ -1412,29 +1454,62 @@ export default function FacultyDprPage() {
               {/* Merged Entries List */}
               <div className="card-clean rounded-xl overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#010440]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                    Merged Schedule ({dpr.tasks.length} entries on {dpr.schedule_date})
-                  </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-normal text-slate-500">
-                      Campuses: {dpr.summary?.scheduled_campuses.join(" + ") || "—"}
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      {scheduleViewMode === "day"
+                        ? `Merged Schedule (${dpr.tasks.length} entries on ${dpr.schedule_date})`
+                        : `Upcoming Planned (${upcomingData?.total_slots ?? 0} entries)`}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setFullDprOpen(true)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
-                      title={`View full DPR for ${dpr.schedule_date}`}
-                    >
-                      <Eye className="w-3.5 h-3.5 shrink-0" />
-                      View DPR
-                    </button>
+                    <div className="inline-flex rounded-[4px] border border-slate-200 bg-white overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setScheduleViewMode("day")}
+                        className={`px-2 py-1 text-[10px] font-bold transition-colors ${
+                          scheduleViewMode === "day"
+                            ? "bg-[#3B4FBF] text-white"
+                            : "text-slate-600 hover:bg-[#F6F8FA]"
+                        }`}
+                      >
+                        Day
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setScheduleViewMode("upcoming")}
+                        className={`px-2 py-1 text-[10px] font-bold border-l border-slate-200 transition-colors ${
+                          scheduleViewMode === "upcoming"
+                            ? "bg-[#3B4FBF] text-white"
+                            : "text-slate-600 hover:bg-[#F6F8FA]"
+                        }`}
+                      >
+                        Upcoming Planned
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {scheduleViewMode === "day" && (
+                      <>
+                        <span className="text-[11px] font-normal text-slate-500">
+                          Campuses: {dpr.summary?.scheduled_campuses.join(" + ") || "—"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setFullDprOpen(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                          title={`View full DPR for ${dpr.schedule_date}`}
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          View DPR
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
                         setFormMsg(null);
                         setEditingSlotForDrawer(null);
                         setEditingDprTaskForDrawer(null);
+                        setEditingDateOverride(null);
                         setSlotDrawerOpen(true);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
@@ -1456,7 +1531,166 @@ export default function FacultyDprPage() {
                     </button>
                   </div>
                 )}
-                {dpr.tasks.length === 0 ? (
+                {scheduleViewMode === "upcoming" ? (
+                  <div className="bg-white">
+                    <div className="px-4 py-2.5 bg-[#F6F8FA]/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#010440]">
+                          <span>From</span>
+                          <input
+                            type="date"
+                            value={upcomingFrom}
+                            onChange={(e) => setUpcomingFrom(e.target.value)}
+                            className="px-2 py-1 text-[11px] border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                          />
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#010440]">
+                          <span>To</span>
+                          <input
+                            type="date"
+                            value={upcomingTo}
+                            onChange={(e) => setUpcomingTo(e.target.value)}
+                            className="px-2 py-1 text-[11px] border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void loadUpcoming()}
+                          disabled={upcomingLoading}
+                          className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440] btn-tactile disabled:opacity-60"
+                        >
+                          {upcomingLoading ? "Loading..." : "Refresh"}
+                        </button>
+                      </div>
+                      <span className="text-[11px] text-slate-600 font-medium">
+                        {upcomingData ? `${upcomingData.total_slots} slot(s) across ${upcomingData.days.length} day(s) · DRAFT & PUBLISHED` : ""}
+                      </span>
+                    </div>
+                    {upcomingLoading && !upcomingData ? (
+                      <div className="p-6 text-center text-xs text-slate-500">Loading upcoming planned slots...</div>
+                    ) : !upcomingData || upcomingData.days.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        No upcoming slots planned between <span className="font-mono font-semibold text-[#010440]">{upcomingFrom}</span> and <span className="font-mono font-semibold text-[#010440]">{upcomingTo}</span>. Use <strong>Add Slot</strong> to plan single or multi-date future slots.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-200">
+                        {upcomingData.days.map((dayGroup) => (
+                          <div key={dayGroup.date}>
+                            <div className="px-4 py-2 bg-[#F6F8FA] flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex items-center gap-2 font-bold text-[#010440]">
+                                <span className="font-mono tabular-nums">{dayGroup.date}</span>
+                                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] text-slate-600">
+                                  {dayGroup.day_label}
+                                </span>
+                                <span className="text-[11px] font-normal text-slate-500">
+                                  {dayGroup.tasks_count} slot(s)
+                                  {dayGroup.draft_count > 0 ? ` · ${dayGroup.draft_count} DRAFT` : ""}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDate(dayGroup.date);
+                                  setScheduleViewMode("day");
+                                  setFullDprOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold whitespace-nowrap btn-tactile"
+                              >
+                                <Eye className="w-3 h-3" />
+                                View DPR
+                              </button>
+                            </div>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <tbody className="divide-y divide-[#CCD3D9]/50">
+                                  {dayGroup.tasks.map((t) => {
+                                    const canEditThisSlot = t.ocs_slot_id
+                                      ? canUseOcsScheduler
+                                      : canManageDpr || canUseOcsScheduler;
+                                    return (
+                                      <tr key={`up-${t.id}`} className="hover:bg-[#F6F8FA]/60 align-top">
+                                        <td className="px-3.5 py-2.5 whitespace-nowrap w-[125px]">
+                                          <div className="font-mono font-bold text-[#3B4FBF] tabular-nums">
+                                            {t.start_time} – {t.end_time}
+                                          </div>
+                                          <div className="text-[10px] text-slate-500 tabular-nums">
+                                            {formatDurationMinutes(t.duration_minutes)}
+                                          </div>
+                                        </td>
+                                        <td className="px-3.5 py-2.5 min-w-[200px]">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span
+                                              className="text-[10px] px-1.5 py-0.5 rounded border font-semibold text-[#010440]"
+                                              style={{
+                                                backgroundColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBg,
+                                                borderColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBorder,
+                                              }}
+                                            >
+                                              {t.task_label || t.task_type}
+                                            </span>
+                                            <span className="font-semibold text-[#010440]">{t.batch_display || "—"}</span>
+                                            {t.subject && <span className="text-slate-600">· {t.subject}</span>}
+                                          </div>
+                                          {(t.dsp_target || t.topic_name) && (
+                                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                                              {t.dsp_target && (
+                                                <span
+                                                  className={`px-1.5 py-0.5 rounded border font-bold ${
+                                                    t.dsp_target.is_explicitly_planned
+                                                      ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                                                      : "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
+                                                  }`}
+                                                >
+                                                  {t.dsp_target.is_explicitly_planned ? "Planned " : ""}
+                                                  W{t.dsp_target.week_no}·L{t.dsp_target.lecture_no}
+                                                  {t.dsp_target.lecture_name ? ` ${t.dsp_target.lecture_name}` : ""}
+                                                </span>
+                                              )}
+                                              {t.topic_name && (
+                                                <span className="text-slate-600">{t.topic_name}</span>
+                                              )}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                                          <div className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[#4B71BF]/12 text-[#010440] font-semibold">
+                                            {t.campus_code || "—"}
+                                            {t.room_no ? ` / ${t.room_no}` : ""}
+                                          </div>
+                                          <span
+                                            className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded-[3px] border font-bold ${
+                                              t.status === "PUBLISHED"
+                                                ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#495113]"
+                                                : "bg-amber-50 border-amber-200 text-amber-900"
+                                            }`}
+                                          >
+                                            {t.status}
+                                          </span>
+                                        </td>
+                                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                          {canEditThisSlot && (
+                                            <button
+                                              type="button"
+                                              onClick={() => openEditMergedTask(t, dayGroup.date)}
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold whitespace-nowrap btn-tactile"
+                                            >
+                                              <Pencil className="w-3 h-3" />
+                                              Edit Slot
+                                            </button>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : dpr.tasks.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500 bg-white">
                     No scheduled slots or DPR entries found on <span className="font-mono font-semibold text-[#010440]">{dpr.schedule_date}</span>. Use <strong>Add Slot</strong> above to add one.
                   </div>
@@ -1800,7 +2034,7 @@ export default function FacultyDprPage() {
                   open={slotDrawerOpen}
                   onClose={closeSlotDrawer}
                   meta={meta}
-                  scheduleDate={date}
+                  scheduleDate={editingDateOverride || date}
                   user={user}
                   editingSlot={editingSlotForDrawer}
                   editingDprTask={editingDprTaskForDrawer}
@@ -1812,6 +2046,9 @@ export default function FacultyDprPage() {
                   onSaved={async (msg) => {
                     setFormMsg(msg);
                     await loadDpr();
+                    if (scheduleViewMode === "upcoming") {
+                      await loadUpcoming();
+                    }
                   }}
                 />
               )}

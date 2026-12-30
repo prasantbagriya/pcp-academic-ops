@@ -677,6 +677,25 @@ final class DspTrackingEngineService
         $hasOwnerCol = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
         $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
         $hasLecStatusCol = Schema::hasColumn('dsp_lectures', 'status');
+        $hasPlannedLecCol = Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id');
+
+        $explicitLectureIds = $hasPlannedLecCol
+            ? $tasks->pluck('planned_dsp_lecture_id')->filter()->map(static fn ($id): int => (int) $id)->unique()->values()->all()
+            : [];
+        $explicitLecturesById = [];
+        if ($explicitLectureIds !== []) {
+            $explicitLectures = \App\Models\DspLecture::query()
+                ->with(['plan' => function ($q) use ($hasOwnerCol): void {
+                    $q->with($hasOwnerCol ? ['lectures:id,dsp_plan_id,status', 'ownerFaculty:id,faculty_code,name'] : ['lectures:id,dsp_plan_id']);
+                }])
+                ->whereIn('id', $explicitLectureIds)
+                ->get();
+            foreach ($explicitLectures as $el) {
+                if ($el->plan !== null) {
+                    $explicitLecturesById[(int) $el->id] = $el;
+                }
+            }
+        }
 
         $plans = DspPlan::query()
             ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
@@ -687,10 +706,6 @@ final class DspTrackingEngineService
             ->get()
             ->filter(static fn (DspPlan $p): bool => $p->lectures->isNotEmpty())
             ->values();
-
-        if ($plans->isEmpty()) {
-            return [];
-        }
 
         // Group plans by campus_id + normalized batch key for fast lookup
         $plansByCampusBatch = [];
@@ -706,7 +721,37 @@ final class DspTrackingEngineService
 
         $out = [];
         foreach ($tasks as $task) {
-            if ($task->task_type !== 'OFFLINE_CLASS') {
+            if ($hasPlannedLecCol && $task->planned_dsp_lecture_id !== null) {
+                $explicitLec = $explicitLecturesById[(int) $task->planned_dsp_lecture_id] ?? null;
+                if ($explicitLec !== null && $explicitLec->plan !== null) {
+                    $ePlan = $explicitLec->plan;
+                    $eOwner = $hasOwnerCol ? $ePlan->ownerFaculty : null;
+                    $eDefaultMins = (int) ($ePlan->default_minutes_per_lecture ?: self::defaultPeriodMinutesForCampus($ePlan->campus_id ? (int) $ePlan->campus_id : null));
+                    $out[(int) $task->id] = [
+                        'plan_id' => (int) $ePlan->id,
+                        'plan_title' => $ePlan->title,
+                        'lecture_id' => (int) $explicitLec->id,
+                        'is_explicitly_planned' => true,
+                        'owner_faculty_code' => $eOwner?->faculty_code,
+                        'owner_faculty_name' => $eOwner?->name,
+                        'total_lectures' => $ePlan->lectures->count(),
+                        'completed_lectures' => $hasLecStatusCol ? $ePlan->lectures->where('status', 'COMPLETED')->count() : 0,
+                        'default_minutes_per_lecture' => $eDefaultMins,
+                        'week_no' => $hasLecStatusCol ? (int) ($explicitLec->week_no ?: 1) : 1,
+                        'lecture_no' => (int) $explicitLec->lecture_no,
+                        'lecture_name' => $explicitLec->lecture_name ?: $explicitLec->topic_name,
+                        'status' => $hasLecStatusCol ? (string) ($explicitLec->status ?: 'PENDING') : 'PENDING',
+                        'completion_pct' => $hasLecStatusCol ? (int) ($explicitLec->completion_pct ?? 0) : 0,
+                        'planned_sessions' => $hasLecStatusCol ? max(1, (int) ($explicitLec->planned_sessions ?: $explicitLec->topic_planned_days ?: 1)) : max(1, (int) ($explicitLec->topic_planned_days ?: 1)),
+                        'planned_minutes' => $hasLecStatusCol ? (int) ($explicitLec->planned_minutes ?: $eDefaultMins) : $eDefaultMins,
+                        'actual_minutes_spent' => $hasLecStatusCol ? (int) ($explicitLec->actual_minutes_spent ?? 0) : 0,
+                    ];
+
+                    continue;
+                }
+            }
+
+            if ($plans->isEmpty() || $task->task_type !== 'OFFLINE_CLASS') {
                 continue;
             }
             $cid = (int) $task->campus_id;

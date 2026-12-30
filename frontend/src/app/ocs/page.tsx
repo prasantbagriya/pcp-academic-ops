@@ -436,6 +436,36 @@ export default function OcsMatrixPage() {
 
   const [cloneSourceDate, setCloneSourceDate] = useState(() => getTodayIstYmd());
   const [cloneTargetDate, setCloneTargetDate] = useState(() => shiftDateYmd(getTodayIstYmd(), 1));
+  const [cloneTargetMode, setCloneTargetMode] = useState<"day" | "week">("day");
+  const [cloneSourceWeekStart, setCloneSourceWeekStart] = useState(() => {
+    const today = getTodayIstYmd();
+    const [y, m, d] = today.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const iso = dt.getUTCDay() === 0 ? 7 : dt.getUTCDay();
+    return shiftDateYmd(today, -(iso - 1));
+  });
+  const [cloneTargetWeekStart, setCloneTargetWeekStart] = useState(() => {
+    const today = getTodayIstYmd();
+    const [y, m, d] = today.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const iso = dt.getUTCDay() === 0 ? 7 : dt.getUTCDay();
+    return shiftDateYmd(today, -(iso - 1) + 7);
+  });
+  const [cloneWeekDays, setCloneWeekDays] = useState<6 | 7>(6);
+  const [cloneWeekResult, setCloneWeekResult] = useState<{
+    created_count: number;
+    skipped_count: number;
+    room_breaks_copied: number;
+    day_results: Array<{
+      day: string;
+      source_date: string;
+      target_date: string;
+      status: string;
+      reason?: string;
+      created_count: number;
+      skipped_count: number;
+    }>;
+  } | null>(null);
   const [cloneScope, setCloneScope] = useState<"CURRENT" | "ALL">("CURRENT");
   const [cloneMode, setCloneMode] = useState<"REPLACE_SCOPE" | "APPEND_ONLY">("REPLACE_SCOPE");
   const [cloning, setCloning] = useState(false);
@@ -1101,6 +1131,73 @@ export default function OcsMatrixPage() {
       });
     } finally {
       setApplyingText(false);
+    }
+  }
+
+  async function handleCloneWeek() {
+    setCloning(true);
+    setTextFeedback(null);
+    setCloneWeekResult(null);
+    const { divId, campusId, bld } = currentScopeParams();
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: {
+          source_week_start: string;
+          target_week_start: string;
+          scope_label: string;
+          created_count: number;
+          skipped_count: number;
+          removed_count: number;
+          room_breaks_copied: number;
+          day_results: Array<{
+            day: string;
+            source_date: string;
+            target_date: string;
+            status: string;
+            reason?: string;
+            created_count: number;
+            skipped_count: number;
+          }>;
+        };
+      }>("/ocs/clone-week", {
+        method: "POST",
+        body: JSON.stringify({
+          source_week_start: cloneSourceWeekStart,
+          target_week_start: cloneTargetWeekStart,
+          ocs_division_id: cloneScope === "ALL" ? null : divId,
+          campus_id: cloneScope === "ALL" ? null : campusId,
+          building_code: cloneScope === "ALL" ? null : bld,
+          mode: cloneMode,
+          days: cloneWeekDays,
+        }),
+      });
+      setCloneWeekResult({
+        created_count: res.data.created_count,
+        skipped_count: res.data.skipped_count,
+        room_breaks_copied: res.data.room_breaks_copied || 0,
+        day_results: res.data.day_results || [],
+      });
+      if (res.data.target_week_start !== scheduleDate) {
+        setScheduleDate(res.data.target_week_start);
+      } else {
+        await loadMatrix();
+      }
+      setStatusBanner({
+        type: "ok",
+        text: `Week cloned (${cloneSourceWeekStart} → ${cloneTargetWeekStart}): ${res.data.created_count} draft slot(s) created${res.data.room_breaks_copied ? ` + ${res.data.room_breaks_copied} room break(s)` : ""}, ${res.data.skipped_count} skipped.`,
+      });
+      setTextFeedback({
+        type: "ok",
+        title: `Copied ${res.data.created_count} draft slot(s) (${res.data.scope_label}). Review per-day breakdown below.`,
+      });
+    } catch (err) {
+      setTextFeedback({
+        type: "err",
+        title: err instanceof Error ? err.message : "Failed to clone week.",
+      });
+    } finally {
+      setCloning(false);
     }
   }
 
@@ -3052,64 +3149,213 @@ export default function OcsMatrixPage() {
             ) : (
               <div className="flex-1 flex flex-col justify-between p-4 sm:p-5 space-y-4 overflow-y-auto ocs-scroll">
                 <div className="space-y-4">
-                  <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-xs text-slate-600">
-                    Copy a complete working day&apos;s schedule set to another date as an editable{" "}
-                    <strong className="text-[#010440]">DRAFT</strong>. You can adjust any slot in
-                    the Matrix Grid or Text Editor before clicking{" "}
-                    <strong className="text-[#010440]">Publish &amp; Alert</strong>.
+                  <div className="inline-flex rounded-[4px] border border-slate-200 bg-white overflow-hidden text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCloneTargetMode("day");
+                        setTextFeedback(null);
+                      }}
+                      className={`px-3 py-1.5 font-semibold transition-colors ${
+                        cloneTargetMode === "day"
+                          ? "bg-[#3B4FBF] text-white"
+                          : "text-[#010440] hover:bg-[#F6F8FA]"
+                      }`}
+                    >
+                      Single Day
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCloneTargetMode("week");
+                        setTextFeedback(null);
+                      }}
+                      className={`px-3 py-1.5 font-semibold border-l border-slate-200 transition-colors ${
+                        cloneTargetMode === "week"
+                          ? "bg-[#3B4FBF] text-white"
+                          : "text-[#010440] hover:bg-[#F6F8FA]"
+                      }`}
+                    >
+                      Full Week (Previous → Next)
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <label className="space-y-1">
-                      <span className="font-semibold text-[#010440] block">
-                        Copy From (Source Date)
-                      </span>
-                      <input
-                        type="date"
-                        value={cloneSourceDate}
-                        onChange={(e) => setCloneSourceDate(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
-                      />
-                    </label>
+                  {cloneTargetMode === "day" ? (
+                    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-xs text-slate-600">
+                      Copy a complete working day&apos;s schedule set to another date as an editable{" "}
+                      <strong className="text-[#010440]">DRAFT</strong>. You can adjust any slot in
+                      the Matrix Grid or Text Editor before clicking{" "}
+                      <strong className="text-[#010440]">Publish &amp; Alert</strong>.
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-xs text-slate-600">
+                      Copy an entire week&apos;s schedule (day by day) into a target week as editable{" "}
+                      <strong className="text-[#010440]">DRAFT</strong> slots. Empty source days and locked
+                      target holidays are automatically skipped. Planned lecture links are cleared so each
+                      week starts fresh.
+                    </div>
+                  )}
 
-                    <label className="space-y-1">
-                      <span className="font-semibold text-[#010440] block">
-                        Copy Into (Target Date)
-                      </span>
-                      <input
-                        type="date"
-                        value={cloneTargetDate}
-                        onChange={(e) => setCloneTargetDate(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
-                      />
-                    </label>
+                  {cloneTargetMode === "day" ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <label className="space-y-1">
+                        <span className="font-semibold text-[#010440] block">
+                          Copy From (Source Date)
+                        </span>
+                        <input
+                          type="date"
+                          value={cloneSourceDate}
+                          onChange={(e) => setCloneSourceDate(e.target.value)}
+                          className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                        />
+                      </label>
 
-                    <label className="space-y-1">
-                      <span className="font-semibold text-[#010440] block">Schedule Scope</span>
-                      <select
-                        value={cloneScope}
-                        onChange={(e) => setCloneScope(e.target.value as "CURRENT" | "ALL")}
-                        className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
-                      >
-                        <option value="CURRENT">Current View ({textEditorScopeLabel})</option>
-                        <option value="ALL">All 7 Divisions (Full Institute)</option>
-                      </select>
-                    </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-[#010440] block">
+                          Copy Into (Target Date)
+                        </span>
+                        <input
+                          type="date"
+                          value={cloneTargetDate}
+                          onChange={(e) => setCloneTargetDate(e.target.value)}
+                          className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                        />
+                      </label>
 
-                    <label className="space-y-1">
-                      <span className="font-semibold text-[#010440] block">Target Mode</span>
-                      <select
-                        value={cloneMode}
-                        onChange={(e) =>
-                          setCloneMode(e.target.value as "REPLACE_SCOPE" | "APPEND_ONLY")
-                        }
-                        className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
-                      >
-                        <option value="REPLACE_SCOPE">Replace Target Draft Scope</option>
-                        <option value="APPEND_ONLY">Append Missing Slots Only</option>
-                      </select>
-                    </label>
-                  </div>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-[#010440] block">Schedule Scope</span>
+                        <select
+                          value={cloneScope}
+                          onChange={(e) => setCloneScope(e.target.value as "CURRENT" | "ALL")}
+                          className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+                        >
+                          <option value="CURRENT">Current View ({textEditorScopeLabel})</option>
+                          <option value="ALL">All 7 Divisions (Full Institute)</option>
+                        </select>
+                      </label>
+
+                      <label className="space-y-1">
+                        <span className="font-semibold text-[#010440] block">Target Mode</span>
+                        <select
+                          value={cloneMode}
+                          onChange={(e) =>
+                            setCloneMode(e.target.value as "REPLACE_SCOPE" | "APPEND_ONLY")
+                          }
+                          className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+                        >
+                          <option value="REPLACE_SCOPE">Replace Target Draft Scope</option>
+                          <option value="APPEND_ONLY">Append Missing Slots Only</option>
+                        </select>
+                      </label>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="space-y-1">
+                          <span className="font-semibold text-[#010440] block">
+                            Source Week Start (Mon)
+                          </span>
+                          <input
+                            type="date"
+                            value={cloneSourceWeekStart}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setCloneSourceWeekStart(v);
+                              if (v) setCloneTargetWeekStart(shiftDateYmd(v, 7));
+                            }}
+                            className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                          />
+                        </label>
+
+                        <label className="space-y-1">
+                          <span className="font-semibold text-[#010440] block">
+                            Target Week Start (+7d)
+                          </span>
+                          <input
+                            type="date"
+                            value={cloneTargetWeekStart}
+                            onChange={(e) => setCloneTargetWeekStart(e.target.value)}
+                            className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                          />
+                        </label>
+
+                        <label className="space-y-1">
+                          <span className="font-semibold text-[#010440] block">Days to Copy</span>
+                          <select
+                            value={cloneWeekDays}
+                            onChange={(e) => setCloneWeekDays(Number(e.target.value) === 7 ? 7 : 6)}
+                            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+                          >
+                            <option value={6}>Mon–Sat (6 days)</option>
+                            <option value={7}>Mon–Sun (7 days)</option>
+                          </select>
+                        </label>
+
+                        <label className="space-y-1">
+                          <span className="font-semibold text-[#010440] block">Schedule Scope</span>
+                          <select
+                            value={cloneScope}
+                            onChange={(e) => setCloneScope(e.target.value as "CURRENT" | "ALL")}
+                            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+                          >
+                            <option value="CURRENT">Current View ({textEditorScopeLabel})</option>
+                            <option value="ALL">All 7 Divisions (Full Institute)</option>
+                          </select>
+                        </label>
+
+                        <label className="space-y-1 sm:col-span-2">
+                          <span className="font-semibold text-[#010440] block">Target Mode</span>
+                          <select
+                            value={cloneMode}
+                            onChange={(e) =>
+                              setCloneMode(e.target.value as "REPLACE_SCOPE" | "APPEND_ONLY")
+                            }
+                            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+                          >
+                            <option value="REPLACE_SCOPE">Replace Target Draft Scope</option>
+                            <option value="APPEND_ONLY">Append Missing Slots Only</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      {cloneWeekResult && (
+                        <div className="rounded-[4px] border border-slate-200 overflow-hidden bg-white">
+                          <div className="px-3 py-1.5 bg-[#F6F8FA] border-b border-slate-200 font-bold text-[11px] text-[#010440] flex items-center justify-between">
+                            <span>Per-Day Summary</span>
+                            <span className="font-mono text-[10px] text-slate-600">
+                              +{cloneWeekResult.created_count} created · {cloneWeekResult.skipped_count} skipped
+                            </span>
+                          </div>
+                          <div className="divide-y divide-slate-100 text-[11px]">
+                            {cloneWeekResult.day_results.map((dr) => (
+                              <div
+                                key={`${dr.source_date}-${dr.target_date}`}
+                                className="px-3 py-1.5 flex items-center justify-between gap-2"
+                              >
+                                <span className="font-mono text-[#010440]">
+                                  <strong>{dr.day}</strong> {dr.source_date} → {dr.target_date}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                    dr.status === "CLONED"
+                                      ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#495113]"
+                                      : dr.status === "SKIPPED_HOLIDAY" || dr.status === "SKIPPED_CONFLICT"
+                                        ? "bg-amber-50 border-amber-300 text-amber-900"
+                                        : "bg-slate-50 border-slate-200 text-slate-600"
+                                  }`}
+                                  title={dr.reason || ""}
+                                >
+                                  {dr.status === "CLONED"
+                                    ? `+${dr.created_count}`
+                                    : dr.status.replace(/_/g, " ")}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {textFeedback && (
                     <div
@@ -3139,15 +3385,27 @@ export default function OcsMatrixPage() {
                   >
                     Cancel
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleCloneSet}
-                    disabled={cloning || !cloneSourceDate || !cloneTargetDate}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    {cloning ? "Copying Set..." : "Copy Set to Date (Draft)"}
-                  </button>
+                  {cloneTargetMode === "day" ? (
+                    <button
+                      type="button"
+                      onClick={handleCloneSet}
+                      disabled={cloning || !cloneSourceDate || !cloneTargetDate}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {cloning ? "Copying Set..." : "Copy Set to Date (Draft)"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleCloneWeek}
+                      disabled={cloning || !cloneSourceWeekStart || !cloneTargetWeekStart}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {cloning ? "Cloning Week..." : `Clone ${cloneWeekDays}-Day Week (Draft)`}
+                    </button>
+                  )}
                 </div>
               </div>
             )}

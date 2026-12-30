@@ -107,8 +107,10 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/ocs/matrix', [OcsMatrixController::class, 'matrix']);
             Route::get('/ocs/text-set', [OcsMatrixController::class, 'textSet']);
             Route::post('/ocs/clone-set', [OcsMatrixController::class, 'cloneSet']);
+            Route::post('/ocs/clone-week', [OcsMatrixController::class, 'cloneWeek']);
             Route::post('/ocs/apply-text-set', [OcsMatrixController::class, 'applyTextSet']);
             Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash']);
+            Route::post('/ocs/slots/bulk-dates', [OcsMatrixController::class, 'storeBulkDates']);
             Route::post('/ocs/slots', [OcsMatrixController::class, 'store']);
             Route::put('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'update']);
             Route::post('/ocs/slots/{ocsSlot}/assign-substitute', [OcsMatrixController::class, 'assignSubstitute']);
@@ -173,9 +175,14 @@ Route::prefix('v1')->group(function (): void {
         // Faculty DPR Directory & Duty Management
         Route::get('/faculty/{faculty}/dpr', [FacultyDprController::class, 'show'])
             ->middleware('perm:faculty_dpr,ocs_scheduler,reports_all_faculty,teacher_portal');
+        Route::get('/faculty/{faculty}/upcoming-schedule', [FacultyDprController::class, 'upcomingSchedule'])
+            ->middleware('perm:faculty_dpr,ocs_scheduler,reports_all_faculty');
+        Route::get('/dsp-plans/{plan}/lectures', [OcsMatrixController::class, 'dspPlanLectures'])
+            ->middleware('perm:faculty_dpr,ocs_scheduler,reports_all_faculty');
         Route::put('/faculty/{faculty}/visibility', [AdminUserController::class, 'updateFacultyVisibility'])
             ->middleware('perm:user_access_management,profile_directory,ocs_scheduler,faculty_dpr');
         Route::middleware('perm:faculty_dpr,ocs_scheduler')->group(function (): void {
+            Route::post('/faculty/{faculty}/dpr-tasks/bulk-dates', [FacultyDprController::class, 'storeBulkTasks']);
             Route::post('/faculty/{faculty}/dpr-tasks', [FacultyDprController::class, 'storeTask']);
             Route::post('/faculty/{faculty}/notify-schedule', [FacultyDprController::class, 'notifySchedule']);
             Route::put('/dpr-tasks/{task}', [FacultyDprController::class, 'updateTask']);

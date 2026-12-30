@@ -297,6 +297,161 @@ final class ScheduleTextSetService
     }
 
     /**
+     * Clone an entire week (Mon–Sat or Mon–Sun) from a source week start date into a target week start date.
+     * Reuses cloneSet() per day, cleanly skipping empty source days and locked target holidays.
+     *
+     * @return array<string, mixed>
+     */
+    public function cloneWeek(
+        string $sourceWeekStart,
+        string $targetWeekStart,
+        int $actorUserId,
+        ?int $divisionId = null,
+        ?int $campusId = null,
+        ?string $buildingCode = null,
+        string $mode = 'REPLACE_SCOPE',
+        bool $forceReplaceLogged = false,
+        int $days = 7,
+    ): array {
+        $dayCount = max(1, min(7, $days));
+        $srcBase = Carbon::createFromFormat('Y-m-d', $sourceWeekStart);
+        $tgtBase = Carbon::createFromFormat('Y-m-d', $targetWeekStart);
+        if (! $srcBase || ! $tgtBase) {
+            throw ValidationException::withMessages([
+                'source_week_start' => ['Invalid week start date format. Use YYYY-MM-DD.'],
+            ]);
+        }
+
+        $totalCreated = 0;
+        $totalSkipped = 0;
+        $totalRemoved = 0;
+        $totalRoomBreaks = 0;
+        $dayResults = [];
+        $calendarService = app(AcademicCalendarService::class);
+
+        for ($offset = 0; $offset < $dayCount; $offset++) {
+            $sDate = $srcBase->copy()->addDays($offset)->toDateString();
+            $tDate = $tgtBase->copy()->addDays($offset)->toDateString();
+            $dayLabel = $srcBase->copy()->addDays($offset)->format('D');
+
+            $sourceSlots = $this->scopeQuery($sDate, $divisionId, $campusId, $buildingCode)->get(['id', 'campus_id']);
+            if ($sourceSlots->isEmpty()) {
+                $dayResults[] = [
+                    'day' => $dayLabel,
+                    'source_date' => $sDate,
+                    'target_date' => $tDate,
+                    'status' => 'SKIPPED_EMPTY',
+                    'reason' => 'No source slots on this day.',
+                    'created_count' => 0,
+                    'skipped_count' => 0,
+                ];
+
+                continue;
+            }
+
+            $checkCampusIds = $campusId !== null
+                ? [$campusId]
+                : $sourceSlots->pluck('campus_id')->filter()->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+            $lockedHoliday = null;
+            foreach ($checkCampusIds as $cid) {
+                $h = $calendarService->activeDayOnDate($tDate, $cid);
+                if ($h !== null && $h->blocksSchedule()) {
+                    $lockedHoliday = $h;
+                    break;
+                }
+            }
+            if ($lockedHoliday !== null) {
+                $dayResults[] = [
+                    'day' => $dayLabel,
+                    'source_date' => $sDate,
+                    'target_date' => $tDate,
+                    'status' => 'SKIPPED_HOLIDAY',
+                    'reason' => "{$lockedHoliday->day_type}: {$lockedHoliday->title}",
+                    'created_count' => 0,
+                    'skipped_count' => $sourceSlots->count(),
+                ];
+                $totalSkipped += $sourceSlots->count();
+
+                continue;
+            }
+
+            try {
+                $res = $this->cloneSet(
+                    sourceDate: $sDate,
+                    targetDate: $tDate,
+                    actorUserId: $actorUserId,
+                    divisionId: $divisionId,
+                    campusId: $campusId,
+                    buildingCode: $buildingCode,
+                    mode: $mode,
+                    forceReplaceLogged: $forceReplaceLogged,
+                );
+                $totalCreated += (int) $res['created_count'];
+                $totalSkipped += (int) $res['skipped_count'];
+                $totalRemoved += (int) $res['removed_count'];
+                $totalRoomBreaks += (int) ($res['room_breaks_copied'] ?? 0);
+                $dayResults[] = [
+                    'day' => $dayLabel,
+                    'source_date' => $sDate,
+                    'target_date' => $tDate,
+                    'status' => 'CLONED',
+                    'reason' => null,
+                    'created_count' => (int) $res['created_count'],
+                    'skipped_count' => (int) $res['skipped_count'],
+                    'removed_count' => (int) $res['removed_count'],
+                    'room_breaks_copied' => (int) ($res['room_breaks_copied'] ?? 0),
+                ];
+            } catch (ValidationException $e) {
+                $firstMsg = collect($e->errors())->flatten()->first() ?: 'Skipped due to validation lock.';
+                $dayResults[] = [
+                    'day' => $dayLabel,
+                    'source_date' => $sDate,
+                    'target_date' => $tDate,
+                    'status' => 'SKIPPED_CONFLICT',
+                    'reason' => (string) $firstMsg,
+                    'created_count' => 0,
+                    'skipped_count' => $sourceSlots->count(),
+                ];
+                $totalSkipped += $sourceSlots->count();
+            }
+        }
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $actorUserId,
+            'entity_type' => 'OcsScheduleSet',
+            'entity_id' => 0,
+            'action' => 'CLONE_WEEK',
+            'new_values' => [
+                'source_week_start' => $sourceWeekStart,
+                'target_week_start' => $targetWeekStart,
+                'days' => $dayCount,
+                'division_id' => $divisionId,
+                'campus_id' => $campusId,
+                'building_code' => $buildingCode,
+                'mode' => $mode,
+                'created_count' => $totalCreated,
+                'skipped_count' => $totalSkipped,
+                'removed_count' => $totalRemoved,
+                'room_breaks_copied' => $totalRoomBreaks,
+            ],
+            'created_at' => now(),
+        ]);
+
+        return [
+            'source_week_start' => $sourceWeekStart,
+            'target_week_start' => $targetWeekStart,
+            'days_requested' => $dayCount,
+            'scope_label' => $this->resolveScopeLabel($divisionId, $campusId, $buildingCode),
+            'mode' => $mode,
+            'created_count' => $totalCreated,
+            'skipped_count' => $totalSkipped,
+            'removed_count' => $totalRemoved,
+            'room_breaks_copied' => $totalRoomBreaks,
+            'day_results' => $dayResults,
+        ];
+    }
+
+    /**
      * Copy date-specific RoomBreakSlot rows from `$sourceDate` to `$targetDate` for the cloned scope.
      * Editing or deleting a copied room break on `$targetDate` never impacts `$sourceDate` or past dates.
      *

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
+import { shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { userHasPermission } from "@/lib/useAuthGuard";
 import type {
@@ -14,6 +15,7 @@ import type {
   BootstrapData,
   ClashDetails,
   DprTaskItem,
+  DspLectureOption,
   OcsSlotItem,
   RoomBreakSlotItem,
   TaskType,
@@ -105,6 +107,8 @@ function resolveInitialFormValues(
       batch: editingSlot.batch_display || "",
       shortLabel: editingSlot.short_class_label || "",
       subject: editingSlot.subject || "",
+      topicName: editingSlot.topic_name || "",
+      plannedLectureId: editingSlot.planned_dsp_lecture_id || 0,
       substituteFacultyId: editingSlot.substitute_faculty_id
         ? String(editingSlot.substitute_faculty_id)
         : "",
@@ -132,6 +136,8 @@ function resolveInitialFormValues(
       batch: editingDprTask.batch_display || "",
       shortLabel: editingDprTask.short_class_label || "",
       subject: editingDprTask.subject || "",
+      topicName: editingDprTask.topic_name || "",
+      plannedLectureId: editingDprTask.planned_dsp_lecture_id || 0,
       substituteFacultyId: editingDprTask.substitute_faculty_id
         ? String(editingDprTask.substitute_faculty_id)
         : "",
@@ -209,6 +215,8 @@ function resolveInitialFormValues(
         : matchedBatch?.short_class_label ||
           (matchedDiv?.stream === "JEE" ? "11th JEE" : matchedDiv ? "11th NEET" : ""),
     subject: !nextIsBreak && presetFacObj?.subject ? presetFacObj.subject : "",
+    topicName: "",
+    plannedLectureId: 0,
     substituteFacultyId: "",
     isSelfStudy: false,
     taskType: nextType,
@@ -276,6 +284,48 @@ export function SlotFormDrawer(props: SlotFormDrawerProps) {
   );
 }
 
+const WEEKDAY_OPTIONS: Array<{ iso: number; label: string }> = [
+  { iso: 1, label: "Mon" },
+  { iso: 2, label: "Tue" },
+  { iso: 3, label: "Wed" },
+  { iso: 4, label: "Thu" },
+  { iso: 5, label: "Fri" },
+  { iso: 6, label: "Sat" },
+  { iso: 7, label: "Sun" },
+];
+
+function computeMatchingDates(fromYmd: string, toYmd: string, weekdays: number[]): { dates: string[]; truncated: boolean; rangeTooWide: boolean } {
+  if (!fromYmd || !toYmd || fromYmd > toYmd || weekdays.length === 0) {
+    return { dates: [], truncated: false, rangeTooWide: false };
+  }
+  const [fy, fm, fd] = fromYmd.split("-").map(Number);
+  const [ty, tm, td] = toYmd.split("-").map(Number);
+  if (!fy || !fm || !fd || !ty || !tm || !td) {
+    return { dates: [], truncated: false, rangeTooWide: false };
+  }
+  const start = new Date(Date.UTC(fy, fm - 1, fd));
+  const end = new Date(Date.UTC(ty, tm - 1, td));
+  const diffDays = Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+  if (diffDays > 60) {
+    return { dates: [], truncated: false, rangeTooWide: true };
+  }
+  const out: string[] = [];
+  let truncated = false;
+  for (let i = 0; i <= diffDays; i++) {
+    const cur = new Date(start.getTime() + i * 24 * 60 * 60 * 1000);
+    const utcDay = cur.getUTCDay();
+    const iso = utcDay === 0 ? 7 : utcDay;
+    if (weekdays.includes(iso)) {
+      if (out.length >= 31) {
+        truncated = true;
+        break;
+      }
+      out.push(cur.toISOString().slice(0, 10));
+    }
+  }
+  return { dates: out, truncated, rangeTooWide: false };
+}
+
 function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData }) {
   const {
     onClose,
@@ -303,6 +353,24 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const [formBatch, setFormBatch] = useState<string>(initial.batch);
   const [formShortLabel, setFormShortLabel] = useState<string>(initial.shortLabel);
   const [formSubject, setFormSubject] = useState<string>(initial.subject);
+  const [formTopicName, setFormTopicName] = useState<string>(initial.topicName);
+  const [formPlannedLectureId, setFormPlannedLectureId] = useState<number>(initial.plannedLectureId);
+  const [effectiveDate, setEffectiveDate] = useState<string>(scheduleDate);
+  const [planMode, setPlanMode] = useState<"single" | "multi">("single");
+  const [multiFrom, setMultiFrom] = useState<string>(scheduleDate);
+  const [multiTo, setMultiTo] = useState<string>(() => shiftDateYmd(scheduleDate, 6));
+  const [multiWeekdays, setMultiWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
+  const [autoSequenceLectures, setAutoSequenceLectures] = useState<boolean>(true);
+  const [datedWingSlots, setDatedWingSlots] = useState<WingTimeSlotItem[] | null>(null);
+  const [dspLectures, setDspLectures] = useState<DspLectureOption[]>([]);
+  const [dspLecturesLoading, setDspLecturesLoading] = useState<boolean>(false);
+  const [bulkResult, setBulkResult] = useState<{
+    message: string;
+    created_count: number;
+    skipped_count: number;
+    created: Array<{ date: string; topic_name?: string | null }>;
+    skipped: Array<{ date: string; reason_code?: string; reason: string }>;
+  } | null>(null);
   const [formSubstituteFacultyId, setFormSubstituteFacultyId] = useState<string>(
     initial.substituteFacultyId
   );
@@ -328,8 +396,16 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const isLunchBreak = formTaskType === "LUNCH_BREAK";
   const isRoomBreak = formTaskType === "ROOM_BREAK";
   const isBreakSlot = isLunchBreak || isRoomBreak;
+  const isCreateMode = !editingSlot && !editingDprTask;
+  const canPlanFutureDates = isCreateMode && !isRoomBreak;
+  const activeTargetDate = canPlanFutureDates ? effectiveDate || scheduleDate : scheduleDate;
   const isUnifiedRoomBreakManager = isRoomBreak && !editingSlot && !editingDprTask && canUseOcsApi;
   const allowNoRoom = isBreakSlot || formTaskType !== "OFFLINE_CLASS" || !canUseOcsApi;
+
+  const multiDatePreview = useMemo(
+    () => computeMatchingDates(multiFrom, multiTo, multiWeekdays),
+    [multiFrom, multiTo, multiWeekdays]
+  );
 
   const activeDrawerDivision = useMemo(() => {
     if (formDivisionId > 0) {
@@ -341,10 +417,10 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const activeCampusId = activeDrawerDivision?.campus_id || meta.campuses[0]?.id || 0;
 
   useEffect(() => {
-    if (!scheduleDate || activeCampusId <= 0) return;
+    if (!activeTargetDate || activeCampusId <= 0) return;
     let cancelled = false;
     apiRequest<{ success: boolean; data: AcademicCalendarDayItem[] }>(
-      `/governance/calendar-days?date_from=${encodeURIComponent(scheduleDate)}&date_to=${encodeURIComponent(scheduleDate)}&campus_id=${activeCampusId}`
+      `/governance/calendar-days?date_from=${encodeURIComponent(activeTargetDate)}&date_to=${encodeURIComponent(activeTargetDate)}&campus_id=${activeCampusId}`
     )
       .then((res) => {
         if (cancelled) return;
@@ -358,7 +434,40 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     return () => {
       cancelled = true;
     };
-  }, [scheduleDate, activeCampusId]);
+  }, [activeTargetDate, activeCampusId]);
+
+  useEffect(() => {
+    if (activeCampusId <= 0 || !activeTargetDate || activeTargetDate === scheduleDate) {
+      const clearTimer = setTimeout(() => setDatedWingSlots(null), 0);
+      return () => clearTimeout(clearTimer);
+    }
+    let cancelled = false;
+    apiRequest<{
+      success: boolean;
+      data: {
+        campuses: Array<{
+          campus_id: number;
+          time_slots: Array<WingTimeSlotItem & { effective_from?: string | null; effective_to?: string | null }>;
+        }>;
+      };
+    }>(`/wing-config?campus_id=${activeCampusId}&date=${encodeURIComponent(activeTargetDate)}`)
+      .then((res) => {
+        if (cancelled) return;
+        const row = res.data?.campuses?.find((c) => c.campus_id === activeCampusId);
+        const filtered = (row?.time_slots || []).filter((s) => {
+          if (s.effective_from && s.effective_from > activeTargetDate) return false;
+          if (s.effective_to && s.effective_to < activeTargetDate) return false;
+          return true;
+        });
+        setDatedWingSlots(filtered);
+      })
+      .catch(() => {
+        if (!cancelled) setDatedWingSlots(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCampusId, activeTargetDate, scheduleDate]);
 
   const taskTypeOptions = useMemo(() => {
     const active = (meta.task_types || []).filter((t) => {
@@ -387,15 +496,18 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
   const drawerWingTimeSlots = useMemo(() => {
     if (!activeCampusId) return [];
+    if (datedWingSlots !== null && activeTargetDate !== scheduleDate) {
+      return datedWingSlots;
+    }
     const fromProp = wingTimeSlots.filter((w) => w.campus_id === activeCampusId);
     const fromMeta = (meta.wing_time_slots || []).filter((w) => w.campus_id === activeCampusId);
     return fromProp.length > 0 ? fromProp : fromMeta;
-  }, [activeCampusId, wingTimeSlots, meta]);
+  }, [activeCampusId, datedWingSlots, activeTargetDate, scheduleDate, wingTimeSlots, meta]);
   const strictWingSlotMode = !isBreakSlot && drawerWingTimeSlots.length > 0;
   const currentTimeKey = `${formStartTime}-${formEndTime}`;
   const isLegacyUnlistedTime =
     strictWingSlotMode &&
-    Boolean(editingSlot) &&
+    Boolean(editingSlot || editingDprTask) &&
     !drawerWingTimeSlots.some((w) => w.start_time === formStartTime && w.end_time === formEndTime);
 
   const divisionCampusRooms = useMemo(() => {
@@ -462,6 +574,63 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     return { teacherDspPlans: forTeacher, matchedSlotDspPlan: matched };
   }, [meta.active_dsp_plans, activeCampusId, formFacultyId, formBatchId, formBatch, formSubject]);
 
+  const matchedPlanId = matchedSlotDspPlan?.id ?? 0;
+
+  useEffect(() => {
+    if (!matchedPlanId || isBreakSlot) {
+      const clearTimer = setTimeout(() => {
+        setDspLectures([]);
+        setDspLecturesLoading(false);
+      }, 0);
+      return () => clearTimeout(clearTimer);
+    }
+    let cancelled = false;
+    const startTimer = setTimeout(() => {
+      if (!cancelled) setDspLecturesLoading(true);
+    }, 0);
+    apiRequest<{ success: boolean; data: { plan_id: number; lectures: DspLectureOption[] } }>(
+      `/dsp-plans/${matchedPlanId}/lectures`
+    )
+      .then((res) => {
+        if (cancelled) return;
+        const rows = res.data?.lectures || [];
+        setDspLectures(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setDspLectures([]);
+      })
+      .finally(() => {
+        if (!cancelled) setDspLecturesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      clearTimeout(startTimer);
+    };
+  }, [matchedPlanId, isBreakSlot]);
+
+  const plannedLectureSequence = useMemo(() => {
+    if (!matchedSlotDspPlan || dspLectures.length === 0 || !canPlanFutureDates || planMode !== "multi") {
+      return [] as Array<{ date: string; lecture: DspLectureOption | null }>;
+    }
+    const startIdx =
+      formPlannedLectureId > 0
+        ? dspLectures.findIndex((l) => l.id === formPlannedLectureId)
+        : dspLectures.findIndex((l) => l.status !== "COMPLETED");
+    const safeStart = startIdx >= 0 ? startIdx : 0;
+    return multiDatePreview.dates.map((d, idx) => {
+      if (!autoSequenceLectures) {
+        return {
+          date: d,
+          lecture: formPlannedLectureId > 0 ? dspLectures.find((l) => l.id === formPlannedLectureId) || null : null,
+        };
+      }
+      return {
+        date: d,
+        lecture: dspLectures[safeStart + idx] || null,
+      };
+    });
+  }, [matchedSlotDspPlan, dspLectures, canPlanFutureDates, planMode, formPlannedLectureId, autoSequenceLectures, multiDatePreview.dates]);
+
   const roomTypeNameByCode = useMemo(() => {
     const m = new Map<string, string>();
     for (const rt of meta.room_types || []) {
@@ -521,6 +690,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     if (
       !activeCampusId ||
       isUnifiedRoomBreakManager ||
+      (canPlanFutureDates && planMode === "multi") ||
       !formStartTime ||
       !formEndTime ||
       formStartTime >= formEndTime
@@ -533,7 +703,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       apiRequest<{ success: boolean; data: ClashDetails }>("/ocs/slots/check-clash", {
         method: "POST",
         body: JSON.stringify({
-          schedule_date: scheduleDate,
+          schedule_date: activeTargetDate,
           faculty_id: isRoomBreak ? null : formFacultyId ? Number(formFacultyId) : null,
           campus_id: activeCampusId,
           building_id: isLunchBreak ? null : formBuildingId || null,
@@ -560,10 +730,12 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   }, [
     activeCampusId,
     isUnifiedRoomBreakManager,
+    canPlanFutureDates,
+    planMode,
     isLunchBreak,
     isRoomBreak,
     isBreakSlot,
-    scheduleDate,
+    activeTargetDate,
     formFacultyId,
     formBuildingId,
     formRoomId,
@@ -640,6 +812,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
     setSaving(true);
     setSlotFormErr(null);
+    setBulkResult(null);
 
     try {
       const resolvedExecCampusId = isBreakSlot
@@ -648,11 +821,118 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           ? Number(formExecCampusId)
           : activeCampusId;
 
+      if (canPlanFutureDates && planMode === "multi") {
+        if (multiDatePreview.rangeTooWide) {
+          setSlotFormErr("Date range must be 60 days or fewer.");
+          setSaving(false);
+          return;
+        }
+        if (multiDatePreview.dates.length === 0) {
+          setSlotFormErr("Select at least one valid date and weekday.");
+          setSaving(false);
+          return;
+        }
+        const plannedLectureIds =
+          matchedSlotDspPlan && dspLectures.length > 0 && !isBreakSlot
+            ? plannedLectureSequence.map((item) => item.lecture?.id ?? null)
+            : [];
+        const bulkPayload = canUseOcsApi
+          ? {
+              dates: multiDatePreview.dates,
+              ocs_division_id: activeDrawerDivision?.id || null,
+              campus_id: activeCampusId,
+              building_id: isLunchBreak
+                ? divisionBuildings[0]?.id || formBuildingId || 0
+                : formBuildingId || divisionBuildings[0]?.id || 0,
+              room_id: isLunchBreak ? null : formRoomId || null,
+              batch_id: isBreakSlot ? null : formBatchId > 0 ? formBatchId : null,
+              batch_display: isBreakSlot
+                ? formBatch.trim() || "LUNCH BREAK"
+                : formBatch || null,
+              short_class_label: isBreakSlot ? "LUNCH" : formShortLabel || null,
+              faculty_id: formFacultyId ? Number(formFacultyId) : null,
+              substitute_faculty_id: isBreakSlot
+                ? null
+                : formSubstituteFacultyId
+                  ? Number(formSubstituteFacultyId)
+                  : null,
+              subject: isBreakSlot ? null : formSubject || null,
+              topic_name: isBreakSlot ? null : formTopicName.trim() || null,
+              planned_lecture_ids: plannedLectureIds,
+              task_type: formTaskType,
+              is_self_study: isBreakSlot ? false : formIsSelfStudy,
+              execution_campus_id: resolvedExecCampusId,
+              start_time: formStartTime,
+              end_time: formEndTime,
+              allow_clash: allowClash,
+            }
+          : {
+              dates: multiDatePreview.dates,
+              campus_id: activeCampusId,
+              credit_campus_id: resolvedExecCampusId,
+              building_id: isLunchBreak ? null : formBuildingId || null,
+              room_id: isLunchBreak ? null : formRoomId || null,
+              batch_id: isBreakSlot ? null : formBatchId > 0 ? formBatchId : null,
+              batch_display: isBreakSlot
+                ? formBatch.trim() || "LUNCH BREAK"
+                : formBatch || null,
+              short_class_label: isBreakSlot ? "LUNCH" : formShortLabel || null,
+              subject: isBreakSlot ? null : formSubject || null,
+              topic_name: isBreakSlot ? null : formTopicName.trim() || null,
+              planned_lecture_ids: plannedLectureIds,
+              substitute_faculty_id: isBreakSlot
+                ? null
+                : formSubstituteFacultyId
+                  ? Number(formSubstituteFacultyId)
+                  : null,
+              is_self_study: isBreakSlot ? false : formIsSelfStudy,
+              task_type: formTaskType,
+              start_time: formStartTime,
+              end_time: formEndTime,
+              allow_clash: allowClash,
+            };
+
+        const res = await apiRequest<{
+          success: boolean;
+          message: string;
+          data: {
+            created_count: number;
+            skipped_count: number;
+            created: Array<{ date: string; topic_name?: string | null }>;
+            skipped: Array<{ date: string; reason_code?: string; reason: string }>;
+          };
+        }>(
+          canUseOcsApi ? "/ocs/slots/bulk-dates" : `/faculty/${Number(formFacultyId)}/dpr-tasks/bulk-dates`,
+          {
+            method: "POST",
+            body: JSON.stringify(bulkPayload),
+          }
+        );
+
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("pcp:notifications-refresh"));
+        }
+        if (res.data.skipped_count > 0) {
+          setBulkResult({
+            message: res.message,
+            created_count: res.data.created_count,
+            skipped_count: res.data.skipped_count,
+            created: res.data.created || [],
+            skipped: res.data.skipped || [],
+          });
+          await onSaved(res.message);
+        } else {
+          onClose();
+          await onSaved(res.message);
+        }
+        return;
+      }
+
       if (editingDprTask) {
         await apiRequest(`/dpr-tasks/${editingDprTask.id}`, {
           method: "PUT",
           body: JSON.stringify({
-            schedule_date: scheduleDate,
+            schedule_date: activeTargetDate,
             campus_id: activeCampusId,
             credit_campus_id: resolvedExecCampusId,
             building_id: isLunchBreak ? null : formBuildingId || null,
@@ -667,7 +947,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 : "LUNCH"
               : formShortLabel || null,
             subject: isBreakSlot ? null : formSubject || null,
-            topic_name: isBreakSlot ? null : editingDprTask.topic_name || null,
+            topic_name: isBreakSlot ? null : formTopicName.trim() || null,
+            planned_dsp_lecture_id: isBreakSlot ? null : formPlannedLectureId > 0 ? formPlannedLectureId : null,
             substitute_faculty_id: isBreakSlot
               ? null
               : formSubstituteFacultyId
@@ -683,7 +964,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       } else if (editingSlot || canUseOcsApi) {
         const payload = {
           ocs_division_id: activeDrawerDivision?.id || null,
-          schedule_date: scheduleDate,
+          schedule_date: activeTargetDate,
           campus_id: activeCampusId,
           building_id: isLunchBreak
             ? divisionBuildings[0]?.id || formBuildingId || 0
@@ -705,7 +986,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               ? Number(formSubstituteFacultyId)
               : null,
           subject: isBreakSlot ? null : formSubject || null,
-          topic_name: isBreakSlot ? null : editingSlot?.topic_name || null,
+          topic_name: isBreakSlot ? null : formTopicName.trim() || null,
+          planned_dsp_lecture_id: isBreakSlot ? null : formPlannedLectureId > 0 ? formPlannedLectureId : null,
           task_type: formTaskType,
           is_self_study: isBreakSlot ? false : formIsSelfStudy,
           execution_campus_id: resolvedExecCampusId,
@@ -729,7 +1011,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         await apiRequest(`/faculty/${Number(formFacultyId)}/dpr-tasks`, {
           method: "POST",
           body: JSON.stringify({
-            schedule_date: scheduleDate,
+            schedule_date: activeTargetDate,
             campus_id: activeCampusId,
             credit_campus_id: resolvedExecCampusId,
             building_id: isLunchBreak ? null : formBuildingId || null,
@@ -740,7 +1022,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               : formBatch || null,
             short_class_label: isBreakSlot ? "LUNCH" : formShortLabel || null,
             subject: isBreakSlot ? null : formSubject || null,
-            topic_name: null,
+            topic_name: isBreakSlot ? null : formTopicName.trim() || null,
+            planned_dsp_lecture_id: isBreakSlot ? null : formPlannedLectureId > 0 ? formPlannedLectureId : null,
             substitute_faculty_id: isBreakSlot
               ? null
               : formSubstituteFacultyId
@@ -810,7 +1093,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   return (
     <div className="space-y-4">
       <form onSubmit={saveSlot} className="card-clean rounded-md p-4 bg-white space-y-4">
-        {calendarDayLock && (
+        {calendarDayLock && (!canPlanFutureDates || planMode === "single") && (
           <div className="p-3 rounded-[4px] border border-amber-300 bg-amber-50 text-xs text-amber-950 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
             <div>
@@ -818,9 +1101,136 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 {calendarDayLock.day_type} (Schedule Locked): {calendarDayLock.title}
               </strong>
               <div className="text-[11px] text-amber-900 mt-0.5">
-                New slots are blocked on {scheduleDate} (existing records are preserved). To add a slot, turn OFF Lock Schedule in Academic Calendar or add a Working Override.
+                New slots are blocked on {activeTargetDate} (existing records are preserved). To add a slot, turn OFF Lock Schedule in Academic Calendar or add a Working Override.
               </div>
             </div>
+          </div>
+        )}
+
+        {canPlanFutureDates && (
+          <div className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA] space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#010440]">
+                <CalendarRange className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                Schedule Planning Date
+              </span>
+              <div className="inline-flex rounded-[4px] border border-slate-200 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlanMode("single");
+                    setBulkResult(null);
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    planMode === "single"
+                      ? "bg-[#3B4FBF] text-white"
+                      : "text-slate-600 hover:bg-[#F6F8FA]"
+                  }`}
+                >
+                  Single Date
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlanMode("multi");
+                    setBulkResult(null);
+                    setMultiFrom(effectiveDate || scheduleDate);
+                    setMultiTo((prev) =>
+                      prev && prev >= (effectiveDate || scheduleDate)
+                        ? prev
+                        : shiftDateYmd(effectiveDate || scheduleDate, 6)
+                    );
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-semibold border-l border-slate-200 transition-colors ${
+                    planMode === "multi"
+                      ? "bg-[#3B4FBF] text-white"
+                      : "text-slate-600 hover:bg-[#F6F8FA]"
+                  }`}
+                >
+                  Plan Multiple Dates
+                </button>
+              </div>
+            </div>
+
+            {planMode === "single" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  value={effectiveDate}
+                  onChange={(e) => setEffectiveDate(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                />
+                {effectiveDate !== scheduleDate && (
+                  <span className="text-[11px] text-[#3B4FBF] font-semibold">
+                    Future/alternate date (saved as DRAFT; visible in Faculty DPR immediately)
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">From Date</span>
+                    <input
+                      type="date"
+                      value={multiFrom}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setMultiFrom(v);
+                        if (v) {
+                          setEffectiveDate(v);
+                          if (multiTo < v) setMultiTo(shiftDateYmd(v, 6));
+                        }
+                      }}
+                      className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">To Date</span>
+                    <input
+                      type="date"
+                      value={multiTo}
+                      min={multiFrom}
+                      onChange={(e) => setMultiTo(e.target.value)}
+                      className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
+                    />
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {WEEKDAY_OPTIONS.map((wd) => {
+                    const active = multiWeekdays.includes(wd.iso);
+                    return (
+                      <button
+                        key={wd.iso}
+                        type="button"
+                        onClick={() =>
+                          setMultiWeekdays((prev) =>
+                            prev.includes(wd.iso)
+                              ? prev.filter((x) => x !== wd.iso)
+                              : [...prev, wd.iso].sort((a, b) => a - b)
+                          )
+                        }
+                        className={`px-2 py-1 rounded-[4px] border text-[10px] font-bold btn-tactile ${
+                          active
+                            ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#3B4FBF]/45"
+                        }`}
+                      >
+                        {wd.label}
+                      </button>
+                    );
+                  })}
+                  <span className="ml-auto text-[11px] font-semibold text-[#010440] tabular-nums">
+                    {multiDatePreview.rangeTooWide
+                      ? "Max 60 days"
+                      : `${multiDatePreview.dates.length} date(s)${multiDatePreview.truncated ? " (capped at 31)" : ""}`}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-600">
+                  Locked holidays, approved teacher leaves, and time overlaps are skipped automatically. Valid dates save as <strong>DRAFT</strong> and show in Faculty DPR right away.
+                </div>
+              </div>
+            )}
           </div>
         )}
         {activeDrawerDivision && (
@@ -1465,6 +1875,86 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   )}
                 </div>
               )}
+
+              <div className="space-y-2 pt-1">
+                <label className="block text-xs font-semibold text-[#010440]">
+                  Planned Topic / Lecture <span className="text-slate-400 font-normal">(optional)</span>
+                </label>
+                {matchedSlotDspPlan && (
+                  <div className="p-2.5 rounded-[4px] border border-slate-200 bg-white space-y-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#010440]">
+                        DSP Plan Lecture ({dspLectures.length} lectures)
+                      </span>
+                      {canPlanFutureDates && planMode === "multi" && (
+                        <label className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#3B4FBF] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={autoSequenceLectures}
+                            onChange={(e) => setAutoSequenceLectures(e.target.checked)}
+                          />
+                          Auto-sequence next lectures across dates
+                        </label>
+                      )}
+                    </div>
+                    {dspLecturesLoading ? (
+                      <div className="text-[10px] text-slate-500">Loading lectures...</div>
+                    ) : dspLectures.length > 0 ? (
+                      <select
+                        value={formPlannedLectureId}
+                        onChange={(e) => {
+                          const nextId = Number(e.target.value);
+                          setFormPlannedLectureId(nextId);
+                          const lec = dspLectures.find((l) => l.id === nextId);
+                          if (lec && (!canPlanFutureDates || planMode === "single")) {
+                            const lbl = (lec.lecture_name || lec.topic_name || "").trim();
+                            setFormTopicName(lbl ? `L${lec.lecture_no}: ${lbl}` : `Lecture ${lec.lecture_no}`);
+                          }
+                        }}
+                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        <option value={0}>
+                          {canPlanFutureDates && planMode === "multi" && autoSequenceLectures
+                            ? "-- Auto-start from first incomplete lecture --"
+                            : "-- No specific lecture linked --"}
+                        </option>
+                        {dspLectures.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            W{l.week_no}·L{l.lecture_no} — {l.lecture_name || l.topic_name || "Untitled"} ({l.status})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="text-[10px] text-slate-500">No lectures found in this DSP plan yet.</div>
+                    )}
+                    {canPlanFutureDates && planMode === "multi" && plannedLectureSequence.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {plannedLectureSequence.slice(0, 8).map((item) => (
+                          <span
+                            key={`seq-${item.date}`}
+                            className="px-1.5 py-0.5 rounded bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[10px] font-mono text-[#010440]"
+                          >
+                            {item.date.slice(5)} → {item.lecture ? `L${item.lecture.lecture_no}` : "—"}
+                          </span>
+                        ))}
+                        {plannedLectureSequence.length > 8 && (
+                          <span className="text-[10px] text-slate-500">
+                            +{plannedLectureSequence.length - 8} more
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={formTopicName}
+                  onChange={(e) => setFormTopicName(e.target.value)}
+                  placeholder="Optional topic note (auto-filled when a DSP lecture is picked)"
+                  maxLength={200}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                />
+              </div>
             </div>
           </>
         )}
@@ -1548,6 +2038,33 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           </div>
         )}
 
+        {bulkResult && (
+          <div className="p-3 rounded-[4px] border border-amber-300 bg-amber-50 text-xs text-amber-950 space-y-2">
+            <div className="font-bold">{bulkResult.message}</div>
+            {bulkResult.skipped.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-amber-900">Skipped Dates</div>
+                <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                  {bulkResult.skipped.map((sk) => (
+                    <li key={`sk-${sk.date}`}>
+                      <strong className="font-mono">{sk.date}</strong> — {sk.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1 rounded-[4px] bg-[#010440] text-white text-[11px] font-semibold"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200/60">
           {editingSlot && onRequestDelete ? (
             <button
@@ -1581,7 +2098,9 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 type="submit"
                 disabled={
                   saving ||
+                  (canPlanFutureDates && planMode === "multi" && (multiDatePreview.dates.length === 0 || multiDatePreview.rangeTooWide)) ||
                   (!isUnifiedRoomBreakManager &&
+                    !(canPlanFutureDates && planMode === "multi") &&
                     ((clashPreview?.faculty_clashes?.length || 0) > 0 ||
                       (!isBreakSlot && Boolean(clashPreview?.on_leave) && !formSubstituteFacultyId)))
                 }
@@ -1592,11 +2111,13 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   ? "Saving..."
                   : isUnifiedRoomBreakManager
                     ? "Save Room Break"
-                    : isLunchBreak
-                      ? "Save Lunch Break"
-                      : canUseOcsApi
-                        ? "Save & Sync DPR"
-                        : "Save DPR Slot"}
+                    : canPlanFutureDates && planMode === "multi"
+                      ? `Plan ${multiDatePreview.dates.length} Date(s) (Draft)`
+                      : isLunchBreak
+                        ? "Save Lunch Break"
+                        : canUseOcsApi
+                          ? "Save & Sync DPR"
+                          : "Save DPR Slot"}
               </button>
             </div>
           </div>

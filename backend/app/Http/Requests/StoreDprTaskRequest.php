@@ -41,6 +41,7 @@ final class StoreDprTaskRequest extends FormRequest
             'short_class_label' => ['nullable', 'string', 'max:64'],
             'subject' => ['nullable', 'string', 'max:64'],
             'topic_name' => ['nullable', 'string', 'max:200'],
+            'planned_dsp_lecture_id' => ['nullable', 'integer', 'exists:dsp_lectures,id'],
             'substitute_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'is_self_study' => ['nullable', 'boolean'],
             'task_type' => ['required', 'string', 'max:32', Rule::in(TaskTypeOption::activeCodes())],
