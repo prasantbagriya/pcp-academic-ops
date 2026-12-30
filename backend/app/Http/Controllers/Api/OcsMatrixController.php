@@ -1646,6 +1646,7 @@ final class OcsMatrixController extends Controller
         $todayIst = now('Asia/Kolkata')->toDateString();
         $orderedLecIds = array_values(array_map(static fn ($v): ?int => $v ? (int) $v : null, $data['planned_lecture_ids'] ?? []));
         $isExplicitDatesMode = ! empty($data['dates']) && is_array($data['dates']);
+        $derivedDayRule = \App\Services\WeeklySlotFrequencyService::dayRuleFromDates(array_column($dateLecturePairs, 'date'));
 
         foreach ($dateLecturePairs as $pair) {
             $targetDate = $pair['date'];
@@ -1679,6 +1680,7 @@ final class OcsMatrixController extends Controller
                 $allowClash,
                 $defaultBldId,
                 $execCampusId,
+                $derivedDayRule,
             ): array {
                 if (! empty($data['faculty_id']) && ! $isBreakBulk) {
                     $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $targetDate, $startTime, $endTime);
@@ -1723,7 +1725,7 @@ final class OcsMatrixController extends Controller
                         : ($resolvedPlanned['topic_label'] ?? null));
                 $dateObj = Carbon::createFromFormat('Y-m-d', $targetDate);
 
-                $slot = DB::transaction(function () use ($request, $data, $targetDate, $dateObj, $resolvedMeta, $startTime, $endTime, $duration, $taskType, $resolvedPlanned, $topicName, $clash, $allowClash, $defaultBldId, $execCampusId): OcsSlot {
+                $slot = DB::transaction(function () use ($request, $data, $targetDate, $dateObj, $resolvedMeta, $startTime, $endTime, $duration, $taskType, $resolvedPlanned, $topicName, $clash, $allowClash, $defaultBldId, $execCampusId, $derivedDayRule): OcsSlot {
                     $createdSlot = OcsSlot::query()->create([
                         'ocs_division_id' => $resolvedMeta['ocs_division_id'],
                         'schedule_date' => $targetDate,
@@ -1745,7 +1747,7 @@ final class OcsMatrixController extends Controller
                         'start_time' => $startTime,
                         'end_time' => $endTime,
                         'duration_minutes' => $duration,
-                        'day_rule' => 'DAILY',
+                        'day_rule' => $derivedDayRule,
                         'status' => ScheduleStatus::DRAFT->value,
                         'has_unpublished_changes' => true,
                         'last_change_note' => 'Planned future slot',

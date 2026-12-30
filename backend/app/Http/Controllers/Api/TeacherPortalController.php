@@ -160,6 +160,13 @@ final class TeacherPortalController extends Controller
         $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
         $ownTasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
         $tasks = $allFetchedTasks->values();
+        $weeklyFreqByTask = \App\Services\WeeklySlotFrequencyService::buildMapForTasks(
+            $tasks,
+            (int) $faculty->id,
+            null,
+            $isTeacherViewer,
+            $isTeacherViewer ? $tomorrowIst : null,
+        );
 
         $dspSessionsByTask = collect();
         if (Schema::hasTable('dsp_lecture_sessions') && $tasks->isNotEmpty()) {
@@ -304,7 +311,7 @@ final class TeacherPortalController extends Controller
                 'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                 'notices_count' => $noticesCount,
                 'open_notices_count' => $openNoticesCount,
-                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap, $dspSessionsByTask): array {
+                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap, $dspSessionsByTask, $weeklyFreqByTask): array {
                     $nowIst = now('Asia/Kolkata');
                     $taskEndAt = Carbon::createFromFormat(
                         'Y-m-d H:i:s',
@@ -371,6 +378,7 @@ final class TeacherPortalController extends Controller
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
                         'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                        'weekly_frequency' => $weeklyFreqByTask[(int) $t->id] ?? null,
                         'status' => $t->status->value,
                         'published_at' => $t->published_at?->toIso8601String(),
                         'has_fac_clash' => $t->has_fac_clash,

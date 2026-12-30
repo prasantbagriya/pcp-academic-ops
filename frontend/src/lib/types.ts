@@ -451,6 +451,17 @@ export interface OcsSlotItem {
   coverage_status?: "ON_SCHEDULE" | "NEEDS_SUBSTITUTE" | "COVERED" | string;
 }
 
+export interface WeeklySlotFrequency {
+  days_count: number;
+  weekdays_iso: number[];
+  day_labels: string[];
+  short_label: string;
+  badge_label: string;
+  dates: string[];
+  week_start: string;
+  week_end: string;
+}
+
 export interface DprTaskItem {
   id: number;
   ocs_slot_id?: number | null;
@@ -489,6 +500,7 @@ export interface DprTaskItem {
   start_time: string;
   end_time: string;
   duration_minutes: number;
+  weekly_frequency?: WeeklySlotFrequency | null;
   day_rule?: string;
   status: string;
   source?: string;

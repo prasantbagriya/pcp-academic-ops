@@ -1630,13 +1630,21 @@ export default function FacultyDprPage() {
                                       : canManageDpr || canUseOcsScheduler;
                                     return (
                                       <tr key={`up-${t.id}`} className="hover:bg-[#F6F8FA]/60 align-top">
-                                        <td className="px-3.5 py-2.5 whitespace-nowrap w-[125px]">
+                                        <td className="px-3.5 py-2.5 whitespace-nowrap w-[148px]">
                                           <div className="font-mono font-bold text-[#3B4FBF] tabular-nums">
                                             {t.start_time} – {t.end_time}
                                           </div>
                                           <div className="text-[10px] text-slate-500 tabular-nums">
                                             {formatDurationMinutes(t.duration_minutes)}
                                           </div>
+                                          {t.weekly_frequency?.badge_label && (
+                                            <div
+                                              title={`Week ${t.weekly_frequency.week_start} to ${t.weekly_frequency.week_end}: ${t.weekly_frequency.dates.join(", ")}`}
+                                              className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#3B4FBF]/[0.08] text-[#3B4FBF] text-[10px] font-medium tabular-nums"
+                                            >
+                                              {t.weekly_frequency.badge_label}
+                                            </div>
+                                          )}
                                         </td>
                                         <td className="px-3.5 py-2.5 min-w-[200px]">
                                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1770,6 +1778,14 @@ export default function FacultyDprPage() {
                                 <div className="text-[10px] text-slate-500 tabular-nums mt-0.5">
                                   {formatDurationMinutes(t.duration_minutes)}
                                 </div>
+                                {t.weekly_frequency?.badge_label && (
+                                  <div
+                                    title={`Week ${t.weekly_frequency.week_start} to ${t.weekly_frequency.week_end}: ${t.weekly_frequency.dates.join(", ")}`}
+                                    className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#3B4FBF]/[0.08] text-[#3B4FBF] text-[10px] font-medium tabular-nums"
+                                  >
+                                    {t.weekly_frequency.badge_label}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-3.5 py-3 min-w-[200px]">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2262,6 +2278,14 @@ export default function FacultyDprPage() {
                                     <div className="text-[10px] text-slate-500 tabular-nums">
                                       {formatDurationMinutes(t.duration_minutes)} · {t.status}
                                     </div>
+                                    {t.weekly_frequency?.badge_label && (
+                                      <div
+                                        title={`Week ${t.weekly_frequency.week_start} to ${t.weekly_frequency.week_end}: ${t.weekly_frequency.dates.join(", ")}`}
+                                        className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#3B4FBF]/[0.08] text-[#3B4FBF] text-[10px] font-medium tabular-nums"
+                                      >
+                                        {t.weekly_frequency.badge_label}
+                                      </div>
+                                    )}
                                   </td>
                                   <td className="px-3 py-2.5 min-w-[160px] space-y-0.5">
                                     <div className="font-bold text-[#010440]">

@@ -70,6 +70,13 @@ final class TeacherReportPdfService
         $allDailyTasks = DateFilter::eq($dailyQuery, 'schedule_date', $resolvedTo)->get();
         $dailyTasks = $allDailyTasks->where('faculty_id', $faculty->id)->values();
         $dailyCoveredTasks = $allDailyTasks->where('faculty_id', '!=', $faculty->id)->values();
+        $dailyWeeklyFrequency = WeeklySlotFrequencyService::buildMapForTasks(
+            $dailyTasks,
+            (int) $faculty->id,
+            $restrictCampusId,
+            $teacherSelfView,
+            $teacherSelfView ? $tomorrowIst : null,
+        );
 
         $periodQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'faculty:id,faculty_code,name', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
@@ -315,6 +322,7 @@ final class TeacherReportPdfService
             'weekly_rect_grid' => $weeklyRectGrid,
             'period_summary' => $periodSummary,
             'daily_tasks' => $dailyTasks,
+            'daily_weekly_frequency' => $dailyWeeklyFrequency,
             'period_tasks' => $periodTasks,
             'daily_eod_report' => $dailyEodReport,
             'weekly_days' => $weeklyDays,

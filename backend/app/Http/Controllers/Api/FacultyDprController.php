@@ -88,6 +88,13 @@ final class FacultyDprController extends Controller
             ->orderBy('start_time');
         $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
         $dspTargetByTask = \App\Services\DspTrackingEngineService::resolveActiveLectureMapForTasks($allFetchedTasks);
+        $weeklyFreqByTask = \App\Services\WeeklySlotFrequencyService::buildMapForTasks(
+            $allFetchedTasks,
+            (int) $faculty->id,
+            $wingCampusId,
+            $isTeacherViewer,
+            $isTeacherViewer ? $tomorrowIst : null,
+        );
         $dspSessionsByTask = collect();
         if (\Illuminate\Support\Facades\Schema::hasTable('dsp_lecture_sessions') && $allFetchedTasks->isNotEmpty()) {
             $dspSessionsByTask = \App\Models\DspLectureSession::query()
@@ -138,7 +145,7 @@ final class FacultyDprController extends Controller
             $facultyAudit['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask, $dspTargetByTask): array {
+        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask, $dspTargetByTask, $weeklyFreqByTask): array {
             $rowLeave = $t->faculty_id !== null && ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
                 ? $this->leaveService->matchLeaveFromMap($leaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
                 : null;
@@ -210,6 +217,7 @@ final class FacultyDprController extends Controller
                 'eod_teaching_log' => $t->eodTeachingLog,
                 'dsp_sessions' => $dspSessRows,
                 'dsp_target' => $dspTargetByTask[(int) $t->id] ?? null,
+                'weekly_frequency' => $weeklyFreqByTask[(int) $t->id] ?? null,
             ];
         };
 
@@ -1041,6 +1049,7 @@ final class FacultyDprController extends Controller
         $skipped = [];
         $lecIdx = 0;
         $todayIst = now('Asia/Kolkata')->toDateString();
+        $derivedDayRule = \App\Services\WeeklySlotFrequencyService::dayRuleFromDates($dates);
 
         foreach ($dates as $targetDate) {
             if ($targetDate < $todayIst) {
@@ -1072,6 +1081,7 @@ final class FacultyDprController extends Controller
                 &$lecIdx,
                 $allowClash,
                 $subFacId,
+                $derivedDayRule,
             ): array {
                 if (! $isBreakBulk) {
                     $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $targetDate, $startTime, $endTime);
@@ -1131,7 +1141,7 @@ final class FacultyDprController extends Controller
                     'start_time' => $startTime,
                     'end_time' => $endTime,
                     'duration_minutes' => $duration,
-                    'day_rule' => 'DAILY',
+                    'day_rule' => $derivedDayRule,
                     'status' => ScheduleStatus::DRAFT->value,
                     'source' => 'MANUAL_DPR',
                 ]);
@@ -1224,6 +1234,13 @@ final class FacultyDprController extends Controller
         $truncated = $rawRows->count() > 500;
         $rows = $truncated ? $rawRows->take(500)->values() : $rawRows;
         $dspTargetByTask = \App\Services\DspTrackingEngineService::resolveActiveLectureMapForTasks($rows);
+        $weeklyFreqByTask = \App\Services\WeeklySlotFrequencyService::buildMapForTasks(
+            $rows,
+            (int) $faculty->id,
+            $wingCampusId,
+            false,
+            null,
+        );
 
         $grouped = [];
         foreach ($rows as $t) {
@@ -1270,6 +1287,7 @@ final class FacultyDprController extends Controller
                 'monitoring_log' => $t->monitoringLog,
                 'eod_teaching_log' => $t->eodTeachingLog,
                 'dsp_target' => $dspTargetByTask[(int) $t->id] ?? null,
+                'weekly_frequency' => $weeklyFreqByTask[(int) $t->id] ?? null,
             ];
         }
 

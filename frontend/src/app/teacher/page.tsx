@@ -1862,7 +1862,7 @@ export default function TeacherPortalPage() {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <div className="inline-flex items-center gap-1.5 tabular-nums text-xs font-bold text-[#3B4FBF] tabular-nums">
+                          <div className="inline-flex flex-wrap items-center gap-1.5 tabular-nums text-xs font-bold text-[#3B4FBF]">
                             <Clock className="w-3.5 h-3.5 shrink-0" />
                             <span>
                               {t.start_time}–{t.end_time}
@@ -1870,6 +1870,14 @@ export default function TeacherPortalPage() {
                             <span className="text-[10px] font-normal text-slate-500">
                               ({t.duration_minutes}m)
                             </span>
+                            {t.weekly_frequency?.badge_label && (
+                              <span
+                                title={`Week ${t.weekly_frequency.week_start} to ${t.weekly_frequency.week_end}: ${t.weekly_frequency.dates.join(", ")}`}
+                                className="px-1.5 py-0.5 rounded-md bg-[#3B4FBF]/[0.08] text-[#3B4FBF] text-[10px] font-medium"
+                              >
+                                {t.weekly_frequency.badge_label}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-1">
                             {isLiveSlot && (
@@ -2058,13 +2066,23 @@ export default function TeacherPortalPage() {
                             className={`hover:bg-[#F6F8FA] ${clash ? "bg-rose-50/40" : ""}`}
                           >
                             <td className="px-3 py-2 whitespace-nowrap">
-                              <span className="inline-flex items-center gap-1 tabular-nums font-bold text-[#3B4FBF]">
-                                <Clock className="w-3 h-3 shrink-0" />
-                                {t.start_time}–{t.end_time}
-                              </span>
-                              <span className="text-[10px] text-slate-500 ml-1">
-                                ({t.duration_minutes}m)
-                              </span>
+                              <div className="flex items-center gap-1">
+                                <span className="inline-flex items-center gap-1 tabular-nums font-bold text-[#3B4FBF]">
+                                  <Clock className="w-3 h-3 shrink-0" />
+                                  {t.start_time}–{t.end_time}
+                                </span>
+                                <span className="text-[10px] text-slate-500">
+                                  ({t.duration_minutes}m)
+                                </span>
+                              </div>
+                              {t.weekly_frequency?.badge_label && (
+                                <div
+                                  title={`Week ${t.weekly_frequency.week_start} to ${t.weekly_frequency.week_end}: ${t.weekly_frequency.dates.join(", ")}`}
+                                  className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#3B4FBF]/[0.08] text-[#3B4FBF] text-[10px] font-medium tabular-nums"
+                                >
+                                  {t.weekly_frequency.badge_label}
+                                </div>
+                              )}
                             </td>
 
                             <td className="px-3 py-2 whitespace-nowrap">

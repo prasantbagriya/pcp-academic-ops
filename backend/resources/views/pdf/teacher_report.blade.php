@@ -192,7 +192,14 @@
                 @php($showRowSubject = $task->subject && strtolower(trim((string) $task->subject)) !== strtolower(trim((string) ($faculty->subject ?? ''))))
                 @php($changedAtIst = $task->last_published_changed_at ? $task->last_published_changed_at->copy()->setTimezone('Asia/Kolkata')->format('h:i A').' IST' : null)
                 <tr>
-                    <td>{{ substr((string) $task->start_time, 0, 5) }}–{{ substr((string) $task->end_time, 0, 5) }}<br />({{ $task->duration_minutes }}m)</td>
+                    <td>
+                        {{ substr((string) $task->start_time, 0, 5) }}–{{ substr((string) $task->end_time, 0, 5) }}<br />
+                        ({{ $task->duration_minutes }}m)
+                        @php($wf = $daily_weekly_frequency[(int) $task->id] ?? null)
+                        @if (!empty($wf['badge_label']))
+                            <br /><span class="badge" style="background:#eef2ff;border-color:#c7d2fe;color:#3b4fbf;font-weight:bold;margin-top:2px;">{{ $wf['badge_label'] }}</span>
+                        @endif
+                    </td>
                     <td>
                         <strong>{{ $task->campus?->code }}</strong>
                         {{ $task->building?->code ? '· '.$task->building->code : '' }}
