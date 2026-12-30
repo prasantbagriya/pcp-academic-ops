@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Eye,
   EyeOff,
+  Fingerprint,
   KeyRound,
   LogIn,
   Phone,
@@ -32,6 +33,11 @@ import {
 } from "@/lib/firebaseClient";
 import { executeCaptchaToken, loadCaptchaScript } from "@/lib/recaptcha";
 import { defaultRouteForUser } from "@/lib/useAuthGuard";
+import {
+  authenticateWithPasskey,
+  isWebAuthnCancelError,
+  isWebAuthnSupported,
+} from "@/lib/webauthn";
 import type { AuthUser, FirebasePublicConfig, SupportCaptchaPublicConfig } from "@/lib/types";
 
 function normalizeIndiaPhone(raw: string): string {
@@ -72,6 +78,9 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loginSuccessMsg, setLoginSuccessMsg] = useState<string | null>(null);
+  const [passkeySupported, setPasskeySupported] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [webauthnReady, setWebauthnReady] = useState(true);
 
   // Super Admin 2FA Challenge state
   const [twoFactorToken, setTwoFactorToken] = useState("");
@@ -168,7 +177,11 @@ export default function LoginPage() {
     if (typeof window !== "undefined") {
       void fetchClientConfig()
         .then((cfg) => {
+          setPasskeySupported(isWebAuthnSupported());
           initFirebaseClient(cfg.firebase);
+          if (typeof (cfg as { webauthn_ready?: boolean }).webauthn_ready === "boolean") {
+            setWebauthnReady(Boolean((cfg as { webauthn_ready?: boolean }).webauthn_ready));
+          }
           if (cfg.support_captcha?.enabled && cfg.support_captcha.auth_enabled) {
             setCaptchaCfg(cfg.support_captcha);
             loadCaptchaScript(cfg.support_captcha);
@@ -254,6 +267,27 @@ export default function LoginPage() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     void doLogin(mobile, password);
+  }
+
+  async function handlePasskeyLogin() {
+    setPasskeyBusy(true);
+    setError(null);
+    setLoginSuccessMsg(null);
+    try {
+      const data = await authenticateWithPasskey();
+      setAuthSession(data.user);
+      navigateClientHref(defaultRouteForUser(data.user), router);
+    } catch (err) {
+      if (isWebAuthnCancelError(err)) {
+        setError(null);
+      } else if (err instanceof ApiError || err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError("Passkey sign-in failed. Please sign in with your password.");
+      }
+    } finally {
+      setPasskeyBusy(false);
+    }
   }
 
   async function handleVerifyTwoFactor(e: React.FormEvent) {
@@ -562,12 +596,37 @@ export default function LoginPage() {
 
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || passkeyBusy}
                   className="w-full inline-flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[15px] sm:text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                 >
                   <LogIn className="w-4 h-4" strokeWidth={1.6} />
                   {submitting ? "Signing in" : "Sign In"}
                 </button>
+
+                {passkeySupported && webauthnReady && (
+                  <>
+                    <div className="relative py-1">
+                      <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                        <div className="w-full border-t border-slate-200" />
+                      </div>
+                      <div className="relative flex justify-center">
+                        <span className="bg-white px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Or
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={submitting || passkeyBusy}
+                      onClick={() => void handlePasskeyLogin()}
+                      className="w-full inline-flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 bg-[#F6F8FA] hover:bg-[#EEF2FF] text-[#010440] border border-slate-300 hover:border-[#3B4FBF] text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
+                    >
+                      <Fingerprint className="w-4 h-4 text-[#3B4FBF]" strokeWidth={1.8} />
+                      {passkeyBusy ? "Waiting for fingerprint / Face ID..." : "Sign in with Fingerprint / Passkey"}
+                    </button>
+                  </>
+                )}
               </form>
             </>
           )}

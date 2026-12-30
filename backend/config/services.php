@@ -82,6 +82,18 @@ return [
         'private_key' => env('WEB_PUSH_VAPID_PRIVATE_KEY'),
     ],
 
+    'webauthn' => [
+        'enabled' => filter_var(env('WEBAUTHN_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'rp_name' => env('WEBAUTHN_RP_NAME', 'PCP Academic Ops'),
+        'rp_id' => trim((string) env('WEBAUTHN_RP_ID', '')),
+        'allowed_origins' => array_values(array_filter(array_map(
+            static fn (string $o): string => rtrim(trim($o), '/'),
+            explode(',', (string) env('WEBAUTHN_ALLOWED_ORIGINS', ''))
+        ))),
+        'timeout_ms' => 60000,
+        'challenge_ttl_seconds' => 300,
+    ],
+
     'monitoring' => [
         'edit_lock_grace_minutes' => (int) env('FLOOR_EDIT_LOCK_GRACE_MINUTES', 10),
     ],

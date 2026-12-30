@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\InfrastructureController;
 use App\Http\Controllers\Api\LiveClassesController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\OcsMatrixController;
+use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\PushBroadcastController;
 use App\Http\Controllers\Api\ReportController;
@@ -39,12 +40,18 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/auth/forgot-password/verify-email-reset', [AuthController::class, 'verifyEmailResetOtp'])->middleware('throttle:otp');
     Route::post('/auth/forgot-password/phone-lookup', [AuthController::class, 'phoneLookup'])->middleware('throttle:phone-lookup');
     Route::post('/auth/forgot-password/firebase-phone-reset', [AuthController::class, 'resetPasswordWithFirebasePhone'])->middleware('throttle:otp');
+    Route::post('/auth/passkeys/login/options', [PasskeyController::class, 'loginOptions'])->middleware('throttle:login');
+    Route::post('/auth/passkeys/login/verify', [PasskeyController::class, 'loginVerify'])->middleware('throttle:login');
 
     Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
     Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function (): void {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('throttle:password-verify');
+        Route::get('/auth/passkeys', [PasskeyController::class, 'index']);
+        Route::post('/auth/passkeys/register/options', [PasskeyController::class, 'registerOptions']);
+        Route::post('/auth/passkeys/register/verify', [PasskeyController::class, 'registerVerify']);
+        Route::delete('/auth/passkeys/{passkey}', [PasskeyController::class, 'destroy']);
         Route::post('/push-subscriptions', [AuthController::class, 'subscribePush']);
         Route::delete('/push-subscriptions', [AuthController::class, 'unsubscribePush']);
         Route::post('/push-subscriptions/test', [AuthController::class, 'testPush']);

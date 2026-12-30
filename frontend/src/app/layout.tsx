@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { BiometricAppLockGate } from "@/components/BiometricAppLockGate";
 import { SupportDeskMount } from "@/support-desk/SupportDeskMount";
 import "./globals.css";
 
@@ -51,7 +52,9 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-slate-50 text-slate-900 flex flex-col">
-        <SupportDeskMount>{children}</SupportDeskMount>
+        <BiometricAppLockGate>
+          <SupportDeskMount>{children}</SupportDeskMount>
+        </BiometricAppLockGate>
       </body>
     </html>
   );

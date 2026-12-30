@@ -163,6 +163,8 @@ export function clearAuthSession(): void {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
   window.localStorage.removeItem(USER_STORAGE_KEY);
+  window.localStorage.removeItem("pcp_mobile_bio_lock_enabled");
+  window.localStorage.removeItem("pcp_mobile_bio_lock_user_id");
 }
 
 function triggerBlobDownload(blob: Blob, filename: string, revokeMs = 1500): void {

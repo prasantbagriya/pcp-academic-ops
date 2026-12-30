@@ -932,6 +932,11 @@ final class AdminUserController extends Controller
 
             if (! $nextActive || ! empty($validated['password']) || $securityScopeChanged) {
                 $targetUser->tokens()->delete();
+                if (! $nextActive) {
+                    \App\Models\UserPasskey::revokeAllForUser($targetUser->id, 'ACCOUNT_DEACTIVATED');
+                } elseif (! empty($validated['password'])) {
+                    \App\Models\UserPasskey::revokeAllForUser($targetUser->id, 'ADMIN_PASSWORD_RESET');
+                }
                 if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
                     DB::table('sessions')->where('user_id', $targetUser->id)->delete();
                 }
@@ -1102,6 +1107,7 @@ final class AdminUserController extends Controller
 
             if (! $nextActive) {
                 $targetUser->tokens()->delete();
+                \App\Models\UserPasskey::revokeAllForUser($targetUser->id, 'ACCOUNT_DEACTIVATED');
                 if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
                     DB::table('sessions')->where('user_id', $targetUser->id)->delete();
                 }

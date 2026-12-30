@@ -21,6 +21,7 @@ import type { TeacherScopedPlanItem } from "@/components/DspTeacherPlansDrawer";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
+import { PasskeySecurityCard } from "@/components/PasskeySecurityCard";
 import {
   ApiError,
   apiRequest,
@@ -884,7 +885,9 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div className="space-y-4">
+      <PasskeySecurityCard user={user} />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       {/* Password & Security Card */}
       <section className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-3">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
@@ -1039,6 +1042,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
             </Link>
           </div>
         </section>
+      </div>
       </div>
     </div>
   );

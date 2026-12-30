@@ -49,6 +49,7 @@ final class AuthController extends Controller
                 'fcm_v1_ready' => $this->fcmService->isFcmConfigured(),
                 'web_push_ready' => $this->webPushService->isConfigured(),
                 'email_otp_ready' => $this->brevoEmailService->isConfigured(),
+                'webauthn_ready' => app(\App\Services\WebAuthnService::class)->isEnabled(),
                 'support_captcha' => app(\App\SupportDesk\Services\SupportCaptchaService::class)->publicConfig(),
             ],
         ]);
@@ -606,6 +607,7 @@ final class AuthController extends Controller
         $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $this->clearPendingAuthOtps($user->id);
         $user->tokens()->delete();
+        \App\Models\UserPasskey::revokeAllForUser($user->id, 'PASSWORD_RESET_EMAIL');
         $this->securityState->revokeDatabaseSessionsForUser($user->id);
         $this->clearPendingAuthOtps($user->id);
 
@@ -760,6 +762,7 @@ final class AuthController extends Controller
         $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $this->clearPendingAuthOtps($user->id);
         $user->tokens()->delete();
+        \App\Models\UserPasskey::revokeAllForUser($user->id, 'PASSWORD_RESET_PHONE');
         $this->securityState->revokeDatabaseSessionsForUser($user->id);
 
         return response()->json([
@@ -798,6 +801,11 @@ final class AuthController extends Controller
             'success' => true,
             'message' => 'Logged out.',
         ]);
+    }
+
+    public function completeLoginSession(Request $request, User $user, string $deviceName): JsonResponse
+    {
+        return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
     }
 
     private function issueSessionOrTokenResponse(Request $request, User $user, string $deviceName): JsonResponse

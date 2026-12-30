@@ -106,6 +106,8 @@ final class MustChangePasswordMatrixTest extends TestCase
         'api/v1/auth/forgot-password/verify-email-reset',
         'api/v1/auth/forgot-password/phone-lookup',
         'api/v1/auth/forgot-password/firebase-phone-reset',
+        'api/v1/auth/passkeys/login/options',
+        'api/v1/auth/passkeys/login/verify',
         'api/v1/auth/logout',
         'api/v1/support-desk/public-tickets',
     ];

@@ -1460,14 +1460,6 @@ final class FloorMonitoringController extends Controller
             ? (string) $validated['warning_date']
             : ($task?->schedule_date?->toDateString() ?? now('Asia/Kolkata')->toDateString());
         $warnCampusId = $task?->campus_id ?? $targetFloorUser->campus_id;
-        $warnHoliday = app(AcademicCalendarService::class)->activeDayOnDate($warnDate, $warnCampusId ? (int) $warnCampusId : null);
-        if ($warnHoliday !== null && $warnHoliday->blocksOperations()) {
-            return response()->json([
-                'success' => false,
-                'code' => 'HOLIDAY_LOCKED',
-                'message' => "{$warnDate} is marked as {$warnHoliday->day_type} ({$warnHoliday->title}). Floor warnings are paused during this holiday.",
-            ], 422);
-        }
 
         if ($task !== null && $buildingId !== null && $task->building_id !== null && (int) $task->building_id !== (int) $buildingId) {
             return response()->json([
@@ -1540,6 +1532,15 @@ final class FloorMonitoringController extends Controller
                     ], 403);
                 }
             }
+        }
+
+        $warnHoliday = app(AcademicCalendarService::class)->activeDayOnDate($warnDate, $warnCampusId ? (int) $warnCampusId : null);
+        if ($warnHoliday !== null && $warnHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$warnDate} is marked as {$warnHoliday->day_type} ({$warnHoliday->title}). Floor warnings are paused during this holiday.",
+            ], 422);
         }
 
         $weekStart = $warningDate->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
