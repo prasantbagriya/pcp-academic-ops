@@ -555,9 +555,118 @@ final class FutureSlotPlanningAndWeekCloneTest extends TestCase
         $this->assertSame('CLONED', $byDay[$srcThu->toDateString()]['status']);
 
         $clonedMon = OcsSlot::query()->whereDate('schedule_date', $tgtMon->toDateString())->first();
-        $this->assertNotNull($clonedMon);
+        $this->assertNotNull(OcsSlot::query()->whereDate('schedule_date', $tgtMon->toDateString())->first());
         $this->assertSame(ScheduleStatus::DRAFT, $clonedMon->status);
         $this->assertNull($clonedMon->planned_dsp_lecture_id);
         $this->assertSame(0, OcsSlot::query()->whereDate('schedule_date', $tgtWed->toDateString())->count());
+    }
+
+    public function test_bulk_dates_and_clone_week_skip_past_dates_mid_week(): void
+    {
+        $yesterday = Carbon::now('Asia/Kolkata')->subDay()->toDateString();
+        $tomorrow = Carbon::now('Asia/Kolkata')->addDay()->toDateString();
+        $lastWeekSameDay = Carbon::now('Asia/Kolkata')->subDays(8)->toDateString();
+        $lastWeekTomorrow = Carbon::now('Asia/Kolkata')->subDays(6)->toDateString();
+
+        Sanctum::actingAs($this->superAdmin);
+
+        // OCS bulk-dates skips past date and assigns L1 strictly to tomorrow.
+        $ocsRes = $this->postJson('/api/v1/ocs/slots/bulk-dates', [
+            'dates' => [$yesterday, $tomorrow],
+            'ocs_division_id' => $this->divA->id,
+            'campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA->id,
+            'batch_display' => 'N-Alpha',
+            'faculty_id' => $this->facultyA->id,
+            'subject' => 'Physics',
+            'planned_lecture_ids' => [$this->lec1->id, $this->lec2->id],
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '11:30',
+            'end_time' => '12:50',
+        ]);
+        $ocsRes->assertCreated()
+            ->assertJsonPath('data.created_count', 1)
+            ->assertJsonPath('data.skipped_count', 1)
+            ->assertJsonPath('data.created.0.date', $tomorrow)
+            ->assertJsonPath('data.created.0.planned_dsp_lecture_id', $this->lec1->id)
+            ->assertJsonPath('data.skipped.0.date', $yesterday)
+            ->assertJsonPath('data.skipped.0.reason_code', 'PAST_DATE');
+        $this->assertSame(0, OcsSlot::query()->whereDate('schedule_date', $yesterday)->count());
+
+        // Manual DPR bulk-dates skips past date as well.
+        $dprRes = $this->postJson("/api/v1/faculty/{$this->facultyA->id}/dpr-tasks/bulk-dates", [
+            'dates' => [$yesterday, $tomorrow],
+            'campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA->id,
+            'batch_display' => 'N-Alpha',
+            'subject' => 'Physics',
+            'planned_lecture_ids' => [$this->lec2->id],
+            'task_type' => 'DOUBT_CLEARING',
+            'start_time' => '15:00',
+            'end_time' => '16:00',
+        ]);
+        $dprRes->assertCreated()
+            ->assertJsonPath('data.created_count', 1)
+            ->assertJsonPath('data.skipped_count', 1)
+            ->assertJsonPath('data.skipped.0.date', $yesterday)
+            ->assertJsonPath('data.skipped.0.reason_code', 'PAST_DATE');
+        $this->assertSame(0, FacultyDprTask::query()->whereDate('schedule_date', $yesterday)->where('source', 'MANUAL_DPR')->count());
+
+        // Mid-week clone skips past target date (SKIPPED_PAST) and clones upcoming date cleanly.
+        OcsSlot::query()->create([
+            'ocs_division_id' => $this->divA->id,
+            'schedule_date' => $lastWeekSameDay,
+            'weekday' => Carbon::createFromFormat('Y-m-d', $lastWeekSameDay)->dayOfWeekIso,
+            'campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA->id,
+            'batch_display' => 'N-Alpha',
+            'faculty_id' => $this->facultyA->id,
+            'subject' => 'Physics',
+            'task_type' => 'OFFLINE_CLASS',
+            'execution_campus_id' => $this->wingA->id,
+            'start_time' => '09:30:00',
+            'end_time' => '10:50:00',
+            'duration_minutes' => 80,
+            'day_rule' => 'DAILY',
+            'status' => ScheduleStatus::PUBLISHED->value,
+            'source' => 'OCS_GRID',
+        ]);
+        OcsSlot::query()->create([
+            'ocs_division_id' => $this->divA->id,
+            'schedule_date' => $lastWeekTomorrow,
+            'weekday' => Carbon::createFromFormat('Y-m-d', $lastWeekTomorrow)->dayOfWeekIso,
+            'campus_id' => $this->wingA->id,
+            'building_id' => $this->bldA->id,
+            'room_id' => $this->roomA->id,
+            'batch_display' => 'N-Alpha',
+            'faculty_id' => $this->facultyA->id,
+            'subject' => 'Physics',
+            'task_type' => 'OFFLINE_CLASS',
+            'execution_campus_id' => $this->wingA->id,
+            'start_time' => '09:30:00',
+            'end_time' => '10:50:00',
+            'duration_minutes' => 80,
+            'day_rule' => 'DAILY',
+            'status' => ScheduleStatus::PUBLISHED->value,
+            'source' => 'OCS_GRID',
+        ]);
+
+        $cwRes = $this->postJson('/api/v1/ocs/clone-week', [
+            'source_week_start' => $lastWeekSameDay,
+            'target_week_start' => $yesterday,
+            'ocs_division_id' => $this->divA->id,
+            'campus_id' => $this->wingA->id,
+            'days' => 3,
+            'mode' => 'REPLACE_SCOPE',
+        ]);
+        $cwRes->assertOk()
+            ->assertJsonPath('data.created_count', 1);
+        $byTarget = collect($cwRes->json('data.day_results'))->keyBy('target_date');
+        $this->assertSame('SKIPPED_PAST', $byTarget[$yesterday]['status']);
+        $this->assertSame('CLONED', $byTarget[$tomorrow]['status']);
+        $this->assertSame(0, OcsSlot::query()->whereDate('schedule_date', $yesterday)->count());
     }
 }

@@ -1555,8 +1555,14 @@ final class OcsMatrixController extends Controller
         $created = [];
         $skipped = [];
         $lecIdx = 0;
+        $todayIst = now('Asia/Kolkata')->toDateString();
 
         foreach ($dates as $targetDate) {
+            if ($targetDate < $todayIst) {
+                $skipped[] = ['date' => $targetDate, 'reason_code' => 'PAST_DATE', 'reason' => 'Past date skipped (planning only assigns today or upcoming dates)'];
+
+                continue;
+            }
             $holiday = $calendarService->activeDayOnDate($targetDate, (int) $data['campus_id']);
             if ($holiday !== null && $holiday->blocksSchedule()) {
                 $skipped[] = ['date' => $targetDate, 'reason_code' => 'HOLIDAY_LOCKED', 'reason' => "{$holiday->day_type}: {$holiday->title}"];

@@ -328,6 +328,7 @@ final class ScheduleTextSetService
         $totalRoomBreaks = 0;
         $dayResults = [];
         $calendarService = app(AcademicCalendarService::class);
+        $todayIst = now('Asia/Kolkata')->toDateString();
 
         for ($offset = 0; $offset < $dayCount; $offset++) {
             $sDate = $srcBase->copy()->addDays($offset)->toDateString();
@@ -345,6 +346,21 @@ final class ScheduleTextSetService
                     'created_count' => 0,
                     'skipped_count' => 0,
                 ];
+
+                continue;
+            }
+
+            if ($tDate < $todayIst) {
+                $dayResults[] = [
+                    'day' => $dayLabel,
+                    'source_date' => $sDate,
+                    'target_date' => $tDate,
+                    'status' => 'SKIPPED_PAST',
+                    'reason' => 'Past target date skipped (mid-week clone only fills today or upcoming dates).',
+                    'created_count' => 0,
+                    'skipped_count' => $sourceSlots->count(),
+                ];
+                $totalSkipped += $sourceSlots->count();
 
                 continue;
             }

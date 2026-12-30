@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
-import { shiftDateYmd } from "@/lib/dateIst";
+import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { userHasPermission } from "@/lib/useAuthGuard";
 import type {
@@ -355,10 +355,12 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const [formSubject, setFormSubject] = useState<string>(initial.subject);
   const [formTopicName, setFormTopicName] = useState<string>(initial.topicName);
   const [formPlannedLectureId, setFormPlannedLectureId] = useState<number>(initial.plannedLectureId);
+  const todayIst = useMemo(() => getTodayIstYmd(), []);
+  const defaultMultiFrom = scheduleDate >= todayIst ? scheduleDate : todayIst;
   const [effectiveDate, setEffectiveDate] = useState<string>(scheduleDate);
   const [planMode, setPlanMode] = useState<"single" | "multi">("single");
-  const [multiFrom, setMultiFrom] = useState<string>(scheduleDate);
-  const [multiTo, setMultiTo] = useState<string>(() => shiftDateYmd(scheduleDate, 6));
+  const [multiFrom, setMultiFrom] = useState<string>(defaultMultiFrom);
+  const [multiTo, setMultiTo] = useState<string>(() => shiftDateYmd(defaultMultiFrom, 6));
   const [multiWeekdays, setMultiWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
   const [autoSequenceLectures, setAutoSequenceLectures] = useState<boolean>(true);
   const [datedWingSlots, setDatedWingSlots] = useState<WingTimeSlotItem[] | null>(null);
@@ -402,10 +404,10 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const isUnifiedRoomBreakManager = isRoomBreak && !editingSlot && !editingDprTask && canUseOcsApi;
   const allowNoRoom = isBreakSlot || formTaskType !== "OFFLINE_CLASS" || !canUseOcsApi;
 
-  const multiDatePreview = useMemo(
-    () => computeMatchingDates(multiFrom, multiTo, multiWeekdays),
-    [multiFrom, multiTo, multiWeekdays]
-  );
+  const multiDatePreview = useMemo(() => {
+    const safeFrom = multiFrom && multiFrom >= todayIst ? multiFrom : todayIst;
+    return computeMatchingDates(safeFrom, multiTo, multiWeekdays);
+  }, [multiFrom, multiTo, multiWeekdays, todayIst]);
 
   const activeDrawerDivision = useMemo(() => {
     if (formDivisionId > 0) {
@@ -822,6 +824,11 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           : activeCampusId;
 
       if (canPlanFutureDates && planMode === "multi") {
+        if (multiFrom < todayIst) {
+          setSlotFormErr(`From Date cannot be in the past. Choose ${todayIst} or later.`);
+          setSaving(false);
+          return;
+        }
         if (multiDatePreview.rangeTooWide) {
           setSlotFormErr("Date range must be 60 days or fewer.");
           setSaving(false);
@@ -1132,13 +1139,13 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 <button
                   type="button"
                   onClick={() => {
+                    const startFrom =
+                      effectiveDate && effectiveDate >= todayIst ? effectiveDate : todayIst;
                     setPlanMode("multi");
                     setBulkResult(null);
-                    setMultiFrom(effectiveDate || scheduleDate);
+                    setMultiFrom(startFrom);
                     setMultiTo((prev) =>
-                      prev && prev >= (effectiveDate || scheduleDate)
-                        ? prev
-                        : shiftDateYmd(effectiveDate || scheduleDate, 6)
+                      prev && prev >= startFrom ? prev : shiftDateYmd(startFrom, 6)
                     );
                   }}
                   className={`px-2.5 py-1 text-[11px] font-semibold border-l border-slate-200 transition-colors ${
@@ -1174,8 +1181,10 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     <input
                       type="date"
                       value={multiFrom}
+                      min={todayIst}
                       onChange={(e) => {
-                        const v = e.target.value;
+                        const raw = e.target.value;
+                        const v = raw && raw < todayIst ? todayIst : raw;
                         setMultiFrom(v);
                         if (v) {
                           setEffectiveDate(v);
@@ -1190,7 +1199,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     <input
                       type="date"
                       value={multiTo}
-                      min={multiFrom}
+                      min={multiFrom >= todayIst ? multiFrom : todayIst}
                       onChange={(e) => setMultiTo(e.target.value)}
                       className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono tabular-nums"
                     />
@@ -1227,7 +1236,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-600">
-                  Locked holidays, approved teacher leaves, and time overlaps are skipped automatically. Valid dates save as <strong>DRAFT</strong> and show in Faculty DPR right away.
+                  Past dates, locked holidays, approved teacher leaves, and time overlaps are skipped automatically. Only today and upcoming valid dates save as <strong>DRAFT</strong> and show in Faculty DPR right away.
                 </div>
               </div>
             )}
