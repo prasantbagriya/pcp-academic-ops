@@ -5,3 +5,5 @@ allowBuilds:
   protobufjs: false
 overrides:
   '@grpc/grpc-js': '>=1.13.6'
+  minimatch: '>=11.0.25'
+  '@isaacs/nonrecursive-glob-match': '>=1.1.11'

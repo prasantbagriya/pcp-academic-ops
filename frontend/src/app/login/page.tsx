@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -40,6 +40,8 @@ import {
 } from "@/lib/webauthn";
 import type { AuthUser, FirebasePublicConfig, SupportCaptchaPublicConfig } from "@/lib/types";
 
+const noopSubscribe = () => () => {};
+
 function normalizeIndiaPhone(raw: string): string {
   const digits = raw.replace(/\D+/g, "");
   if (digits.length === 10) return `+91${digits}`;
@@ -75,7 +77,11 @@ export default function LoginPage() {
   const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loginSuccessMsg, setLoginSuccessMsg] = useState<string | null>(null);
@@ -156,7 +162,6 @@ export default function LoginPage() {
   }, [captchaCfg, mode, phoneStep]);
 
   useEffect(() => {
-    setHydrated(true);
     const loadClientConfig = () => {
       if (typeof window === "undefined") return;
       void fetchClientConfig()
