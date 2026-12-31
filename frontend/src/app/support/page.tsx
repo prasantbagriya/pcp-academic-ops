@@ -15,7 +15,7 @@ const SUPPORT_SECTIONS: LegalSection[] = [
       "PCP Academic Ops is managed internally for Prince Eduhub, Sikar faculty, floor incharges, building managers, schedulers, and academic heads.",
     ],
     bullets: [
-      "Email Support: admin@coachingsinsikar.com (respond within 1–2 business days).",
+      "Email Support: prasantbagariya@gmail.com (respond within 1–2 business days).",
       "In-App Support Widget: Signed-in members can open Profile -> Security & Support -> Open Support to submit bugs or attach screenshots directly to the technical desk.",
       "Campus Coordinator / Super Admin: Contact your assigned wing's Academic Head or Super Admin for account activation, mobile number updates, or permission changes.",
     ],

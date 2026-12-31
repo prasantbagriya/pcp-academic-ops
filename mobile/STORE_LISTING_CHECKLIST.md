@@ -19,7 +19,7 @@
 - **iOS Export & Push Compliance:** `ITSAppUsesNonExemptEncryption = false`, `UIBackgroundModes: ["remote-notification"]`, `IPHONEOS_DEPLOYMENT_TARGET = 15.0` (synced in `Podfile` & `project.pbxproj`), `ios.scheme = "App"` matching Xcode target, `MARKETING_VERSION = 1.0.0`.
 - **App Completeness (`offline.html`):** Retry button navigates back to `https://scheduler.coachingsinsikar.com/` instead of reloading the local error page.
 - **No Ad SDKs / No Tracking:** Zero advertising libraries; Firebase Analytics (`G-KX0D1SQ9KD`) disclosed in `/privacy-policy/` and `PrivacyInfo.xcprivacy`.
-- **Account Deletion (Play & Apple 5.1.1(v)):** Both in-app (`Profile → Security & Support → Delete Account`) and public web URL (`/delete-account/`) with email fallback (`admin@coachingsinsikar.com`).
+- **Account Deletion (Play & Apple 5.1.1(v)):** Both in-app (`Profile → Security & Support → Delete Account`) and public web URL (`/delete-account/`) with email fallback (`prasantbagariya@gmail.com`).
 
 ## 3. Store Graphic Assets (Ready in Repo)
 - **App Store Icon (`1024×1024`, 24-bit RGB, no alpha):** `frontend/public/icon-1024.png` & `mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png`

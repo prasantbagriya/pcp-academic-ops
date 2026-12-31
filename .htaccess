@@ -48,6 +48,7 @@ ErrorDocument 404 /web/404.html
     RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
     # Route Play Store / App Store deep-link verification JSON dynamically to Laravel
+    RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^\.well-known/(?:assetlinks\.json|apple-app-site-association)$ backend/public/index.php [L]
 
     # Allow remaining ACME / AutoSSL challenge files

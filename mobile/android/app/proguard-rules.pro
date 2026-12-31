@@ -1,21 +1,40 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# R8 / ProGuard rules for PCP Academic Ops (Capacitor 7 + Biometric + FCM)
+# Keeps only reflection-invoked bridge/plugin entrypoints so R8 can optimize & obfuscate the rest.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# App launch activity
+-keep class scheduler.app.MainActivity { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Capacitor JS bridge & annotated plugins (invoked via reflection)
+-keep class com.getcapacitor.annotation.** { *; }
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * {
+    @com.getcapacitor.PluginMethod <methods>;
+    public <init>();
+}
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * extends com.getcapacitor.Plugin { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class * extends com.getcapacitor.Plugin {
+    @com.getcapacitor.PluginMethod <methods>;
+    @com.getcapacitor.annotation.ActivityCallback <methods>;
+    @com.getcapacitor.annotation.PermissionCallback <methods>;
+}
+-keep class com.getcapacitor.Bridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# Capacitor Native Biometric plugin activity referenced from AndroidManifest
+-keep class ee.forgr.biometric.AuthActivity { *; }
+-keep class ee.forgr.biometric.NativeBiometric { *; }
+
+# Firebase Cloud Messaging service referenced from AndroidManifest
+-keep class com.capacitorjs.plugins.pushnotifications.MessagingService { *; }
+
+# Silence harmless warnings for optional compile-only dependencies
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**

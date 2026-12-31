@@ -129,7 +129,7 @@ return [
             explode(',', (string) env('ANDROID_APP_SHA256_FINGERPRINTS', ''))
         ))),
         'apple_team_id' => trim((string) env('APPLE_TEAM_ID', '')),
-        'support_email' => env('MOBILE_SUPPORT_EMAIL', env('MAIL_FROM_ADDRESS', 'admin@coachingsinsikar.com')),
+        'support_email' => env('MOBILE_SUPPORT_EMAIL', env('MAIL_FROM_ADDRESS', 'prasantbagariya@gmail.com')),
     ],
 
     'importer' => [

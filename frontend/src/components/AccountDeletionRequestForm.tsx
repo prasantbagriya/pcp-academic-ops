@@ -94,7 +94,7 @@ export function AccountDeletionRequestForm() {
         text:
           err instanceof ApiError
             ? err.message
-            : "Could not submit your request. Please try again or email admin@coachingsinsikar.com.",
+            : "Could not submit your request. Please try again or email prasantbagariya@gmail.com.",
       });
     } finally {
       setSubmitting(false);
@@ -135,10 +135,10 @@ export function AccountDeletionRequestForm() {
             To submit a verified in-app account deletion request directly, please sign in with your
             registered mobile number and password first. If you cannot sign in, email{" "}
             <a
-              href="mailto:admin@coachingsinsikar.com?subject=Account%20Deletion%20Request%20-%20PCP%20Academic%20Ops"
+              href="mailto:prasantbagariya@gmail.com?subject=Account%20Deletion%20Request%20-%20PCP%20Academic%20Ops"
               className="font-semibold text-[#3B4FBF] hover:underline"
             >
-              admin@coachingsinsikar.com
+              prasantbagariya@gmail.com
             </a>{" "}
             from your institutional email or include your registered mobile number and faculty code.
           </p>

@@ -17,10 +17,11 @@
     ]
   },
   "android": {
-    "backgroundColor": "#010440",
+    "backgroundColor": "#FFFFFF",
     "allowMixedContent": false,
-    "captureInput": true,
-    "webContentsDebuggingEnabled": false
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false,
+    "adjustMarginsForEdgeToEdge": "auto"
   },
   "ios": {
     "backgroundColor": "#010440",
@@ -37,11 +38,6 @@
       "showSpinner": false,
       "splashFullScreen": false,
       "splashImmersive": false
-    },
-    "StatusBar": {
-      "style": "LIGHT",
-      "backgroundColor": "#010440",
-      "overlaysWebView": false
     },
     "PushNotifications": {
       "presentationOptions": ["badge", "sound", "alert"]

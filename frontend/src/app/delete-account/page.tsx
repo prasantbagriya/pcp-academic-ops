@@ -14,7 +14,7 @@ const DELETE_SECTIONS: LegalSection[] = [
     title: "How to Request Account Deletion",
     paragraphs: [
       "Authorized members of Prince Eduhub (PCP Academic Ops) can request permanent deactivation and removal of their sign-in credentials either directly inside the app (Profile -> Security & Support -> Account Deletion) or from this public web page.",
-      "If you can no longer sign in, email admin@coachingsinsikar.com with subject 'Account Deletion Request — PCP Academic Ops' along with your full name, registered mobile number, and faculty/staff code. Requests are verified and processed within 7 business days.",
+      "If you can no longer sign in, email prasantbagariya@gmail.com with subject 'Account Deletion Request — PCP Academic Ops' along with your full name, registered mobile number, and faculty/staff code. Requests are verified and processed within 7 business days.",
     ],
   },
   {

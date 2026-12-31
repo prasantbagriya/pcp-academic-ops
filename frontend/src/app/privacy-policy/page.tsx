@@ -76,7 +76,7 @@ const PRIVACY_SECTIONS: LegalSection[] = [
     id: "your-rights-contact",
     title: "Member Controls & Contact Information",
     paragraphs: [
-      "Authorized members can update their bio-data or compressed profile photo from the Profile screen, revoke browser/device push notifications at any time via device settings or logout, request account removal at https://scheduler.coachingsinsikar.com/delete-account, or reach Technical Support at https://scheduler.coachingsinsikar.com/support (admin@coachingsinsikar.com).",
+      "Authorized members can update their bio-data or compressed profile photo from the Profile screen, revoke browser/device push notifications at any time via device settings or logout, request account removal at https://scheduler.coachingsinsikar.com/delete-account, or reach Technical Support at https://scheduler.coachingsinsikar.com/support (prasantbagariya@gmail.com).",
     ],
   },
 ];

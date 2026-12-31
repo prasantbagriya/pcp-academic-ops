@@ -75,12 +75,15 @@ export default function LoginPage() {
   const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loginSuccessMsg, setLoginSuccessMsg] = useState<string | null>(null);
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [webauthnReady, setWebauthnReady] = useState(true);
+  const mobileInputRef = useRef<HTMLInputElement | null>(null);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
   // Super Admin 2FA Challenge state
   const [twoFactorToken, setTwoFactorToken] = useState("");
@@ -153,6 +156,7 @@ export default function LoginPage() {
   }, [captchaCfg, mode, phoneStep]);
 
   useEffect(() => {
+    setHydrated(true);
     const loadClientConfig = () => {
       if (typeof window === "undefined") return;
       void fetchClientConfig()
@@ -196,10 +200,15 @@ export default function LoginPage() {
   }, [router]);
 
   async function doLogin(mobileValue: string, passValue: string) {
+    if (submitting || passkeyBusy) return;
     const cleaned = mobileValue.trim();
     const digits = cleaned.replace(/\D+/g, "");
     if (/[a-zA-Z@]/.test(cleaned) || digits.length < 10) {
       setError("Please enter your registered 10-digit mobile number.");
+      return;
+    }
+    if (!passValue) {
+      setError("Please enter your password.");
       return;
     }
 
@@ -268,9 +277,17 @@ export default function LoginPage() {
     }
   }
 
+  function submitCurrentLogin() {
+    const resolvedMobile = mobileInputRef.current ? mobileInputRef.current.value : mobile;
+    const resolvedPass = passwordInputRef.current ? passwordInputRef.current.value : password;
+    if (resolvedMobile !== mobile) setMobile(sanitizePhoneInput(resolvedMobile));
+    if (resolvedPass !== password) setPassword(resolvedPass);
+    void doLogin(sanitizePhoneInput(resolvedMobile), resolvedPass);
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    void doLogin(mobile, password);
+    submitCurrentLogin();
   }
 
   async function handlePasskeyLogin() {
@@ -308,8 +325,13 @@ export default function LoginPage() {
     }
   }
 
-  async function handleVerifyTwoFactor(e: React.FormEvent) {
-    e.preventDefault();
+  async function verifyTwoFactorOtp() {
+    if (submitting) return;
+    const code = twoFactorOtp.trim();
+    if (!code) {
+      setError("Please enter the 6-digit verification code.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -320,7 +342,7 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({
           challenge_token: twoFactorToken,
-          otp: twoFactorOtp.trim(),
+          otp: code,
           device_name: "pcp-web-pwa",
         }),
       });
@@ -333,8 +355,13 @@ export default function LoginPage() {
     }
   }
 
-  async function handleStartPhoneOtp(e: React.FormEvent) {
+  async function handleVerifyTwoFactor(e: React.FormEvent) {
     e.preventDefault();
+    await verifyTwoFactorOtp();
+  }
+
+  async function startPhoneOtpFlow() {
+    if (resetBusy) return;
     const cleaned = phoneInput.trim();
     const digits = cleaned.replace(/\D+/g, "");
     if (/[a-zA-Z@]/.test(cleaned) || digits.length < 10) {
@@ -399,10 +426,19 @@ export default function LoginPage() {
     }
   }
 
-  async function handleVerifyPhoneReset(e: React.FormEvent) {
+  async function handleStartPhoneOtp(e: React.FormEvent) {
     e.preventDefault();
+    await startPhoneOtpFlow();
+  }
+
+  async function verifyPhoneResetFlow() {
+    if (resetBusy) return;
     if (!phoneConfirm) {
       setResetError("Please request SMS OTP first.");
+      return;
+    }
+    if (!phoneOtp.trim()) {
+      setResetError("Please enter the 6-digit SMS OTP code.");
       return;
     }
     if (newPassword.length < 12) {
@@ -447,6 +483,11 @@ export default function LoginPage() {
     } finally {
       setResetBusy(false);
     }
+  }
+
+  async function handleVerifyPhoneReset(e: React.FormEvent) {
+    e.preventDefault();
+    await verifyPhoneResetFlow();
   }
 
   return (
@@ -538,7 +579,7 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="mt-6 sm:mt-5 space-y-5 sm:space-y-4">
+              <form onSubmit={handleSubmit} noValidate className="mt-6 sm:mt-5 space-y-5 sm:space-y-4">
                 <div>
                   <label htmlFor="login-mobile" className="block text-[13px] sm:text-xs font-semibold text-[#010440] mb-1.5 sm:mb-1">
                     Registered Mobile Number
@@ -549,6 +590,7 @@ export default function LoginPage() {
                       strokeWidth={1.6}
                     />
                     <input
+                      ref={mobileInputRef}
                       id="login-mobile"
                       type="tel"
                       inputMode="numeric"
@@ -556,6 +598,12 @@ export default function LoginPage() {
                       maxLength={16}
                       value={mobile}
                       onChange={(e) => setMobile(sanitizePhoneInput(e.target.value))}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          if (hydrated) submitCurrentLogin();
+                        }
+                      }}
                       required
                       placeholder="Enter 10-digit mobile number"
                       className="w-full pl-10 sm:pl-9 pr-3.5 sm:pr-3 py-3 sm:py-2.5 text-base sm:text-sm border-[0.5px] border-[#CCD3D9]/80 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
@@ -583,11 +631,18 @@ export default function LoginPage() {
                   </div>
                   <div className="relative">
                     <input
+                      ref={passwordInputRef}
                       id="login-password"
                       type={showPassword ? "text" : "password"}
                       autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          if (hydrated) submitCurrentLogin();
+                        }
+                      }}
                       required
                       className="w-full px-3.5 sm:px-3 py-3 sm:py-2.5 pr-11 sm:pr-10 text-base sm:text-sm border-[0.5px] border-[#CCD3D9]/80 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
@@ -613,8 +668,9 @@ export default function LoginPage() {
                 )}
 
                 <button
-                  type="submit"
-                  disabled={submitting || passkeyBusy}
+                  type="button"
+                  disabled={!hydrated || submitting || passkeyBusy}
+                  onClick={() => submitCurrentLogin()}
                   className="w-full inline-flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[15px] sm:text-sm font-semibold rounded-xl btn-tactile disabled:opacity-60"
                 >
                   <LogIn className="w-4 h-4" strokeWidth={1.6} />
@@ -669,7 +725,7 @@ export default function LoginPage() {
                   Back
                 </button>
               </div>
-              <form onSubmit={handleVerifyTwoFactor} className="mt-4 space-y-3.5">
+              <form onSubmit={handleVerifyTwoFactor} noValidate className="mt-4 space-y-3.5">
                 {twoFactorInfo && (
                   <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
                     {twoFactorInfo}
@@ -693,13 +749,20 @@ export default function LoginPage() {
                     maxLength={6}
                     value={twoFactorOtp}
                     onChange={(e) => setTwoFactorOtp(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (hydrated) void verifyTwoFactorOtp();
+                      }
+                    }}
                     placeholder="Enter 6-digit code"
                     className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                   />
                 </div>
                 <button
-                  type="submit"
-                  disabled={submitting}
+                  type="button"
+                  disabled={!hydrated || submitting}
+                  onClick={() => void verifyTwoFactorOtp()}
                   className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                 >
                   {submitting ? "Verifying..." : "Verify & Continue"}
@@ -741,7 +804,7 @@ export default function LoginPage() {
               )}
 
               {phoneStep === "lookup" ? (
-                <form onSubmit={handleStartPhoneOtp} className="mt-4 space-y-4">
+                <form onSubmit={handleStartPhoneOtp} noValidate className="mt-4 space-y-4">
                   <div>
                     <label htmlFor="forgot-mobile" className="block text-xs font-semibold text-[#010440] mb-1.5">
                       Registered 10-Digit Mobile Number
@@ -760,6 +823,12 @@ export default function LoginPage() {
                         required
                         value={phoneInput}
                         onChange={(e) => setPhoneInput(sanitizePhoneInput(e.target.value))}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (hydrated) void startPhoneOtpFlow();
+                          }
+                        }}
                         placeholder="10-digit mobile number"
                         className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
@@ -769,15 +838,16 @@ export default function LoginPage() {
                     <div ref={turnstileRef} className="flex justify-center" />
                   )}
                   <button
-                    type="submit"
-                    disabled={resetBusy}
+                    type="button"
+                    disabled={!hydrated || resetBusy}
+                    onClick={() => void startPhoneOtpFlow()}
                     className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                   >
                     {resetBusy ? "Verifying Mobile" : "Send Mobile SMS OTP"}
                   </button>
                 </form>
               ) : (
-                <form onSubmit={handleVerifyPhoneReset} className="mt-4 space-y-3.5">
+                <form onSubmit={handleVerifyPhoneReset} noValidate className="mt-4 space-y-3.5">
                   {phoneInfo && (
                     <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
                       {phoneInfo}
@@ -844,8 +914,9 @@ export default function LoginPage() {
                       Change Mobile
                     </button>
                     <button
-                      type="submit"
-                      disabled={resetBusy}
+                      type="button"
+                      disabled={!hydrated || resetBusy}
+                      onClick={() => void verifyPhoneResetFlow()}
                       className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                     >
                       {resetBusy ? "Verifying" : "Verify & Reset Password"}
