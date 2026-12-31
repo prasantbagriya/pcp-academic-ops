@@ -730,7 +730,9 @@ export default function FacultyDprPage() {
                     setSelectedFacultyId(f.id);
                   }}
                   className={`w-full text-left px-3 py-2.5 text-xs transition-colors ${
-                    active ? "bg-[#3B4FBF]/[0.10] text-[#010440]" : "hover:bg-[#F6F8FA] text-[#010440]"
+                    active
+                      ? "bg-[#3B4FBF]/[0.10] hover:bg-[#3B4FBF]/[0.14] text-[#010440]"
+                      : "hover:bg-[#F6F8FA] text-[#010440]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -755,7 +757,7 @@ export default function FacultyDprPage() {
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                             active
-                              ? "bg-rose-500/30 text-rose-100"
+                              ? "bg-rose-100 text-rose-800 border border-rose-200"
                               : "bg-rose-50 text-rose-700"
                           }`}
                         >
@@ -766,7 +768,7 @@ export default function FacultyDprPage() {
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                             active
-                              ? "bg-amber-400/25 text-amber-100"
+                              ? "bg-amber-100 text-amber-900 border border-amber-300"
                               : "bg-amber-50 text-amber-800 border border-amber-200"
                           }`}
                         >
@@ -776,7 +778,7 @@ export default function FacultyDprPage() {
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                             active
-                              ? "bg-[#99A637]/30 text-[#e7f09b]"
+                              ? "bg-[#99A637]/25 text-[#3b4210] border border-[#99A637]/50"
                               : "bg-[#99A637]/15 text-[#495113]"
                           }`}
                         >
@@ -792,7 +794,7 @@ export default function FacultyDprPage() {
                       </span>
                     </div>
                   </div>
-                  <div className={`truncate mt-0.5 ${active ? "text-[#CCD3D9]" : "text-slate-600"}`}>
+                  <div className={`truncate mt-0.5 ${active ? "text-slate-700 font-medium" : "text-slate-600"}`}>
                     {f.name} {f.subject ? `(${f.subject})` : ""}
                   </div>
                 </button>
