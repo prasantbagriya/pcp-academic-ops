@@ -215,4 +215,93 @@ final class SmdpMultiTeacherRoomTest extends TestCase
         $this->assertSame(0, $pred['room_clash_tasks']);
         $this->assertSame(0, $pred['batch_clash_tasks']);
     }
+
+    public function test_multiple_doubt_clearing_and_mixed_smdp_slots_share_any_room_without_clash(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        // Two teachers on DOUBT_CLEARING + one teacher on SMDP in the same exclusive classroom & same batch_display
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->division->id,
+            'schedule_date' => '2027-01-04',
+            'campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->classroom->id,
+            'faculty_id' => $this->fac1->id,
+            'batch_display' => 'NEET-DC',
+            'task_type' => 'DOUBT_CLEARING',
+            'start_time' => '11:00',
+            'end_time' => '12:30',
+        ])->assertCreated();
+
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->division->id,
+            'schedule_date' => '2027-01-04',
+            'campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->classroom->id,
+            'faculty_id' => $this->fac2->id,
+            'batch_display' => 'NEET-DC',
+            'task_type' => 'DOUBT_CLEARING',
+            'start_time' => '11:00',
+            'end_time' => '12:30',
+        ])->assertCreated();
+
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->division->id,
+            'schedule_date' => '2027-01-04',
+            'campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->classroom->id,
+            'faculty_id' => $this->fac3->id,
+            'batch_display' => 'NEET-DC',
+            'task_type' => 'SMDP',
+            'start_time' => '11:00',
+            'end_time' => '12:30',
+        ])->assertCreated();
+
+        // Same teacher overlapping DOUBT_CLEARING must STILL be blocked (409)
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->division->id,
+            'schedule_date' => '2027-01-04',
+            'campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->classroom->id,
+            'faculty_id' => $this->fac1->id,
+            'batch_display' => 'NEET-DC',
+            'task_type' => 'DOUBT_CLEARING',
+            'start_time' => '11:30',
+            'end_time' => '13:00',
+        ])->assertStatus(409);
+
+        // Fixed DOUBT_HALL and SMTP room types stay non-exclusive (shared)
+        $this->assertSame(
+            0,
+            RoomType::query()->whereIn('code', ['DOUBT_HALL', 'SMTP'])->where('is_exclusive', true)->count()
+        );
+
+        $summary = app(ClashDetectionService::class)->recomputeForDate('2027-01-04');
+        $this->assertSame(0, $summary['fac_clash_tasks']);
+        $this->assertSame(0, $summary['room_clash_tasks']);
+        $this->assertSame(0, $summary['batch_clash_tasks']);
+
+        // Regular OFFLINE_CLASS in the same exclusive classroom at 11:00–12:30 must STILL clash (409)
+        $fac4 = Faculty::query()->create([
+            'faculty_code' => 'CL4',
+            'name' => 'Teacher Four',
+            'home_campus_id' => $this->campus->id,
+            'visibility_mode' => 'GLOBAL',
+        ]);
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->division->id,
+            'schedule_date' => '2027-01-04',
+            'campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->classroom->id,
+            'faculty_id' => $fac4->id,
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '11:00',
+            'end_time' => '12:30',
+        ])->assertStatus(409);
+    }
 }

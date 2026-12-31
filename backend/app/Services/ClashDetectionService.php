@@ -27,7 +27,7 @@ final class ClashDetectionService
      *
      * @var list<string>
      */
-    private const SHARED_MULTI_TEACHER_TASK_TYPES = ['SMDP'];
+    private const SHARED_MULTI_TEACHER_TASK_TYPES = ['SMDP', 'DOUBT_CLEARING'];
 
     /**
      * Detect potential faculty (including cross-campus & substitute), room, and batch overlaps

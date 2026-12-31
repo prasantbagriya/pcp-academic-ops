@@ -1415,11 +1415,17 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           </div>
         )}
 
-        {formTaskType === "SMDP" && (
+        {(formTaskType === "SMDP" || formTaskType === "DOUBT_CLEARING") && (
           <div className="p-2.5 rounded-lg border border-[#3B4FBF]/25 bg-[#3B4FBF]/[0.06] text-[11px] font-medium text-[#010440]">
-            <strong>Shared SMDP Slot:</strong> Multiple teachers can be allotted to the same room
-            at the same time with no room or batch clash against other SMDP slots. Individual
-            teacher time overlaps remain blocked.
+            <strong>
+              {formTaskType === "DOUBT_CLEARING"
+                ? "Shared Doubt Clearing (DC) Slot:"
+                : "Shared SMDP Slot:"}
+            </strong>{" "}
+            Multiple teachers can be allotted to the same room at the same time with no room or
+            batch clash against other SMDP / Doubt Clearing slots. Fixed shared halls (
+            {formTaskType === "DOUBT_CLEARING" ? "Doubt Hall (DC)" : "SMDP / SMTP"}) are
+            recommended, and individual teacher time overlaps remain blocked.
           </div>
         )}
 

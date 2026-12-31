@@ -147,12 +147,12 @@ final class TaskTypeOption extends Model
             [
                 'code' => 'DOUBT_CLEARING',
                 'name' => 'Doubt Clearing (DC)',
-                'description' => 'Student doubt counter / clearing duty.',
+                'description' => 'Student doubt counter / clearing duty (multi-teacher room allowed).',
                 'scope' => 'ALL',
                 'color' => '#CCFBF1',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
-                'is_batch_conflict_eligible' => true,
+                'is_batch_conflict_eligible' => false,
                 'priority_rank' => 80,
                 'is_system' => true,
                 'sort_order' => 6,
@@ -426,7 +426,7 @@ final class TaskTypeOption extends Model
             return (bool) $entry['is_batch_conflict_eligible'];
         }
 
-        return in_array($code, ['OFFLINE_CLASS', 'DOUBT_CLEARING'], true);
+        return in_array($code, ['OFFLINE_CLASS'], true);
     }
 
     public static function priorityRankFor(TaskType|string|null $type, ?string $dateYmd = null): int
@@ -493,7 +493,7 @@ final class TaskTypeOption extends Model
             }
         }
 
-        return $codes !== [] ? $codes : ['OFFLINE_CLASS', 'DOUBT_CLEARING'];
+        return $codes !== [] ? $codes : ['OFFLINE_CLASS'];
     }
 
     /**
