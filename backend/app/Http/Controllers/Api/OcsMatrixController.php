@@ -523,12 +523,13 @@ final class OcsMatrixController extends Controller
                 'faculty_code' => $slot->faculty?->faculty_code,
                 'faculty_name' => $slot->faculty?->name,
                 'campus_code' => $slot->campus?->code,
+                'start_time' => $sTime,
+                'end_time' => $eTime,
                 'window' => "{$sTime}–{$eTime}",
             ];
         }
 
         $lunchBreaks = array_values($lunchGrouped);
-        usort($lunchBreaks, fn (array $a, array $b): int => strcmp((string) $a['start_time'], (string) $b['start_time']));
         foreach ($lunchBreaks as &$lb) {
             $codes = array_values(array_unique($lb['campus_codes']));
             $lb['campus_codes'] = $codes;
@@ -546,6 +547,41 @@ final class OcsMatrixController extends Controller
                 : 'LUNCH BREAK ('.implode(', ', $codes)." · {$lb['start_time']}–{$lb['end_time']})";
         }
         unset($lb);
+
+        // When automatic wing lunch banner is disabled, still surface explicit per-teacher LUNCH_BREAK slots.
+        $explicitOnlyGrouped = [];
+        foreach ($wingLunchPolicies as $wp) {
+            if ($wp['lunch_break_enabled'] ?? true) {
+                continue;
+            }
+            $cid = (int) $wp['campus_id'];
+            foreach ($customLunchByCampus[$cid] ?? [] as $ovItem) {
+                $wKey = "{$ovItem['start_time']}-{$ovItem['end_time']}";
+                if (! isset($explicitOnlyGrouped[$wKey])) {
+                    $explicitOnlyGrouped[$wKey] = [
+                        'key' => "LUNCH_SLOT::{$wKey}",
+                        'start_time' => $ovItem['start_time'],
+                        'end_time' => $ovItem['end_time'],
+                        'window' => $ovItem['window'],
+                        'campus_codes' => [],
+                        'is_wing_override' => true,
+                        'custom_lunch_overrides' => [],
+                    ];
+                }
+                if (! in_array($wp['campus_code'], $explicitOnlyGrouped[$wKey]['campus_codes'], true)) {
+                    $explicitOnlyGrouped[$wKey]['campus_codes'][] = $wp['campus_code'];
+                }
+                $explicitOnlyGrouped[$wKey]['custom_lunch_overrides'][] = $ovItem;
+            }
+        }
+        foreach ($explicitOnlyGrouped as $expLb) {
+            $codes = $expLb['campus_codes'];
+            $count = count($expLb['custom_lunch_overrides']);
+            $expLb['label'] = (count($codes) === 1 ? "{$codes[0]} " : implode(', ', $codes).' ')
+                ."TEACHER LUNCH BREAK ({$expLb['window']} · {$count})";
+            $lunchBreaks[] = $expLb;
+        }
+        usort($lunchBreaks, fn (array $a, array $b): int => strcmp((string) $a['start_time'], (string) $b['start_time']));
 
         $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots, $globalPolicy, $date);
         $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $date, $globalPolicy);
