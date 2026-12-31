@@ -1,6 +1,7 @@
 import type { FirebaseApp } from "firebase/app";
 import type { ConfirmationResult, RecaptchaVerifier } from "firebase/auth";
 import { apiRequest, getStoredUser } from "./api";
+import { isCapacitorNativeApp } from "./nativeBiometric";
 import type { ClientConfigResponse, FirebasePublicConfig } from "./types";
 
 const DEFAULT_VAPID_PUBLIC_KEY =
@@ -165,6 +166,16 @@ function isSameVapidKey(sub: PushSubscription, expected: Uint8Array<ArrayBuffer>
   return true;
 }
 
+async function isWebMessagingSupported(): Promise<boolean> {
+  if (typeof window === "undefined" || isCapacitorNativeApp()) return false;
+  try {
+    const { isSupported } = await import("firebase/messaging");
+    return await isSupported();
+  } catch {
+    return false;
+  }
+}
+
 export function initFirebaseClient(serverCfg?: FirebasePublicConfig | null): void {
   void getOrInitFirebaseApp(serverCfg);
 }
@@ -308,21 +319,23 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
       }
     }
 
-    // 2. Also use Firebase Messaging ONLY when server FCM v1 service account is configured
-    const fbApp = !endpoint && clientCfg?.fcm_v1_ready ? await getOrInitFirebaseApp(clientCfg?.firebase) : null;
-    if (fbApp) {
-      try {
-        const { getMessaging, getToken } = await import("firebase/messaging");
-        const messaging = getMessaging(fbApp);
-        const token = await getToken(messaging, {
-          vapidKey: resolved.vapidKey,
-          serviceWorkerRegistration: registration,
-        });
-        if (token) {
-          fcmToken = token;
+    // 2. Also use Firebase Messaging ONLY when browser Web Push/FCM is supported and server FCM v1 is configured
+    if (!endpoint && clientCfg?.fcm_v1_ready && (await isWebMessagingSupported())) {
+      const fbApp = await getOrInitFirebaseApp(clientCfg?.firebase);
+      if (fbApp) {
+        try {
+          const { getMessaging, getToken } = await import("firebase/messaging");
+          const messaging = getMessaging(fbApp);
+          const token = await getToken(messaging, {
+            vapidKey: resolved.vapidKey,
+            serviceWorkerRegistration: registration,
+          });
+          if (token) {
+            fcmToken = token;
+          }
+        } catch {
+          // Fallback below
         }
-      } catch {
-        // Fallback below
       }
     }
   }
@@ -358,7 +371,11 @@ export async function unsubscribeBrowserAndFcmPush(): Promise<void> {
   let fcmToken: string | null = null;
 
   try {
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+    if (
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted" &&
+      (await isWebMessagingSupported())
+    ) {
       const clientCfg = await fetchClientConfig().catch(() => null);
       if (clientCfg?.fcm_v1_ready) {
         const fbApp = await getOrInitFirebaseApp(clientCfg.firebase);
@@ -399,11 +416,15 @@ export async function unsubscribeBrowserAndFcmPush(): Promise<void> {
 export function listenForegroundFcmMessages(
   onNotify: (title: string, body: string) => void
 ): () => void {
+  if (typeof window === "undefined" || isCapacitorNativeApp()) {
+    return () => {};
+  }
   let disposed = false;
   let unsubscribe = () => {};
   void fetchClientConfig()
     .then(async (cfg) => {
       if (disposed || !cfg.fcm_v1_ready) return;
+      if (!(await isWebMessagingSupported()) || disposed) return;
       const fbApp = await getOrInitFirebaseApp(cfg.firebase);
       if (!fbApp || disposed) return;
       const { getMessaging, onMessage } = await import("firebase/messaging");
