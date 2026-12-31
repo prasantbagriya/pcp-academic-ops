@@ -219,6 +219,8 @@ final class OcsTextSetAndCloneTest extends TestCase
 
     public function test_text_set_validates_syntax_protects_logged_slots_and_updates_in_place(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 9, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
 
         $slotRes = $this->postJson('/api/v1/ocs/slots', [
@@ -277,6 +279,111 @@ final class OcsTextSetAndCloneTest extends TestCase
             'subject' => 'Zoology',
         ]);
         $this->assertDatabaseHas('monitoring_logs', ['dpr_task_id' => $dprTask->id]);
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
+    }
+
+    public function test_clone_set_and_apply_text_set_block_started_slots_even_with_force_override(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 9, 7, 0, 0, 'Asia/Kolkata'));
+        try {
+            Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+
+            $morning = $this->postJson('/api/v1/ocs/slots', [
+                'ocs_division_id' => $this->parcNeet->id,
+                'schedule_date' => '2026-12-09',
+                'campus_id' => $this->parc->id,
+                'building_id' => $this->b5->id,
+                'room_id' => $this->room305->id,
+                'faculty_id' => $this->rsz->id,
+                'batch_display' => 'Morning Batch',
+                'subject' => 'Biology',
+                'task_type' => 'OFFLINE_CLASS',
+                'start_time' => '08:00',
+                'end_time' => '09:20',
+            ])->assertCreated();
+            $morningId = (int) $morning->json('data.slot.id');
+
+            $afternoon = $this->postJson('/api/v1/ocs/slots', [
+                'ocs_division_id' => $this->parcNeet->id,
+                'schedule_date' => '2026-12-09',
+                'campus_id' => $this->parc->id,
+                'building_id' => $this->b5->id,
+                'room_id' => $this->room306->id,
+                'faculty_id' => $this->srp->id,
+                'batch_display' => 'Afternoon Batch',
+                'subject' => 'Physics',
+                'task_type' => 'OFFLINE_CLASS',
+                'start_time' => '14:00',
+                'end_time' => '15:20',
+            ])->assertCreated();
+            $afternoonId = (int) $afternoon->json('data.slot.id');
+
+            $this->postJson('/api/v1/ocs/slots', [
+                'ocs_division_id' => $this->parcNeet->id,
+                'schedule_date' => '2026-12-10',
+                'campus_id' => $this->parc->id,
+                'building_id' => $this->b5->id,
+                'room_id' => $this->room305->id,
+                'faculty_id' => $this->rsz->id,
+                'batch_display' => 'Source Batch',
+                'subject' => 'Biology',
+                'task_type' => 'OFFLINE_CLASS',
+                'start_time' => '08:00',
+                'end_time' => '09:20',
+            ])->assertCreated();
+
+            // Advance clock past morning class start (10:00 IST)
+            \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 9, 10, 0, 0, 'Asia/Kolkata'));
+
+            // cloneSet REPLACE_SCOPE must reject replacing started morning slot even with force_replace_logged = true
+            $this->postJson('/api/v1/ocs/clone-set', [
+                'source_date' => '2026-12-10',
+                'target_date' => '2026-12-09',
+                'ocs_division_id' => $this->parcNeet->id,
+                'mode' => 'REPLACE_SCOPE',
+                'force_replace_logged' => true,
+            ])->assertStatus(422);
+
+            // applyTextSet REPLACE_SCOPE removing started morning slot must reject
+            $this->postJson('/api/v1/ocs/apply-text-set', [
+                'target_date' => '2026-12-09',
+                'raw_text' => "14:00-15:20 | PARC_NEET | B5 | B5-306 | SRP | OFFLINE_CLASS | Afternoon Revised | 12th NEET | Physics | PARC | #{$afternoonId}",
+                'ocs_division_id' => $this->parcNeet->id,
+                'mode' => 'REPLACE_SCOPE',
+                'force_replace_logged' => true,
+            ])->assertStatus(422);
+
+            // applyTextSet modifying started morning slot must reject
+            $this->postJson('/api/v1/ocs/apply-text-set', [
+                'target_date' => '2026-12-09',
+                'raw_text' => implode("\n", [
+                    "08:00-09:20 | PARC_NEET | B5 | B5-305 | RSZ | OFFLINE_CLASS | Morning Altered | 11th NEET | Biology | PARC | #{$morningId}",
+                    "14:00-15:20 | PARC_NEET | B5 | B5-306 | SRP | OFFLINE_CLASS | Afternoon Batch | 12th NEET | Physics | PARC | #{$afternoonId}",
+                ]),
+                'ocs_division_id' => $this->parcNeet->id,
+                'mode' => 'REPLACE_SCOPE',
+            ])->assertStatus(422);
+
+            // Leaving started morning slot untouched while editing upcoming afternoon slot succeeds
+            $this->postJson('/api/v1/ocs/apply-text-set', [
+                'target_date' => '2026-12-09',
+                'raw_text' => implode("\n", [
+                    "08:00-09:20 | PARC_NEET | B5 | B5-305 | RSZ | OFFLINE_CLASS | Morning Batch | 11th NEET | Biology | PARC | #{$morningId}",
+                    "14:00-15:20 | PARC_NEET | B5 | B5-306 | SRP | OFFLINE_CLASS | Afternoon Updated | 12th NEET | Physics | PARC | #{$afternoonId}",
+                ]),
+                'ocs_division_id' => $this->parcNeet->id,
+                'mode' => 'REPLACE_SCOPE',
+            ])->assertOk()
+                ->assertJsonPath('data.updated_count', 2)
+                ->assertJsonPath('data.removed_count', 0);
+
+            $this->assertDatabaseHas('ocs_slots', ['id' => $morningId, 'batch_display' => 'Morning Batch']);
+            $this->assertDatabaseHas('ocs_slots', ['id' => $afternoonId, 'batch_display' => 'Afternoon Updated']);
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 
     public function test_role_gates_allow_scheduler_draft_edit_and_restrict_publish_to_admin(): void

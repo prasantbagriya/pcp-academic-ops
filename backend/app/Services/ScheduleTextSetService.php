@@ -156,6 +156,10 @@ final class ScheduleTextSetService
             /** @var Collection<int, OcsSlot> $existingTargetSlots */
             $existingTargetSlots = $targetQuery->get();
 
+            if ($mode === 'REPLACE_SCOPE') {
+                $this->assertNoStartedSlots($existingTargetSlots, 'Replace target date draft');
+            }
+
             if ($mode === 'REPLACE_SCOPE' && ! $forceReplaceLogged) {
                 $this->assertNoLoggedTasks($existingTargetSlots, 'Replace target date draft');
             }
@@ -705,9 +709,40 @@ final class ScheduleTextSetService
             }
         }
 
+        $nowIst = now('Asia/Kolkata');
+        $modifiedStartedSlots = collect();
+        foreach ($rows as $row) {
+            $refId = $row['ref_id'];
+            if ($refId === null || ! $existingSlots->has($refId)) {
+                continue;
+            }
+            /** @var OcsSlot $existing */
+            $existing = $existingSlots->get($refId);
+            if (! $existing->hasStartedInIst($nowIst)) {
+                continue;
+            }
+            $fieldChanged = (int) $existing->ocs_division_id !== (int) $row['ocs_division_id']
+                || (int) $existing->campus_id !== (int) $row['campus_id']
+                || (int) $existing->building_id !== (int) $row['building_id']
+                || (int) ($existing->room_id ?? 0) !== (int) ($row['room_id'] ?? 0)
+                || (int) ($existing->faculty_id ?? 0) !== (int) ($row['faculty_id'] ?? 0)
+                || trim((string) ($existing->batch_display ?? '')) !== trim((string) ($row['batch_display'] ?? ''))
+                || TaskTypeOption::normalizeCode($existing->task_type) !== TaskTypeOption::normalizeCode($row['task_type'])
+                || substr((string) $existing->start_time, 0, 5) !== substr((string) $row['start_time'], 0, 5)
+                || substr((string) $existing->end_time, 0, 5) !== substr((string) $row['end_time'], 0, 5);
+            if ($fieldChanged) {
+                $modifiedStartedSlots->push($existing);
+            }
+        }
+        $this->assertNoStartedSlots($modifiedStartedSlots, 'Update target date slots');
+
         $unmatchedExisting = $mode === 'REPLACE_SCOPE'
             ? $existingSlots->reject(fn (OcsSlot $slot): bool => isset($matchedExistingIds[$slot->id]))
             : collect();
+
+        if ($mode === 'REPLACE_SCOPE') {
+            $this->assertNoStartedSlots($unmatchedExisting, 'Remove unmatched slots on target date');
+        }
 
         if ($mode === 'REPLACE_SCOPE' && ! $forceReplaceLogged) {
             $this->assertNoLoggedTasks($unmatchedExisting, 'Remove unmatched slots on target date');
@@ -947,6 +982,26 @@ final class ScheduleTextSetService
     /**
      * @param  Collection<int, OcsSlot>  $slots
      */
+    private function assertNoStartedSlots(Collection $slots, string $operationLabel): void
+    {
+        if ($slots->isEmpty()) {
+            return;
+        }
+
+        $nowIst = now('Asia/Kolkata');
+        $startedCount = $slots->filter(
+            static fn (OcsSlot $slot): bool => $slot->hasStartedInIst($nowIst)
+        )->count();
+
+        if ($startedCount > 0) {
+            throw ValidationException::withMessages([
+                'mode' => [
+                    "{$operationLabel} aborted because {$startedCount} slot(s) have already started (IST). Slots can only be edited or deleted before the class starts.",
+                ],
+            ]);
+        }
+    }
+
     private function assertNoLoggedTasks(Collection $slots, string $operationLabel): void
     {
         if ($slots->isEmpty()) {
