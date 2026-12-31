@@ -298,13 +298,6 @@ const WEEKDAY_OPTIONS: Array<{ iso: number; label: string }> = [
   { iso: 7, label: "Sun" },
 ];
 
-const WEEKDAY_PRESETS: Array<{ key: string; label: string; days: number[] }> = [
-  { key: "123", label: "1–3 Mon–Wed", days: [1, 2, 3] },
-  { key: "456", label: "4–6 Thu–Sat", days: [4, 5, 6] },
-  { key: "16", label: "1–6 Mon–Sat", days: [1, 2, 3, 4, 5, 6] },
-  { key: "17", label: "1–7 All", days: [1, 2, 3, 4, 5, 6, 7] },
-];
-
 function computeMatchingDates(fromYmd: string, toYmd: string, weekdays: number[]): { dates: string[]; truncated: boolean; rangeTooWide: boolean } {
   if (!fromYmd || !toYmd || fromYmd > toYmd || weekdays.length === 0) {
     return { dates: [], truncated: false, rangeTooWide: false };
@@ -1256,70 +1249,39 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     />
                   </label>
                 </div>
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                      Select Days (1 = Mon to 7 = Sun)
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {WEEKDAY_PRESETS.map((preset) => {
-                        const isPresetActive =
-                          preset.days.length === multiWeekdays.length &&
-                          preset.days.every((d) => multiWeekdays.includes(d));
-                        return (
-                          <button
-                            key={preset.key}
-                            type="button"
-                            onClick={() => setMultiWeekdays([...preset.days])}
-                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
-                              isPresetActive
-                                ? "bg-[#010440] text-white border-[#010440]"
-                                : "bg-white text-slate-600 border-slate-200 hover:border-[#3B4FBF]/45"
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {WEEKDAY_OPTIONS.map((wd) => {
-                      const active = multiWeekdays.includes(wd.iso);
-                      return (
-                        <button
-                          key={wd.iso}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF]">Days</span>
+                  {WEEKDAY_OPTIONS.map((wd) => {
+                    const active = multiWeekdays.includes(wd.iso);
+                    return (
+                      <label
+                        key={wd.iso}
+                        title={wd.label}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#010440] cursor-pointer select-none"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={active}
+                          onChange={() =>
                             setMultiWeekdays((prev) =>
                               prev.includes(wd.iso)
                                 ? prev.filter((x) => x !== wd.iso)
                                 : [...prev, wd.iso].sort((a, b) => a - b)
                             )
                           }
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold btn-tactile ${
-                            active
-                              ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                              : "bg-white text-slate-600 border-slate-200 hover:border-[#3B4FBF]/45"
-                          }`}
-                        >
-                          <span className="font-mono mr-1">{wd.iso}</span>
-                          {wd.label}
-                        </button>
-                      );
-                    })}
-                    <span className="ml-auto text-[11px] font-semibold text-[#010440] tabular-nums">
-                      {multiDatePreview.rangeTooWide
-                        ? "Max 60 days"
-                        : multiWeekdays.length === 0
-                          ? "Pick day(s)"
-                          : `Days ${multiWeekdays.join(",")} · ${multiDatePreview.dates.length} date(s)${multiDatePreview.truncated ? " (capped at 31)" : ""}`}
-                    </span>
-                  </div>
-                </div>
-                <div className="text-[10px] text-slate-600">
-                  Past dates, locked holidays, approved teacher leaves, and time overlaps are skipped automatically. Only today and upcoming valid dates save as <strong>DRAFT</strong> and show in Faculty DPR right away.
+                          className="w-3.5 h-3.5 accent-[#3B4FBF] rounded cursor-pointer"
+                        />
+                        <span className="font-mono">{wd.iso}</span>
+                      </label>
+                    );
+                  })}
+                  <span className="ml-auto text-[11px] font-semibold text-[#010440] tabular-nums">
+                    {multiDatePreview.rangeTooWide
+                      ? "Max 60 days"
+                      : multiWeekdays.length === 0
+                        ? "Pick day(s)"
+                        : `${multiDatePreview.dates.length} date(s)${multiDatePreview.truncated ? " (max 31)" : ""}`}
+                  </span>
                 </div>
               </div>
             )}
