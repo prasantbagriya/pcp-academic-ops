@@ -33,6 +33,7 @@ import {
 } from "@/lib/firebaseClient";
 import { executeCaptchaToken, loadCaptchaScript } from "@/lib/recaptcha";
 import { defaultRouteForUser } from "@/lib/useAuthGuard";
+import { isCapacitorNativeApp } from "@/lib/nativeBiometric";
 import {
   authenticateWithPasskey,
   isWebAuthnCancelError,
@@ -167,7 +168,11 @@ export default function LoginPage() {
       void fetchClientConfig()
         .then((cfg) => {
           setPasskeySupported(isWebAuthnSupported());
-          initFirebaseClient(cfg.firebase);
+          // Skip eager Web App Check / reCAPTCHA & gtag injection inside native Capacitor WebView
+          // (Firebase initializes lazily only when Phone SMS OTP is actually requested).
+          if (!isCapacitorNativeApp()) {
+            initFirebaseClient(cfg.firebase);
+          }
           if (typeof (cfg as { webauthn_ready?: boolean }).webauthn_ready === "boolean") {
             setWebauthnReady(Boolean((cfg as { webauthn_ready?: boolean }).webauthn_ready));
           }
