@@ -664,8 +664,10 @@ final class SchedulePublicationService
     ): array {
         $facultySummaryQuery = DateFilter::eq(
             FacultyDprTask::query()
+                ->with(['campus:id,code', 'room:id,room_no'])
                 ->where('status', ScheduleStatus::PUBLISHED->value)
-                ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK']),
+                ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
+                ->orderBy('start_time'),
             'schedule_date',
             $scheduleDate,
         );
@@ -707,9 +709,40 @@ final class SchedulePublicationService
             $durationText = DurationFormatter::formatMinutes($totalMins);
             $clashCount = $tasks->filter(fn ($t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
 
+            $dateObj = Carbon::canBeCreatedFromFormat($scheduleDate, 'Y-m-d')
+                ? Carbon::createFromFormat('Y-m-d', $scheduleDate, 'Asia/Kolkata')
+                : null;
+            $dayTag = $dateObj ? "Day {$dateObj->dayOfWeekIso} ({$dateObj->format('D')})" : $scheduleDate;
+            $isNextDayFinal = $scheduleDate === now('Asia/Kolkata')->addDay()->toDateString();
+
+            $slotPreviewLines = [];
+            foreach ($tasks->take(6) as $st) {
+                $tRange = substr((string) $st->start_time, 0, 5).'–'.substr((string) $st->end_time, 0, 5);
+                $tLabel = \App\Models\TaskTypeOption::labelFor($st->task_type);
+                $loc = collect([$st->campus?->code, $st->room?->room_no])->filter()->implode(' ');
+                $dNum = WeeklySlotFrequencyService::formatDayRuleAsNumbers($st->day_rule, $scheduleDate);
+                $slotPreviewLines[] = trim("{$tRange} · {$tLabel}".($loc !== '' ? " · {$loc}" : '')." · Day {$dNum}");
+            }
+            if ($tasks->count() > 6) {
+                $slotPreviewLines[] = '+'.($tasks->count() - 6).' more';
+            }
+
             $changes = [
-                ['field' => 'Release', 'old' => 'Previous / Draft', 'new' => $stageLabel],
+                ['field' => 'Release', 'old' => 'Previous / Draft', 'new' => $isNextDayFinal ? "Next Day Final Plan ({$dayTag})" : $stageLabel],
+                ['field' => 'Day (1–7)', 'old' => '—', 'new' => $dayTag],
                 ['field' => 'Total Schedule', 'old' => '—', 'new' => "{$tasks->count()} tasks ({$durationText})"],
+            ];
+            if ($slotPreviewLines !== []) {
+                $changes[] = [
+                    'field' => 'Plan (Time | Task | Room | Day)',
+                    'old' => '—',
+                    'new' => implode(' ; ', $slotPreviewLines),
+                ];
+            }
+            $changes[] = [
+                'field' => 'Teacher Note',
+                'old' => '—',
+                'new' => TeacherReportPdfService::SCHEDULE_CHANGE_NOTE,
             ];
             if (! empty($changeNotesByFaculty[(int) $facId])) {
                 $changes[] = [

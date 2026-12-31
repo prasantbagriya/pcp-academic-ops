@@ -458,6 +458,7 @@ export interface WeeklySlotFrequency {
   weekdays_iso: number[];
   day_labels: string[];
   short_label: string;
+  day_numbers_label?: string;
   badge_label: string;
   dates: string[];
   week_start: string;
@@ -502,6 +503,7 @@ export interface DprTaskItem {
   start_time: string;
   end_time: string;
   duration_minutes: number;
+  day_code_1_7?: string | null;
   weekly_frequency?: WeeklySlotFrequency | null;
   day_rule?: string;
   status: string;

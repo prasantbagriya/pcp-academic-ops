@@ -160,6 +160,7 @@ final class WeeklySlotFrequencyService
                 'weekdays_iso' => $isoDays,
                 'day_labels' => $dayLabels,
                 'short_label' => $shortLabel,
+                'day_numbers_label' => self::formatIsoDaysNumbers($isoDays),
                 'badge_label' => "{$count}d/wk · {$shortLabel}",
                 'dates' => $matchedDates,
                 'week_start' => $ws,
@@ -212,6 +213,93 @@ final class WeeklySlotFrequencyService
         $flush($start, $prev);
 
         return implode(', ', array_filter($parts));
+    }
+
+    /**
+     * Format ISO weekday numbers (1=Mon..7=Sun) in the Excel DPR 1–7 notation:
+     * [1..6] -> "1–6", [1..7] -> "1–7", [1,2,3] -> "1,2,3", [4,5,6] -> "4,5,6", [1,3,5] -> "1,3,5".
+     *
+     * @param  array<int, int>  $isoDays
+     */
+    public static function formatIsoDaysNumbers(array $isoDays): string
+    {
+        $days = array_values(array_unique(array_filter(array_map('intval', $isoDays), static fn (int $d): bool => $d >= 1 && $d <= 7)));
+        sort($days);
+        if ($days === []) {
+            return '';
+        }
+        if ($days === [1, 2, 3, 4, 5, 6]) {
+            return '1–6';
+        }
+        if ($days === [1, 2, 3, 4, 5, 6, 7]) {
+            return '1–7';
+        }
+
+        return implode(',', $days);
+    }
+
+    /**
+     * Convert a stored day_rule string (e.g. "DAILY", "1,2,3", "4,5,6", "MON,WED,FRI")
+     * into compact 1–7 numeric notation, falling back to the date's ISO weekday.
+     */
+    public static function formatDayRuleAsNumbers(?string $dayRule, ?string $fallbackDate = null): string
+    {
+        $raw = strtoupper(trim((string) $dayRule));
+        if ($raw === 'DAILY' || $raw === 'ALL' || $raw === 'MON-SAT' || $raw === 'MON–SAT') {
+            return '1–6';
+        }
+        if ($raw === 'MON-SUN' || $raw === 'MON–SUN' || $raw === '1-7' || $raw === '1–7') {
+            return '1–7';
+        }
+
+        if ($raw !== '') {
+            $nameToIso = [
+                'MON' => 1, 'MONDAY' => 1,
+                'TUE' => 2, 'TUES' => 2, 'TUESDAY' => 2,
+                'WED' => 3, 'WEDNESDAY' => 3,
+                'THU' => 4, 'THUR' => 4, 'THURS' => 4, 'THURSDAY' => 4,
+                'FRI' => 5, 'FRIDAY' => 5,
+                'SAT' => 6, 'SATURDAY' => 6,
+                'SUN' => 7, 'SUNDAY' => 7,
+            ];
+            $normalized = str_replace(['–', '—', ' '], ['-', '-', ','], $raw);
+            $tokens = array_filter(explode(',', $normalized), static fn (string $t): bool => $t !== '');
+            $isoDays = [];
+            foreach ($tokens as $tok) {
+                if (str_contains($tok, '-')) {
+                    [$a, $b] = array_pad(explode('-', $tok, 2), 2, '');
+                    $start = is_numeric($a) ? (int) $a : ($nameToIso[$a] ?? 0);
+                    $end = is_numeric($b) ? (int) $b : ($nameToIso[$b] ?? 0);
+                    if ($start >= 1 && $start <= 7 && $end >= $start && $end <= 7) {
+                        for ($i = $start; $i <= $end; $i++) {
+                            $isoDays[] = $i;
+                        }
+                    }
+                    continue;
+                }
+                if (is_numeric($tok)) {
+                    $n = (int) $tok;
+                    if ($n >= 1 && $n <= 7) {
+                        $isoDays[] = $n;
+                    }
+                } elseif (isset($nameToIso[$tok])) {
+                    $isoDays[] = $nameToIso[$tok];
+                }
+            }
+            $formatted = self::formatIsoDaysNumbers($isoDays);
+            if ($formatted !== '') {
+                return $formatted;
+            }
+        }
+
+        if ($fallbackDate !== null && Carbon::canBeCreatedFromFormat($fallbackDate, 'Y-m-d')) {
+            $dObj = Carbon::createFromFormat('Y-m-d', $fallbackDate, 'Asia/Kolkata');
+            if ($dObj) {
+                return (string) $dObj->dayOfWeekIso;
+            }
+        }
+
+        return '1–6';
     }
 
     /**

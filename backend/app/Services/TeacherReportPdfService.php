@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\Schema;
 
 final class TeacherReportPdfService
 {
+    public const SCHEDULE_CHANGE_NOTE = 'Note: Schedule mein kuch badlaav (changes) ho sakte hain. Next day ka published plan final hota hai.';
+
     public function __construct(
         private readonly ResolutionWindowService $windowService,
         private readonly DutyHoursCalculatorService $dutyService,
@@ -184,12 +186,12 @@ final class TeacherReportPdfService
             ->orderBy('start_time');
         $weekTasks = DateFilter::range($weekTasksQuery, 'schedule_date', $window['week_start'], $window['week_end'])
             ->get()
-            ->filter(function (FacultyDprTask $t) use ($teacherSelfView, $todayIst, $tomorrowIst): bool {
+            ->filter(function (FacultyDprTask $t) use ($teacherSelfView, $layout, $tomorrowIst): bool {
                 if (! $teacherSelfView) {
                     return true;
                 }
-                $dStr = $t->schedule_date->toDateString();
-                if ($dStr > $tomorrowIst) {
+                // Week Plan shows all PUBLISHED slots across days 1–7 (Mon–Sun); Daily stays capped at tomorrow.
+                if ($layout !== 'timetable_weekly' && $t->schedule_date->toDateString() > $tomorrowIst) {
                     return false;
                 }
 
@@ -212,10 +214,16 @@ final class TeacherReportPdfService
             /** @var FacultyLeave|null $dayLeave */
             $dayLeave = $facultyLeavesByDate->get($dayStr);
 
+            $isoNum = (int) $cursor->dayOfWeekIso;
             $weeklyDays[] = [
                 'date' => $dayStr,
+                'day_num' => $isoNum,
+                'day_heading' => $isoNum.' · '.$cursor->format('D'),
                 'day' => $cursor->format('D, d M'),
                 'short_day' => $cursor->format('D'),
+                'is_today' => $dayStr === $todayIst,
+                'is_tomorrow_final' => $dayStr === $tomorrowIst,
+                'is_tentative' => $dayStr > $tomorrowIst,
                 'tasks_count' => $dayTasks->count(),
                 'held_count' => $heldCount,
                 'scheduled_hours' => round($scheduledMins / 60, 2),
@@ -244,7 +252,7 @@ final class TeacherReportPdfService
             'campuses' => $dayAnalysis['wings_covered'] ?? [],
         ];
 
-        $dailyTimelineItems = $this->buildDailyTimelineItems($dailyTasks, $dayAnalysis['lunch_window'], $faculty);
+        $dailyTimelineItems = $this->buildDailyTimelineItems($dailyTasks, $dayAnalysis['lunch_window'], $faculty, $resolvedTo, $dailyWeeklyFrequency);
         $continuousStretches = $this->detectContinuousStretches($reportableDailyTasks);
         $weeklyRectGrid = $this->buildWeeklyRectangularGrid($faculty, $weekTasks, $weeklyDays, $policy, $resolvedTo);
         $abbreviationLegend = $this->buildAbbreviationLegend($dailyTasks->concat($weekTasks));
@@ -289,9 +297,16 @@ final class TeacherReportPdfService
             ->where('faculty_id', $faculty->id);
         $dailyEodReport = DateFilter::eq($dailyEodQuery, 'schedule_date', $resolvedTo)->first();
 
+        $anchorDayObj = Carbon::createFromFormat('Y-m-d', $resolvedTo, 'Asia/Kolkata');
+
         return [
             'layout' => $layout,
             'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+            'today_ist' => $todayIst,
+            'tomorrow_ist' => $tomorrowIst,
+            'is_tomorrow_final_plan' => $resolvedTo === $tomorrowIst,
+            'schedule_day_num' => $anchorDayObj?->dayOfWeekIso,
+            'teacher_note' => self::SCHEDULE_CHANGE_NOTE,
             'faculty' => $faculty,
             'show_emp_in_pdf' => $showEmpInPdf,
             'logo_data_uri' => $logoDataUri,
@@ -448,10 +463,16 @@ final class TeacherReportPdfService
      * Build chronological daily timetable entries with Lunch Break and Free gap rows inserted cleanly.
      *
      * @param  Collection<int, FacultyDprTask>  $dailyTasks
+     * @param  array<int, array<string, mixed>>  $dailyWeeklyFrequency
      * @return list<array<string, mixed>>
      */
-    private function buildDailyTimelineItems(Collection $dailyTasks, string $lunchWindow, Faculty $faculty): array
-    {
+    private function buildDailyTimelineItems(
+        Collection $dailyTasks,
+        string $lunchWindow,
+        Faculty $faculty,
+        ?string $scheduleDate = null,
+        array $dailyWeeklyFrequency = [],
+    ): array {
         $items = [];
         $hasExplicitLunchTask = $dailyTasks->contains(fn (FacultyDprTask $t): bool => $t->task_type === 'LUNCH_BREAK');
         $facultySubjectNorm = strtolower(trim((string) ($faculty->subject ?? '')));
@@ -479,11 +500,21 @@ final class TeacherReportPdfService
                 ? $t->last_published_changed_at->copy()->setTimezone('Asia/Kolkata')->format('h:i A').' IST'
                 : null;
 
+            $taskDateStr = $scheduleDate ?? $t->schedule_date?->toDateString();
+            $dayNumbersLabel = WeeklySlotFrequencyService::formatDayRuleAsNumbers(
+                $t->day_rule,
+                $taskDateStr,
+            );
+            if (($t->day_rule === null || trim((string) $t->day_rule) === '') && isset($dailyWeeklyFrequency[(int) $t->id]['day_numbers_label'])) {
+                $dayNumbersLabel = (string) $dailyWeeklyFrequency[(int) $t->id]['day_numbers_label'];
+            }
+
             $items[] = [
                 'kind' => 'TASK',
                 'start_time' => substr((string) $t->start_time, 0, 5),
                 'end_time' => substr((string) $t->end_time, 0, 5),
                 'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                'day_numbers_label' => $dayNumbersLabel,
                 'campus_code' => $t->campus?->code,
                 'credit_campus_code' => $t->creditCampus?->code,
                 'building_code' => $t->building?->code,
@@ -791,6 +822,7 @@ final class TeacherReportPdfService
                 'task_type' => $t->task_type,
                 'task_label' => TaskTypeOption::labelFor($t->task_type),
                 'task_color' => TaskTypeOption::colorFor($t->task_type),
+                'day_numbers_label' => WeeklySlotFrequencyService::formatDayRuleAsNumbers($t->day_rule, $dStr),
             ];
         }
 
@@ -828,6 +860,7 @@ final class TeacherReportPdfService
             'wings' => $dutyWeekTasks->pluck('campus.code')->filter()->unique()->values()->all(),
             'total_tasks' => $dutyWeekTasks->count(),
             'total_scheduled_hours' => round(CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dutyWeekTasks) / 60, 2),
+            'teacher_note' => self::SCHEDULE_CHANGE_NOTE,
         ];
     }
 

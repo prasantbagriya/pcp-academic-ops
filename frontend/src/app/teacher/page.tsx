@@ -83,6 +83,9 @@ interface TeacherScheduleResponse {
   today_ist?: string;
   tomorrow_ist?: string;
   is_tomorrow_preview?: boolean;
+  is_tomorrow_final_plan?: boolean;
+  schedule_day_num?: number | null;
+  teacher_note?: string;
   future_locked?: boolean;
   is_teacher_owner: boolean;
   teacher_dsp_plans?: Array<{
@@ -152,8 +155,13 @@ interface TeacherScheduleResponse {
 interface WeeklyRectGridData {
   days: Array<{
     date: string;
+    day_num?: number;
+    day_heading?: string;
     day: string;
     short_day: string;
+    is_today?: boolean;
+    is_tomorrow_final?: boolean;
+    is_tentative?: boolean;
     tasks_count: number;
     scheduled_hours: number;
   }>;
@@ -180,6 +188,7 @@ interface WeeklyRectGridData {
             task_type: string;
             task_label: string;
             task_color: string | null;
+            day_numbers_label?: string;
           }>
         >;
       }
@@ -188,6 +197,7 @@ interface WeeklyRectGridData {
   wings: string[];
   total_tasks: number;
   total_scheduled_hours: number;
+  teacher_note?: string;
 }
 
 interface DraftEodEntry {
@@ -1504,7 +1514,10 @@ export default function TeacherPortalPage() {
                 {schedule.is_tomorrow_preview && (
                   <div className="card-clean rounded-xl px-4 py-2.5 bg-[#EEF2FF]/70 border border-[#3B4FBF]/30 text-xs text-[#010440] flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      <strong>Tomorrow ({schedule.schedule_date}) · Published Schedule (Read-Only)</strong>{" "}
+                      <strong>
+                        Next Day Final Plan ({schedule.schedule_date}
+                        {schedule.schedule_day_num ? ` · Day ${schedule.schedule_day_num}` : ""})
+                      </strong>{" "}
                       — Only published classes &amp; breaks are shown. Floor logs, EOD, and Resolutions activate on {schedule.schedule_date}.
                     </span>
                   </div>
@@ -1806,36 +1819,46 @@ export default function TeacherPortalPage() {
                   </div>
                 )}
 
-                <div className="card-clean rounded-xl px-3.5 py-2.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="inline-flex items-center gap-1.5 font-semibold text-[#010440]">
-                    <span>Daily Timetable</span>
-                    <InfoHint text="Submit EOD Topic or Resolution after each slot's end time." />
-                    <span className="tabular-nums text-[11px] text-slate-500 font-normal">
-                      · {schedule.tasks.length} slots
-                    </span>
-                  </div>
-                  {schedule.faculty && !schedule.future_locked && (
-                    <div className="no-print flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handlePdfDownload("timetable_daily")}
-                        title="Download 1-page printable rectangular Daily Timetable PDF"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold whitespace-nowrap btn-tactile"
-                      >
-                        <Download className="w-3 h-3" />
-                        Day PDF
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handlePdfDownload("full")}
-                        title="Download Complete DPR, Notices & Resolution Audit PDF"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
-                      >
-                        <Download className="w-3 h-3 text-[#3B4FBF]" />
-                        Full PDF
-                      </button>
+                <div className="card-clean rounded-xl px-3.5 py-2.5 bg-white space-y-1.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 font-semibold text-[#010440]">
+                      <span>
+                        Daily Timetable
+                        {schedule.schedule_day_num ? ` · Day ${schedule.schedule_day_num}` : ""}
+                      </span>
+                      <InfoHint text="Submit EOD Topic or Resolution after each slot's end time. Day codes: 1=Mon to 7=Sun." />
+                      <span className="tabular-nums text-[11px] text-slate-500 font-normal">
+                        · {schedule.tasks.length} slots
+                      </span>
                     </div>
-                  )}
+                    {schedule.faculty && !schedule.future_locked && (
+                      <div className="no-print flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handlePdfDownload("timetable_daily")}
+                          title="Download 1-page printable rectangular Daily Timetable PDF"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold whitespace-nowrap btn-tactile"
+                        >
+                          <Download className="w-3 h-3" />
+                          Day PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handlePdfDownload("full")}
+                          title="Download Complete DPR, Notices & Resolution Audit PDF"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                        >
+                          <Download className="w-3 h-3 text-[#3B4FBF]" />
+                          Full PDF
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-600 bg-[#F6F8FA] border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+                    <strong className="text-[#010440]">Teacher Note:</strong>{" "}
+                    {schedule.teacher_note ||
+                      "Schedule mein kuch badlaav (changes) ho sakte hain. Next day ka published plan final hota hai."}
+                  </div>
                 </div>
 
                 {/* Mobile App Timeline Feed (Zero horizontal scroll needed on mobile phones) */}
@@ -1870,6 +1893,14 @@ export default function TeacherPortalPage() {
                             <span className="text-[10px] font-normal text-slate-500">
                               ({t.duration_minutes}m)
                             </span>
+                            {!isBreak && t.day_code_1_7 && (
+                              <span
+                                title="Days (1=Mon to 7=Sun)"
+                                className="px-1.5 py-0.5 rounded-md bg-[#3B4FBF]/10 text-[#3B4FBF] text-[10px] font-bold tabular-nums"
+                              >
+                                Day {t.day_code_1_7}
+                              </span>
+                            )}
                             {t.weekly_frequency?.badge_label && (
                               <span
                                 title={`Week ${t.weekly_frequency.week_start} to ${t.weekly_frequency.week_end}: ${t.weekly_frequency.dates.join(", ")}`}
@@ -2041,6 +2072,7 @@ export default function TeacherPortalPage() {
                         <th className="px-2.5 py-2 whitespace-nowrap">Time</th>
                         <th className="px-2.5 py-2">Location</th>
                         <th className="px-2.5 py-2">Task &amp; Batch</th>
+                        <th className="px-2.5 py-2 text-center whitespace-nowrap">Day (1–7)</th>
                         <th className="px-2.5 py-2">Floor Status</th>
                         <th className="px-2.5 py-2">EOD Summary</th>
                         <th className="px-2.5 py-2">Resolution</th>
@@ -2150,6 +2182,19 @@ export default function TeacherPortalPage() {
                                   )
                                 )}
                               </div>
+                            </td>
+
+                            <td className="px-2.5 py-2 text-center whitespace-nowrap">
+                              {isBreak ? (
+                                <span className="text-slate-300">—</span>
+                              ) : (
+                                <span
+                                  title="1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat, 7=Sun"
+                                  className="inline-flex px-1.5 py-0.5 rounded-md bg-[#3B4FBF]/[0.08] text-[#3B4FBF] text-[11px] font-bold tabular-nums"
+                                >
+                                  {t.day_code_1_7 || t.weekly_frequency?.day_numbers_label || "—"}
+                                </span>
+                              )}
                             </td>
 
                             <td className="px-3 py-2 whitespace-nowrap">
@@ -2739,6 +2784,18 @@ export default function TeacherPortalPage() {
                 </div>
               </div>
 
+              <div className="px-4 py-2 bg-[#F6F8FA]/60 border-b border-slate-200 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong className="text-[#010440]">Teacher Note:</strong>{" "}
+                  {weeklyGrid?.teacher_note ||
+                    schedule?.teacher_note ||
+                    "Schedule mein kuch badlaav (changes) ho sakte hain. Next day ka published plan final hota hai."}
+                </span>
+                <span className="text-[10px] font-semibold text-[#4B71BF] whitespace-nowrap">
+                  1=Mon · 2=Tue · 3=Wed · 4=Thu · 5=Fri · 6=Sat · 7=Sun
+                </span>
+              </div>
+
               {!weeklyGrid || weeklyGrid.rows.length === 0 ? (
                 <div className="p-10 text-center text-xs text-slate-500">
                   No scheduled classes found across this Monday–Sunday week ({schedule?.window?.week_label || date}).
@@ -2758,7 +2815,19 @@ export default function TeacherPortalPage() {
                               day.date === date ? "bg-[#010440]" : ""
                             }`}
                           >
-                            <div className="font-bold">{day.short_day}</div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="font-bold">{day.day_heading || day.short_day}</span>
+                              {day.is_tomorrow_final && (
+                                <span className="px-1 py-0.2 rounded bg-[#99A637] text-[#010440] text-[9px] font-bold leading-tight">
+                                  FINAL
+                                </span>
+                              )}
+                              {!day.is_tomorrow_final && day.is_tentative && (
+                                <span className="px-1 py-0.2 rounded bg-amber-200 text-amber-950 text-[9px] font-bold leading-tight">
+                                  PLAN
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[10px] font-normal text-slate-200">
                               {day.date} · {day.tasks_count} cl ({formatDurationHours(day.scheduled_hours)})
                             </div>
@@ -2815,23 +2884,22 @@ export default function TeacherPortalPage() {
                                             className="p-1.5 rounded-lg border text-[#010440]"
                                           >
                                             <div className="font-bold text-[11px] truncate">
-                                              {item.subject || item.task_label}
+                                              {item.task_label}
+                                              {item.subject ? ` · ${item.subject}` : ""}
+                                            </div>
+                                            <div className="text-[10px] font-semibold text-[#3B4FBF] truncate">
+                                              {[
+                                                item.campus_code,
+                                                item.room_no || item.building_code,
+                                              ]
+                                                .filter(Boolean)
+                                                .join(" · ") || "—"}
                                             </div>
                                             {item.batch_display && (
                                               <div className="text-[10px] font-medium text-slate-700 truncate">
                                                 {item.batch_display}
                                               </div>
                                             )}
-                                            <div className="text-[10px] text-slate-600 truncate">
-                                              {[
-                                                item.campus_code,
-                                                item.building_code,
-                                                item.room_no,
-                                                item.floor_label,
-                                              ]
-                                                .filter(Boolean)
-                                                .join(" · ")}
-                                            </div>
                                           </div>
                                         );
                                       })}

@@ -231,4 +231,82 @@ final class WeeklySlotFrequencyTest extends TestCase
         $this->assertSame('1d/wk · Mon', $tTask['weekly_frequency']['badge_label']);
         $this->assertSame(['2027-01-04'], $tTask['weekly_frequency']['dates']);
     }
+
+    public function test_teacher_weekly_grid_shows_full_published_week_with_1_to_7_days_and_change_note(): void
+    {
+        $this->assertSame('1–6', WeeklySlotFrequencyService::formatIsoDaysNumbers([1, 2, 3, 4, 5, 6]));
+        $this->assertSame('1–7', WeeklySlotFrequencyService::formatIsoDaysNumbers([1, 2, 3, 4, 5, 6, 7]));
+        $this->assertSame('1,2,3', WeeklySlotFrequencyService::formatDayRuleAsNumbers('1,2,3'));
+        $this->assertSame('4,5,6', WeeklySlotFrequencyService::formatDayRuleAsNumbers('4,5,6'));
+        $this->assertSame('1,3,5', WeeklySlotFrequencyService::formatDayRuleAsNumbers('MON,WED,FRI'));
+        $this->assertSame('1–6', WeeklySlotFrequencyService::formatDayRuleAsNumbers('DAILY'));
+
+        // Mon (today, 2027-01-04), Tue (tomorrow FINAL, 2027-01-05), Fri (planned PUBLISHED, 2027-01-08), Sat (DRAFT hidden, 2027-01-09)
+        foreach ([
+            ['2027-01-04', ScheduleStatus::PUBLISHED->value, '1,2,3'],
+            ['2027-01-05', ScheduleStatus::PUBLISHED->value, '1,2,3'],
+            ['2027-01-08', ScheduleStatus::PUBLISHED->value, '4,5,6'],
+            ['2027-01-09', ScheduleStatus::DRAFT->value, '4,5,6'],
+        ] as [$d, $st, $rule]) {
+            FacultyDprTask::query()->create([
+                'schedule_date' => $d,
+                'faculty_id' => $this->faculty->id,
+                'campus_id' => $this->campus->id,
+                'credit_campus_id' => $this->campus->id,
+                'building_id' => $this->building->id,
+                'room_id' => $this->room->id,
+                'batch_display' => 'NEET-A',
+                'subject' => 'Physics',
+                'task_type' => 'OFFLINE_CLASS',
+                'day_rule' => $rule,
+                'start_time' => '09:00:00',
+                'end_time' => '10:20:00',
+                'duration_minutes' => 80,
+                'status' => $st,
+                'source' => 'MANUAL_DPR',
+            ]);
+        }
+
+        Sanctum::actingAs($this->teacher);
+
+        // Daily view for tomorrow is labeled Next Day Final Plan with day_code_1_7 and teacher_note
+        $tomorrowRes = $this->getJson('/api/v1/teacher/schedule?date=2027-01-05')->assertOk();
+        $tomorrowRes->assertJsonPath('data.is_tomorrow_final_plan', true)
+            ->assertJsonPath('data.schedule_day_num', 2)
+            ->assertJsonPath('data.teacher_note', TeacherReportPdfService::SCHEDULE_CHANGE_NOTE)
+            ->assertJsonPath('data.tasks.0.day_code_1_7', '1,2,3');
+
+        // Week Plan exposes all PUBLISHED slots across days 1–6 (Mon–Sat), hides DRAFT Sat
+        $gridRes = $this->getJson('/api/v1/teacher/weekly-grid?date=2027-01-04')->assertOk();
+        $gridRes->assertJsonPath('data.teacher_note', TeacherReportPdfService::SCHEDULE_CHANGE_NOTE)
+            ->assertJsonPath('data.weekly_rect_grid.total_tasks', 3);
+
+        $days = collect($gridRes->json('data.weekly_rect_grid.days'));
+        $tue = $days->firstWhere('date', '2027-01-05');
+        $fri = $days->firstWhere('date', '2027-01-08');
+        $sat = $days->firstWhere('date', '2027-01-09');
+        $this->assertSame('2 · Tue', $tue['day_heading']);
+        $this->assertTrue((bool) $tue['is_tomorrow_final']);
+        $this->assertSame('5 · Fri', $fri['day_heading']);
+        $this->assertTrue((bool) $fri['is_tentative']);
+        $this->assertSame(0, (int) $sat['tasks_count']);
+
+        // Blade templates render Excel-style DPR columns, 1–7 headings, FINAL/PLAN tags, and Teacher Note
+        $dailyData = app(TeacherReportPdfService::class)->buildReportData($this->faculty, '2027-01-05', null, null, true, 'timetable_daily');
+        $dailyHtml = view('pdf.teacher_timetable_rect', $dailyData)->render();
+        $this->assertStringContainsString('Next Day Final Plan', $dailyHtml);
+        $this->assertStringContainsString('Day (1–7)', $dailyHtml);
+        $this->assertStringContainsString('Room No.', $dailyHtml);
+        $this->assertStringContainsString('Status @ EOD', $dailyHtml);
+        $this->assertStringContainsString('1,2,3', $dailyHtml);
+        $this->assertStringContainsString('Teacher Note:', $dailyHtml);
+
+        $weeklyData = app(TeacherReportPdfService::class)->buildReportData($this->faculty, '2027-01-04', null, null, true, 'timetable_weekly');
+        $weeklyHtml = view('pdf.teacher_timetable_rect', $weeklyData)->render();
+        $this->assertStringContainsString('1 · Mon', $weeklyHtml);
+        $this->assertStringContainsString('2 · Tue', $weeklyHtml);
+        $this->assertStringContainsString('FINAL', $weeklyHtml);
+        $this->assertStringContainsString('PLAN', $weeklyHtml);
+        $this->assertStringContainsString('Teacher Note:', $weeklyHtml);
+    }
 }

@@ -287,6 +287,9 @@ final class TeacherPortalController extends Controller
                 'today_ist' => $todayIst,
                 'tomorrow_ist' => $tomorrowIst,
                 'is_tomorrow_preview' => $isTomorrowPreview,
+                'is_tomorrow_final_plan' => $isTomorrowPreview,
+                'schedule_day_num' => Carbon::createFromFormat('Y-m-d', $date, 'Asia/Kolkata')?->dayOfWeekIso,
+                'teacher_note' => TeacherReportPdfService::SCHEDULE_CHANGE_NOTE,
                 'future_locked' => false,
                 'is_teacher_owner' => $isOwnerTeacher,
                 'teacher_dsp_plans' => $teacherDspPlans,
@@ -323,6 +326,9 @@ final class TeacherPortalController extends Controller
                     );
                     $slotCompleted = $nowIst->greaterThanOrEqualTo($taskEndAt);
                     $isBreakTask = CrossWingBreakAnalysisService::isBreakSlot($t->task_type);
+                    $dayCode17 = $isBreakTask
+                        ? null
+                        : \App\Services\WeeklySlotFrequencyService::formatDayRuleAsNumbers($t->day_rule, $date);
                     $isSubstituteDuty = $t->faculty_id !== $faculty->id
                         && ($t->substitute_faculty_id === $faculty->id || $t->monitoringLog?->substitute_faculty_id === $faculty->id);
                     $rowLeave = $t->faculty_id !== null && ! $isBreakTask
@@ -378,6 +384,7 @@ final class TeacherPortalController extends Controller
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
                         'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                        'day_code_1_7' => $dayCode17,
                         'weekly_frequency' => $weeklyFreqByTask[(int) $t->id] ?? null,
                         'status' => $t->status->value,
                         'published_at' => $t->published_at?->toIso8601String(),
@@ -1085,6 +1092,9 @@ final class TeacherPortalController extends Controller
             'success' => true,
             'data' => [
                 'date' => $date,
+                'today_ist' => $data['today_ist'],
+                'tomorrow_ist' => $data['tomorrow_ist'],
+                'teacher_note' => $data['teacher_note'],
                 'window' => $data['window'],
                 'weekly_rect_grid' => $data['weekly_rect_grid'],
                 'daily_timeline_items' => $data['daily_timeline_items'],

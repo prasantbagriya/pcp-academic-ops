@@ -190,10 +190,15 @@
                                 · EMP: {{ $faculty->emp_code }}
                             @endif
                             · Home Wing: {{ $faculty->homeCampus?->code ?: '—' }}
-                            · {{ $layout === 'timetable_weekly' ? 'Week: '.$window['week_label'] : 'Date: '.$date.' ('.$window['day_name'].')' }}
+                            · {{ $layout === 'timetable_weekly' ? 'Week (Days 1–7): '.$window['week_label'] : 'Date: '.$date.' (Day '.($schedule_day_num ?? '—').' · '.$window['day_name'].')' }}
                         </div>
                     </td>
                     <td style="text-align: right;">
+                        @if($layout !== 'timetable_weekly' && !empty($is_tomorrow_final_plan))
+                            <span class="meta-pill" style="background:#99a637;color:#010440;">
+                                Next Day Final Plan
+                            </span>
+                        @endif
                         <span class="meta-pill">
                             Norm: {{ \App\Support\DurationFormatter::formatMinutes($daily_summary['norm_minutes'] ?? $faculty->min_daily_duty_minutes ?? 480) }}
                         </span>
@@ -221,7 +226,13 @@
                         @foreach (($grid['days'] ?? []) as $day)
                             @php($wMeta = collect($weekly_days ?? [])->firstWhere('date', $day['date']))
                             <th style="width: {{ round(87 / max(1, count($grid['days'] ?? [])), 2) }}%;">
-                                {{ $day['short_day'] }}<br />
+                                {{ $day['day_heading'] ?? $day['short_day'] }}
+                                @if(!empty($day['is_tomorrow_final']))
+                                    <span style="display:inline-block;margin-left:2px;padding:0 3px;background:#99a637;color:#010440;border-radius:2px;font-size:5.6px;font-weight:bold;">FINAL</span>
+                                @elseif(!empty($day['is_tentative']))
+                                    <span style="display:inline-block;margin-left:2px;padding:0 3px;background:#fef3c7;color:#78350f;border-radius:2px;font-size:5.6px;font-weight:bold;">PLAN</span>
+                                @endif
+                                <br />
                                 <span style="font-weight:normal;font-size:6.2px;color:#e2e8f0;">
                                     {{ $day['date'] }} · {{ $day['tasks_count'] }}p
                                     @if(!empty($wMeta['on_leave']))
@@ -325,77 +336,82 @@
                 </div>
             @endif
 
+            <div style="background:#f8fafc;border-bottom:1px solid #cbd5e1;color:#334155;padding:4px 12px;font-size:7.4px;">
+                <strong>Teacher Note:</strong> {{ $teacher_note ?? 'Schedule mein kuch badlaav (changes) ho sakte hain. Next day ka published plan final hota hai.' }}
+            </div>
+
             <table class="rect-grid">
                 <thead>
                     <tr>
-                        <th style="width: 15%;">Time Window</th>
-                        <th style="width: 22%;">Wing · Bldg · Room</th>
-                        <th style="width: 22%;">Batch &amp; Class</th>
-                        <th style="width: 22%;">Task &amp; Details</th>
-                        <th style="width: 19%;">Status / Credit</th>
+                        <th style="width: 13%;">Time</th>
+                        <th style="width: 13%;">Task</th>
+                        <th style="width: 8%;">Campus</th>
+                        <th style="width: 11%;">Room No.</th>
+                        <th style="width: 8%;">Day (1–7)</th>
+                        <th style="width: 18%;">Batch / Class</th>
+                        <th style="width: 14%;">Status @ EOD</th>
+                        <th style="width: 15%;">Details</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse (($daily_timeline_items ?? []) as $item)
                         @if ($item['kind'] === 'LUNCH_BREAK')
                             <tr class="lunch-row">
-                                <td colspan="5">
+                                <td colspan="8">
                                     {{ $item['label'] }} · {{ $item['start_time'] }}–{{ $item['end_time'] }} ({{ $item['duration_minutes'] }} min)
                                 </td>
                             </tr>
                         @elseif ($item['kind'] === 'FREE')
                             <tr class="free-row">
-                                <td style="white-space:nowrap;">{{ $item['start_time'] }}–{{ $item['end_time'] }} ({{ $item['duration_minutes'] }} min)</td>
-                                <td colspan="4">Free</td>
+                                <td style="white-space:nowrap;">{{ $item['start_time'] }}–{{ $item['end_time'] }} ({{ $item['duration_minutes'] }}m)</td>
+                                <td colspan="7">Free</td>
                             </tr>
                         @else
                             <tr>
                                 <td style="font-weight:bold;background:#f8fafc;white-space:nowrap;">
                                     {{ $item['start_time'] }}–{{ $item['end_time'] }}<br />
-                                    <span style="font-weight:normal;font-size:7.5px;color:#475569;">({{ $item['duration_minutes'] }} min)</span>
-                                </td>
-                                <td>
-                                    <strong>{{ $item['campus_code'] ?: '—' }}</strong>
-                                    {{ $item['building_code'] ? ' · '.$item['building_code'] : '' }}
-                                    {{ $item['room_no'] ? ' · '.$item['room_no'] : '' }}
-                                    @if(!empty($item['floor_label']))
-                                        <br /><span style="font-size:7.5px;color:#4b71bf;">{{ $item['floor_label'] }}</span>
-                                    @endif
-                                    @if(!empty($item['credit_campus_code']) && $item['credit_campus_code'] !== $item['campus_code'])
-                                        <br /><span class="badge">Exec Wing: {{ $item['credit_campus_code'] }}</span>
-                                    @endif
-                                </td>
-                                <td>
-                                    <strong>{{ $item['batch_display'] ?: ($item['short_class_label'] ?: '—') }}</strong>
-                                    @if(!empty($item['short_class_label']) && $item['batch_display'] !== $item['short_class_label'])
-                                        <br /><span style="font-size:7.5px;color:#475569;">{{ $item['short_class_label'] }}</span>
-                                    @endif
-                                    @if(!empty($item['coordinator_name']) || !empty($item['coordinator_phone']))
-                                        <br /><span style="font-size:7.2px;color:#475569;">Coord: {{ collect([$item['coordinator_name'], $item['coordinator_phone']])->filter()->implode(' · ') }}</span>
-                                    @endif
+                                    <span style="font-weight:normal;font-size:6.6px;color:#475569;">({{ $item['duration_minutes'] }} min)</span>
                                 </td>
                                 <td @if(!empty($item['task_color'])) style="background: {{ $item['task_color'] }};" @endif>
                                     <span class="badge">{{ $item['task_label'] }}</span>
                                     @if(!empty($item['show_subject']) && !empty($item['subject']))
-                                        <strong>{{ $item['subject'] }}</strong>
+                                        <div style="font-size:6.8px;font-weight:bold;margin-top:1px;">{{ $item['subject'] }}</div>
                                     @endif
                                     @if(!empty($item['is_self_study']))
                                         <span class="badge">Self-Study</span>
-                                    @endif
-                                    @if(!empty($item['topic_name']))
-                                        <div style="font-size:7.5px;color:#1e293b;margin-top:2px;">Topic: {{ $item['topic_name'] }}</div>
-                                    @endif
-                                    @if(!empty($item['substitute_faculty_code']))
-                                        <div style="font-size:7.5px;color:#334155;margin-top:1px;">Sub: {{ $item['substitute_faculty_code'] }}</div>
                                     @endif
                                     @if(!empty($item['has_clash']))
                                         <span class="badge" style="background:#ffe4e6;border-color:#f43f5e;color:#881337;">CLASH</span>
                                     @endif
                                 </td>
+                                <td style="font-weight:bold;">
+                                    {{ $item['campus_code'] ?: '—' }}
+                                    @if(!empty($item['credit_campus_code']) && $item['credit_campus_code'] !== $item['campus_code'])
+                                        <br /><span style="font-size:6.2px;font-weight:normal;color:#4b71bf;">Exec: {{ $item['credit_campus_code'] }}</span>
+                                    @endif
+                                </td>
+                                <td>
+                                    <strong>{{ $item['room_no'] ?: ($item['building_code'] ?: '—') }}</strong>
+                                    @if(!empty($item['floor_label']))
+                                        <br /><span style="font-size:6.4px;color:#4b71bf;">{{ $item['floor_label'] }}</span>
+                                    @endif
+                                </td>
+                                <td style="font-weight:bold;text-align:center;color:#3b4fbf;">
+                                    {{ $item['day_numbers_label'] ?? ($schedule_day_num ?? '—') }}
+                                </td>
+                                <td>
+                                    <strong>{{ $item['batch_display'] ?: ($item['short_class_label'] ?: '—') }}</strong>
+                                    @if(!empty($item['short_class_label']) && $item['batch_display'] !== $item['short_class_label'])
+                                        <br /><span style="font-size:6.5px;color:#475569;">{{ $item['short_class_label'] }}</span>
+                                    @endif
+                                    @if(!empty($item['coordinator_name']) || !empty($item['coordinator_phone']))
+                                        <br /><span style="font-size:6.2px;color:#475569;">{{ collect([$item['coordinator_name'], $item['coordinator_phone']])->filter()->implode(' · ') }}</span>
+                                    @endif
+                                </td>
                                 <td>
                                     @if(!empty($item['monitoring_status']))
                                         <span class="badge">{{ $item['monitoring_status'] }} ({{ $item['credit_minutes'] }}m)</span>
-                                        <br /><span style="font-size:7.5px;color:#475569;">In {{ $item['actual_in_time'] ?: '—' }} · Out {{ $item['actual_out_time'] ?: '—' }}</span>
+                                        <br /><span style="font-size:6.5px;color:#475569;">In {{ $item['actual_in_time'] ?: '—' }} · Out {{ $item['actual_out_time'] ?: '—' }}</span>
                                     @else
                                         <span class="badge">{{ $item['schedule_status'] }}</span>
                                     @endif
@@ -403,11 +419,22 @@
                                         <br /><span class="badge" style="background:#fef3c7;border-color:#d97706;color:#92400e;margin-top:2px;">&#9888; Edited {{ $item['changed_at_ist'] }}</span>
                                     @endif
                                 </td>
+                                <td>
+                                    @if(!empty($item['topic_name']))
+                                        <div style="font-size:6.8px;color:#1e293b;">{{ $item['topic_name'] }}</div>
+                                    @endif
+                                    @if(!empty($item['substitute_faculty_code']))
+                                        <div style="font-size:6.8px;color:#334155;">Sub: {{ $item['substitute_faculty_code'] }}</div>
+                                    @endif
+                                    @if(empty($item['topic_name']) && empty($item['substitute_faculty_code']))
+                                        <span style="color:#cbd5e1;">—</span>
+                                    @endif
+                                </td>
                             </tr>
                         @endif
                     @empty
                         <tr>
-                            <td colspan="5" style="text-align:center;padding:18px;color:#64748b;">
+                            <td colspan="8" style="text-align:center;padding:18px;color:#64748b;">
                                 No scheduled classes found for {{ $date }}.
                             </td>
                         </tr>
@@ -416,11 +443,18 @@
             </table>
         @endif
 
-        @if(!empty($abbreviation_legend))
-            <div class="legend-bar">
-                <strong>Legend:</strong> {{ implode(' · ', $abbreviation_legend) }}
+        @if ($layout === 'timetable_weekly')
+            <div style="background:#f8fafc;border-top:0.8px solid #cbd5e1;color:#334155;padding:4px 12px;font-size:7.2px;">
+                <strong>Teacher Note:</strong> {{ $teacher_note ?? 'Schedule mein kuch badlaav (changes) ho sakte hain. Next day ka published plan final hota hai.' }}
             </div>
         @endif
+
+        <div class="legend-bar">
+            <strong>Days (1–7):</strong> 1=Mon · 2=Tue · 3=Wed · 4=Thu · 5=Fri · 6=Sat · 7=Sun
+            @if(!empty($abbreviation_legend))
+                <br /><strong>Legend:</strong> {{ implode(' · ', $abbreviation_legend) }}
+            @endif
+        </div>
 
         <div class="rect-footer">
             <strong>Generated:</strong> {{ $generated_at }} ·

@@ -19,6 +19,10 @@ interface NativeBiometricPlugin {
   }): Promise<void>;
 }
 
+export type CapacitorListenerHandle = {
+  remove: () => Promise<void> | void;
+};
+
 interface CapacitorBridge {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
@@ -28,7 +32,7 @@ interface CapacitorBridge {
       addListener?: (
         event: string,
         cb: (state: { isActive: boolean }) => void
-      ) => Promise<{ remove: () => void }>;
+      ) => CapacitorListenerHandle | Promise<CapacitorListenerHandle>;
     };
   };
 }
@@ -112,12 +116,16 @@ export async function promptNativeBiometricUnlock(reason: string): Promise<boole
 
 export function isMobileBiometricLockEnabled(userId?: number): boolean {
   if (typeof window === "undefined") return false;
-  if (window.localStorage.getItem(MOBILE_BIO_LOCK_KEY) !== "1") return false;
-  if (userId !== undefined) {
-    const savedId = window.localStorage.getItem(MOBILE_BIO_LOCK_USER_KEY);
-    return savedId === String(userId);
+  try {
+    if (window.localStorage.getItem(MOBILE_BIO_LOCK_KEY) !== "1") return false;
+    if (userId !== undefined) {
+      const savedId = window.localStorage.getItem(MOBILE_BIO_LOCK_USER_KEY);
+      return savedId === String(userId);
+    }
+    return true;
+  } catch {
+    return false;
   }
-  return true;
 }
 
 export function setMobileBiometricLockEnabled(enabled: boolean, userId?: number): void {

@@ -8,6 +8,7 @@ import {
   getNativeBiometricPlugin,
   isMobileBiometricLockEnabled,
   promptNativeBiometricUnlock,
+  type CapacitorListenerHandle,
 } from "@/lib/nativeBiometric";
 
 const RELOCK_BACKGROUND_MS = 15_000;
@@ -109,24 +110,52 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
 
     document.addEventListener("visibilitychange", onVisibility);
 
+    let cancelled = false;
     let removeCapListener: (() => void) | null = null;
-    const capApp = getCapacitorAppPlugin();
-    if (capApp?.addListener) {
-      void capApp
-        .addListener("appStateChange", (state) => {
-          if (!state.isActive) {
+    try {
+      const capApp = getCapacitorAppPlugin();
+      if (typeof capApp?.addListener === "function") {
+        // Capacitor's injected window.Capacitor.Plugins.App.addListener returns
+        // { remove } synchronously (unlike the Promise-wrapped @capacitor/app import).
+        const attachCleanup = (handle: CapacitorListenerHandle | null | undefined) => {
+          if (!handle || typeof handle.remove !== "function") return;
+          const cleanup = () => {
+            try {
+              void Promise.resolve(handle.remove()).catch(() => {});
+            } catch {
+              // ignore bridge teardown errors
+            }
+          };
+          if (cancelled) {
+            cleanup();
+          } else {
+            removeCapListener = cleanup;
+          }
+        };
+        const handleOrPromise = capApp.addListener("appStateChange", (state) => {
+          if (!state?.isActive) {
             handleBackground();
           } else {
             handleForeground();
           }
-        })
-        .then((handle) => {
-          removeCapListener = () => handle.remove();
-        })
-        .catch(() => {});
+        });
+        if (
+          handleOrPromise &&
+          typeof (handleOrPromise as Promise<CapacitorListenerHandle>).then === "function"
+        ) {
+          void (handleOrPromise as Promise<CapacitorListenerHandle>)
+            .then(attachCleanup)
+            .catch(() => {});
+        } else {
+          attachCleanup(handleOrPromise as CapacitorListenerHandle);
+        }
+      }
+    } catch {
+      // Never let a native bridge listener error crash the root layout
     }
 
     return () => {
+      cancelled = true;
       document.removeEventListener("visibilitychange", onVisibility);
       removeCapListener?.();
     };

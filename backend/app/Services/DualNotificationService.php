@@ -33,6 +33,16 @@ final class DualNotificationService
         array $changes = [],
     ): array {
         $durationText = DurationFormatter::formatMinutes($totalMinutes);
+        $dateObj = \Carbon\Carbon::canBeCreatedFromFormat($scheduleDate, 'Y-m-d')
+            ? \Carbon\Carbon::createFromFormat('Y-m-d', $scheduleDate, 'Asia/Kolkata')
+            : null;
+        $dayNum = $dateObj?->dayOfWeekIso;
+        $shortDay = $dateObj?->format('D');
+        $dayTag = $dayNum !== null && $shortDay ? "Day {$dayNum} ({$shortDay})" : $scheduleDate;
+        $tomorrowIst = now('Asia/Kolkata')->addDay()->toDateString();
+        $isNextDayFinal = $scheduleDate === $tomorrowIst;
+        $teacherNote = TeacherReportPdfService::SCHEDULE_CHANGE_NOTE;
+
         $stageText = match ($stage) {
             PublicationStage::TARGET_5PM => 'Scheduled Wing Publish',
             PublicationStage::FINAL_10PM => 'Updated Schedule Publish',
@@ -42,18 +52,30 @@ final class DualNotificationService
             PublicationStage::DRAFT => 'Draft Update',
         };
 
-        $reason = "{$stageText} published for {$scheduleDate}";
+        $planLabel = $isNextDayFinal ? 'Next Day Final Plan' : $stageText;
+        $reason = "{$planLabel} published for {$scheduleDate} · {$dayTag}";
         $diffChanges = $changes !== [] ? $changes : [
-            ['field' => 'Release Stage', 'old' => 'Draft / Previous', 'new' => $stageText],
+            ['field' => 'Release Stage', 'old' => 'Draft / Previous', 'new' => $planLabel],
+            ['field' => 'Day (1–7)', 'old' => '—', 'new' => $dayTag],
             ['field' => 'Scheduled Load', 'old' => '—', 'new' => "{$taskCount} tasks ({$durationText})"],
         ];
 
-        $title = "Schedule Published ({$scheduleDate})";
-        $body = "{$stageText}: {$faculty->faculty_code}, your schedule for {$scheduleDate} has been published ({$taskCount} tasks, {$durationText}).";
+        $previewLines = [];
+        foreach ($diffChanges as $dc) {
+            if (($dc['field'] ?? '') === 'Plan (Time | Task | Room | Day)') {
+                $previewLines[] = (string) ($dc['new'] ?? '');
+            }
+        }
+        $previewSummary = $previewLines !== [] ? ' | '.implode(' ; ', array_slice($previewLines, 0, 4)) : '';
+
+        $title = $isNextDayFinal
+            ? "Next Day Final Plan ({$scheduleDate} · {$dayTag})"
+            : "Schedule Published ({$scheduleDate} · {$dayTag})";
+        $body = "{$planLabel}: {$faculty->faculty_code}, {$scheduleDate} [{$dayTag}] — {$taskCount} tasks ({$durationText}){$previewSummary}. {$teacherNote}";
 
         $payload = $this->buildPayload(
             scheduleDate: $scheduleDate,
-            eventLabel: 'Schedule Published',
+            eventLabel: $isNextDayFinal ? 'Next Day Final Plan' : 'Schedule Published',
             reason: $reason,
             changes: $diffChanges,
             actor: $actor,
@@ -61,6 +83,10 @@ final class DualNotificationService
             targetUrl: "/teacher?date={$scheduleDate}",
             extra: [
                 'stage' => $stage->value,
+                'day_num' => $dayNum,
+                'day_label' => $shortDay,
+                'is_next_day_final_plan' => $isNextDayFinal,
+                'teacher_note' => $teacherNote,
                 'task_count' => $taskCount,
                 'total_minutes' => $totalMinutes,
             ],
