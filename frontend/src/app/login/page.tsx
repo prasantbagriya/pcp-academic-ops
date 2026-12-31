@@ -78,6 +78,12 @@ export default function LoginPage() {
   const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+  const isNativeApp = useSyncExternalStore(
+    noopSubscribe,
+    () => isCapacitorNativeApp(),
+    () => false
+  );
   const hydrated = useSyncExternalStore(
     noopSubscribe,
     () => true,
@@ -248,7 +254,8 @@ export default function LoginPage() {
         body: JSON.stringify({
           identifier: cleaned,
           password: passValue,
-          device_name: "pcp-web-pwa",
+          device_name: isNativeApp ? "pcp-mobile-app" : "pcp-web-pwa",
+          remember_me: rememberMe,
           ...(captchaToken ? { captcha_token: captchaToken } : {}),
         }),
       });
@@ -265,6 +272,13 @@ export default function LoginPage() {
       }
 
       if (res.data.user) {
+        if (isNativeApp) {
+          try {
+            window.sessionStorage.setItem("pcp_offer_bio_lock", "1");
+          } catch {
+            // ignore storage errors
+          }
+        }
         setAuthSession(res.data.user);
         navigateClientHref(defaultRouteForUser(res.data.user), router);
       }
@@ -657,6 +671,27 @@ export default function LoginPage() {
                   </div>
                 )}
 
+                <label
+                  htmlFor="login-remember-me"
+                  className="flex items-start gap-2.5 cursor-pointer select-none pt-0.5"
+                >
+                  <input
+                    id="login-remember-me"
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded border-[#CCD3D9] text-[#3B4FBF] accent-[#3B4FBF] shrink-0"
+                  />
+                  <span className="text-xs text-slate-600 leading-snug">
+                    <span className="font-semibold text-[#010440]">
+                      Keep me signed in on this device
+                    </span>
+                    <span className="block text-[11px] text-slate-500 mt-0.5">
+                      For Teacher &amp; Floor staff — sign in once and protect access with Fingerprint / Face App Lock.
+                    </span>
+                  </span>
+                </label>
+
                 <button
                   type="button"
                   disabled={!hydrated || submitting || passkeyBusy}
@@ -667,7 +702,7 @@ export default function LoginPage() {
                   {submitting ? "Signing in" : "Sign In"}
                 </button>
 
-                {passkeySupported && webauthnReady && (
+                {!isNativeApp && passkeySupported && webauthnReady && (
                   <>
                     <div className="relative py-1">
                       <div className="absolute inset-0 flex items-center" aria-hidden="true">

@@ -116,4 +116,66 @@ final class StatefulCookieAuthTest extends TestCase
             ->getJson('/api/v1/auth/me')
             ->assertStatus(401);
     }
+
+    public function test_remember_me_is_allowed_for_teacher_and_floor_but_denied_for_admin_head(): void
+    {
+        $headers = ['Origin' => 'http://localhost', 'Referer' => 'http://localhost/login'];
+        $campusId = $this->user->campus_id;
+
+        $teacher = new User([
+            'name' => 'Remember Teacher',
+            'email' => 'rem-teacher@pcp.local',
+            'phone' => '9829001122',
+            'password' => Hash::make('StrongPass@123'),
+        ]);
+        $teacher->role = UserRole::TEACHER;
+        $teacher->campus_id = $campusId;
+        $teacher->is_active = true;
+        $teacher->save();
+
+        $this->withHeaders($headers)->get('/sanctum/csrf-cookie')->assertNoContent();
+        $teacherLogin = $this->withHeaders($headers)
+            ->postJson('/api/v1/auth/login', [
+                'identifier' => '9829001122',
+                'password' => 'StrongPass@123',
+                'remember_me' => true,
+            ])->assertOk()
+            ->assertJsonPath('data.remembered', true);
+
+        $rememberCookie = collect($teacherLogin->headers->getCookies())
+            ->first(fn ($c): bool => str_starts_with($c->getName(), 'remember_web_'));
+        $this->assertNotNull($rememberCookie);
+        $this->assertTrue($rememberCookie->isHttpOnly());
+
+        // Logout rotates remember_token so the old remember cookie stops working.
+        $oldRememberToken = $teacher->fresh()->getRememberToken();
+        $this->assertNotEmpty($oldRememberToken);
+        $this->withHeaders($headers)->postJson('/api/v1/auth/logout')->assertOk();
+        $this->assertNotSame($oldRememberToken, $teacher->fresh()->getRememberToken());
+
+        // Admin accounts must never receive a persistent remember cookie even if requested.
+        $admin = new User([
+            'name' => 'Admin No Remember',
+            'email' => 'admin-norem@pcp.local',
+            'phone' => '9829003344',
+            'password' => Hash::make('StrongPass@123'),
+        ]);
+        $admin->role = UserRole::ADMIN_HEAD;
+        $admin->is_super_admin = true;
+        $admin->is_active = true;
+        $admin->save();
+
+        $this->withHeaders($headers)->get('/sanctum/csrf-cookie')->assertNoContent();
+        $adminLogin = $this->withHeaders($headers)
+            ->postJson('/api/v1/auth/login', [
+                'identifier' => '9829003344',
+                'password' => 'StrongPass@123',
+                'remember_me' => true,
+            ])->assertOk()
+            ->assertJsonPath('data.remembered', false);
+
+        $adminRememberCookie = collect($adminLogin->headers->getCookies())
+            ->first(fn ($c): bool => str_starts_with($c->getName(), 'remember_web_'));
+        $this->assertNull($adminRememberCookie);
+    }
 }

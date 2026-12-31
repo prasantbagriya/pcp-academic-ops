@@ -146,7 +146,9 @@ final class AuthController extends Controller
             return $this->issueTwoFactorChallenge($user, $deviceName, $distributedStepUp);
         }
 
-        return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
+        $rememberMe = (bool) ($request->validated('remember_me') ?? false);
+
+        return $this->issueSessionOrTokenResponse($request, $user, $deviceName, $rememberMe);
     }
 
     private function issueTwoFactorChallenge(User $user, string $deviceName, bool $distributedStepUp): JsonResponse
@@ -459,6 +461,12 @@ final class AuthController extends Controller
             ->delete();
         $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
         $this->securityState->revokeDatabaseSessionsForUser($user->id, $currentSessionId);
+        // Rotate remember_token so previously remembered devices must sign in again after a password change.
+        $user->setRememberToken(Str::random(60));
+        $user->save();
+        if ($request->hasSession()) {
+            $request->session()->regenerate();
+        }
         $this->clearPendingAuthOtps($user->id);
         \App\Models\UserPasskey::revokeAllForUser($user->id, 'PASSWORD_CHANGED');
 
@@ -615,6 +623,8 @@ final class AuthController extends Controller
         $user->tokens()->delete();
         \App\Models\UserPasskey::revokeAllForUser($user->id, 'PASSWORD_RESET_EMAIL');
         $this->securityState->revokeDatabaseSessionsForUser($user->id);
+        $user->setRememberToken(Str::random(60));
+        $user->save();
         $this->clearPendingAuthOtps($user->id);
 
         return response()->json([
@@ -770,6 +780,8 @@ final class AuthController extends Controller
         $user->tokens()->delete();
         \App\Models\UserPasskey::revokeAllForUser($user->id, 'PASSWORD_RESET_PHONE');
         $this->securityState->revokeDatabaseSessionsForUser($user->id);
+        $user->setRememberToken(Str::random(60));
+        $user->save();
 
         return response()->json([
             'success' => true,
@@ -827,16 +839,24 @@ final class AuthController extends Controller
         return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
     }
 
-    private function issueSessionOrTokenResponse(Request $request, User $user, string $deviceName): JsonResponse
+    private function issueSessionOrTokenResponse(Request $request, User $user, string $deviceName, bool $rememberMe = false): JsonResponse
     {
         if ($request->hasSession()) {
-            Auth::guard('web')->login($user);
+            // Only allow persistent remember-me sessions for field/teaching roles (never executive/CA/owner accounts).
+            $allowRemember = $rememberMe && in_array($user->role, [
+                UserRole::TEACHER,
+                UserRole::FLOOR_INCHARGE,
+                UserRole::BUILDING_INCHARGE,
+                UserRole::SCHEDULER,
+            ], true);
+            Auth::guard('web')->login($user, $allowRemember);
             $request->session()->regenerate();
 
             return response()->json([
                 'success' => true,
                 'data' => [
                     'auth_mode' => 'cookie',
+                    'remembered' => $allowRemember,
                     'token' => null,
                     'user' => $this->serializeUser($user),
                 ],
