@@ -290,11 +290,6 @@ export default function LoginPage() {
     void doLogin(sanitizePhoneInput(resolvedMobile), resolvedPass);
   }
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    submitCurrentLogin();
-  }
-
   async function handlePasskeyLogin() {
     setPasskeyBusy(true);
     setError(null);
@@ -358,11 +353,6 @@ export default function LoginPage() {
     } finally {
       setSubmitting(false);
     }
-  }
-
-  async function handleVerifyTwoFactor(e: React.FormEvent) {
-    e.preventDefault();
-    await verifyTwoFactorOtp();
   }
 
   async function startPhoneOtpFlow() {
@@ -431,11 +421,6 @@ export default function LoginPage() {
     }
   }
 
-  async function handleStartPhoneOtp(e: React.FormEvent) {
-    e.preventDefault();
-    await startPhoneOtpFlow();
-  }
-
   async function verifyPhoneResetFlow() {
     if (resetBusy) return;
     if (!phoneConfirm) {
@@ -488,11 +473,6 @@ export default function LoginPage() {
     } finally {
       setResetBusy(false);
     }
-  }
-
-  async function handleVerifyPhoneReset(e: React.FormEvent) {
-    e.preventDefault();
-    await verifyPhoneResetFlow();
   }
 
   return (
@@ -584,7 +564,7 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} noValidate className="mt-6 sm:mt-5 space-y-5 sm:space-y-4">
+              <div role="form" aria-label="Sign in" className="mt-6 sm:mt-5 space-y-5 sm:space-y-4">
                 <div>
                   <label htmlFor="login-mobile" className="block text-[13px] sm:text-xs font-semibold text-[#010440] mb-1.5 sm:mb-1">
                     Registered Mobile Number
@@ -706,7 +686,7 @@ export default function LoginPage() {
                     </button>
                   </>
                 )}
-              </form>
+              </div>
             </>
           )}
 
@@ -730,7 +710,7 @@ export default function LoginPage() {
                   Back
                 </button>
               </div>
-              <form onSubmit={handleVerifyTwoFactor} noValidate className="mt-4 space-y-3.5">
+              <div role="form" aria-label="Two-factor verification" className="mt-4 space-y-3.5">
                 {twoFactorInfo && (
                   <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
                     {twoFactorInfo}
@@ -772,7 +752,7 @@ export default function LoginPage() {
                 >
                   {submitting ? "Verifying..." : "Verify & Continue"}
                 </button>
-              </form>
+              </div>
             </>
           )}
 
@@ -809,7 +789,7 @@ export default function LoginPage() {
               )}
 
               {phoneStep === "lookup" ? (
-                <form onSubmit={handleStartPhoneOtp} noValidate className="mt-4 space-y-4">
+                <div role="form" aria-label="Request password reset OTP" className="mt-4 space-y-4">
                   <div>
                     <label htmlFor="forgot-mobile" className="block text-xs font-semibold text-[#010440] mb-1.5">
                       Registered 10-Digit Mobile Number
@@ -850,9 +830,9 @@ export default function LoginPage() {
                   >
                     {resetBusy ? "Verifying Mobile" : "Send Mobile SMS OTP"}
                   </button>
-                </form>
+                </div>
               ) : (
-                <form onSubmit={handleVerifyPhoneReset} noValidate className="mt-4 space-y-3.5">
+                <div role="form" aria-label="Verify OTP and reset password" className="mt-4 space-y-3.5">
                   {phoneInfo && (
                     <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
                       {phoneInfo}
@@ -902,6 +882,12 @@ export default function LoginPage() {
                       minLength={12}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          if (hydrated) void verifyPhoneResetFlow();
+                        }
+                      }}
                       className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
@@ -927,7 +913,7 @@ export default function LoginPage() {
                       {resetBusy ? "Verifying" : "Verify & Reset Password"}
                     </button>
                   </div>
-                </form>
+                </div>
               )}
             </>
           )}
