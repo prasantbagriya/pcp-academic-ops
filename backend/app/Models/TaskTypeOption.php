@@ -160,12 +160,12 @@ final class TaskTypeOption extends Model
             [
                 'code' => 'SMDP',
                 'name' => 'SMDP',
-                'description' => 'Study Material Development Program / test supervision duty.',
+                'description' => 'Study Material Development Program / test supervision duty (multi-teacher room allowed).',
                 'scope' => 'ALL',
                 'color' => '#E2E8F0',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
-                'is_batch_conflict_eligible' => true,
+                'is_batch_conflict_eligible' => false,
                 'priority_rank' => 75,
                 'is_system' => true,
                 'sort_order' => 7,
@@ -426,7 +426,7 @@ final class TaskTypeOption extends Model
             return (bool) $entry['is_batch_conflict_eligible'];
         }
 
-        return in_array($code, ['OFFLINE_CLASS', 'DOUBT_CLEARING', 'SMDP'], true);
+        return in_array($code, ['OFFLINE_CLASS', 'DOUBT_CLEARING'], true);
     }
 
     public static function priorityRankFor(TaskType|string|null $type, ?string $dateYmd = null): int
@@ -493,7 +493,7 @@ final class TaskTypeOption extends Model
             }
         }
 
-        return $codes !== [] ? $codes : ['OFFLINE_CLASS', 'DOUBT_CLEARING', 'SMDP'];
+        return $codes !== [] ? $codes : ['OFFLINE_CLASS', 'DOUBT_CLEARING'];
     }
 
     /**

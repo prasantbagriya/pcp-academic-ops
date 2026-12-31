@@ -22,6 +22,14 @@ use Illuminate\Support\Facades\DB;
 final class ClashDetectionService
 {
     /**
+     * Task types where multiple teachers can be allotted simultaneously in any room
+     * without triggering room clashes against other slots of the same type.
+     *
+     * @var list<string>
+     */
+    private const SHARED_MULTI_TEACHER_TASK_TYPES = ['SMDP'];
+
+    /**
      * Detect potential faculty (including cross-campus & substitute), room, and batch overlaps
      * BEFORE or AFTER writing a slot/task using half-open [start, end) intervals.
      *
@@ -140,6 +148,9 @@ final class ClashDetectionService
                     if ($this->monitoringCancelsTask($conflict)) {
                         continue;
                     }
+                    if ($this->bothAllowSharedRoom($taskCode, $conflict->task_type)) {
+                        continue;
+                    }
                     $overlapMinutes = $this->overlapMinutes(
                         $startHis,
                         $endHis,
@@ -184,6 +195,9 @@ final class ClashDetectionService
                 }
 
                 foreach ($unassignedRoomQuery->get() as $slotConflict) {
+                    if ($this->bothAllowSharedRoom($taskCode, $slotConflict->task_type)) {
+                        continue;
+                    }
                     $overlapMinutes = $this->overlapMinutes(
                         $startHis,
                         $endHis,
@@ -751,6 +765,9 @@ final class ClashDetectionService
                     if ($b['start_time'] >= $a['end_time']) {
                         break;
                     }
+                    if ($this->bothAllowSharedRoom($a['task_type'] ?? null, $b['task_type'] ?? null)) {
+                        continue;
+                    }
                     $mins = $this->overlapMinutes($a['start_time'], $a['end_time'], $b['start_time'], $b['end_time']);
                     if ($mins > 0) {
                         $roomAlerts[$a['key']][] = [
@@ -868,6 +885,19 @@ final class ClashDetectionService
         }
 
         return TaskTypeOption::occupiesRoomFor($taskType);
+    }
+
+    private function bothAllowSharedRoom(TaskType|string|null $taskTypeA, TaskType|string|null $taskTypeB): bool
+    {
+        if ($taskTypeA === null || $taskTypeB === null) {
+            return false;
+        }
+
+        $codeA = TaskTypeOption::normalizeCode($taskTypeA);
+        $codeB = TaskTypeOption::normalizeCode($taskTypeB);
+
+        return in_array($codeA, self::SHARED_MULTI_TEACHER_TASK_TYPES, true)
+            && in_array($codeB, self::SHARED_MULTI_TEACHER_TASK_TYPES, true);
     }
 
     private function isExclusiveRoom(?Room $room): bool

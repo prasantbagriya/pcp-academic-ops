@@ -1415,6 +1415,14 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           </div>
         )}
 
+        {formTaskType === "SMDP" && (
+          <div className="p-2.5 rounded-lg border border-[#3B4FBF]/25 bg-[#3B4FBF]/[0.06] text-[11px] font-medium text-[#010440]">
+            <strong>Shared SMDP Slot:</strong> Multiple teachers can be allotted to the same room
+            at the same time with no room or batch clash against other SMDP slots. Individual
+            teacher time overlaps remain blocked.
+          </div>
+        )}
+
         {isUnifiedRoomBreakManager ? (
           <div className="space-y-3 p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
