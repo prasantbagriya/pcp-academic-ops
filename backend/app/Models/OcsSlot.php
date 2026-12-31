@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\ScheduleStatus;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -109,6 +110,36 @@ final class OcsSlot extends Model
     public function dprTask(): HasOne
     {
         return $this->hasOne(FacultyDprTask::class, 'ocs_slot_id');
+    }
+
+    public function startAtIst(): ?Carbon
+    {
+        if ($this->schedule_date === null || empty($this->start_time)) {
+            return null;
+        }
+
+        $dateStr = $this->schedule_date instanceof \DateTimeInterface
+            ? $this->schedule_date->format('Y-m-d')
+            : substr((string) $this->schedule_date, 0, 10);
+        $timeStr = substr((string) $this->start_time, 0, 5);
+
+        if (! Carbon::canBeCreatedFromFormat($dateStr.' '.$timeStr, 'Y-m-d H:i')) {
+            return null;
+        }
+
+        return Carbon::createFromFormat('Y-m-d H:i', $dateStr.' '.$timeStr, 'Asia/Kolkata');
+    }
+
+    public function hasStartedInIst(?Carbon $nowIst = null): bool
+    {
+        $start = $this->startAtIst();
+        if ($start === null) {
+            return false;
+        }
+
+        $now = ($nowIst ?? now('Asia/Kolkata'))->copy()->setTimezone('Asia/Kolkata');
+
+        return $now->greaterThanOrEqualTo($start);
     }
 
     protected function taskType(): Attribute

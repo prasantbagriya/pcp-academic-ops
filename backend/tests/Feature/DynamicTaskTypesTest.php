@@ -176,6 +176,8 @@ final class DynamicTaskTypesTest extends TestCase
 
     public function test_smtp_ajc_tpf_and_custom_task_types_work_across_ocs_dpr_analytics_reports_teacher_pdf_and_text_set(): void
     {
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         Sanctum::actingAs($this->superAdmin);
 
         $customRes = $this->postJson('/api/v1/ocs/task-types', [
@@ -311,5 +313,8 @@ final class DynamicTaskTypesTest extends TestCase
             'start_time' => '08:00',
             'end_time' => '09:20',
         ])->assertStatus(200);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

@@ -48,6 +48,7 @@ import {
 import {
   getMsUntilNextIstMidnight,
   getTodayIstYmd,
+  isSlotStartedIst,
   shiftDateYmd,
 } from "@/lib/dateIst";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
@@ -2219,7 +2220,13 @@ export default function OcsMatrixPage() {
                                                             </div>
                                                           )}
                                                         </button>
-                                                        {fullSlotObj && (
+                                                        {fullSlotObj &&
+                                                          !fullSlotObj.has_started &&
+                                                          !fullSlotObj.has_historical_records &&
+                                                          !isSlotStartedIst(
+                                                            fullSlotObj.schedule_date,
+                                                            fullSlotObj.start_time
+                                                          ) && (
                                                           <button
                                                             type="button"
                                                             onClick={(e) => {
@@ -2881,18 +2888,22 @@ export default function OcsMatrixPage() {
                                         ) : null}
                                       </div>
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setQuickDeleteSlot(slot);
-                                        setDeleteConfirmOpen(true);
-                                      }}
-                                      title="Remove this slot"
-                                      className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1.5 right-1.5 p-0.5 rounded bg-white/90 hover:bg-rose-50 text-slate-400 hover:text-rose-700 border border-slate-200/80"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
+                                    {!slot.has_started &&
+                                      !slot.has_historical_records &&
+                                      !isSlotStartedIst(slot.schedule_date, slot.start_time) && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setQuickDeleteSlot(slot);
+                                          setDeleteConfirmOpen(true);
+                                        }}
+                                        title="Remove this slot"
+                                        className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1.5 right-1.5 p-0.5 rounded bg-white/90 hover:bg-rose-50 text-slate-400 hover:text-rose-700 border border-slate-200/80"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    )}
                                   </div>
                                 );
                               })}

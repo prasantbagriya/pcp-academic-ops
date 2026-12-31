@@ -76,8 +76,11 @@ final class FacultyDprController extends Controller
         $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $date);
         $leaveMap = $this->leaveService->activeLeavesMapForDate($date);
 
+        $hasDspSessionsTable = \Illuminate\Support\Facades\Schema::hasTable('dsp_lecture_sessions');
         $tasksQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'ocsSlot:id,ocs_division_id', 'faculty:id,faculty_code,name', 'substituteFaculty:id,faculty_code,name', 'monitoringLog.creditFaculty', 'eodTeachingLog'])
+            ->withExists('objections')
+            ->when($hasDspSessionsTable, fn ($q) => $q->withExists('dspSessions'))
             ->where(function ($q) use ($faculty): void {
                 $q->where('faculty_id', $faculty->id)
                     ->orWhere('substitute_faculty_id', $faculty->id);
@@ -145,7 +148,11 @@ final class FacultyDprController extends Controller
             $facultyAudit['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask, $dspTargetByTask, $weeklyFreqByTask): array {
+        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask, $dspTargetByTask, $weeklyFreqByTask, $nowIst): array {
+            $hasHistorical = $t->monitoringLog !== null
+                || $t->eodTeachingLog !== null
+                || (bool) ($t->objections_exists ?? false)
+                || (bool) ($t->dsp_sessions_exists ?? false);
             $rowLeave = $t->faculty_id !== null && ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
                 ? $this->leaveService->matchLeaveFromMap($leaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
                 : null;
@@ -213,6 +220,8 @@ final class FacultyDprController extends Controller
                 'has_room_clash' => $t->has_room_clash,
                 'has_batch_clash' => (bool) $t->has_batch_clash,
                 'clash_details' => $t->clash_details,
+                'has_started' => $t->hasStartedInIst($nowIst),
+                'has_historical_records' => $hasHistorical,
                 'monitoring_log' => $t->monitoringLog,
                 'eod_teaching_log' => $t->eodTeachingLog,
                 'dsp_sessions' => $dspSessRows,
@@ -544,6 +553,16 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
+        if ($task->hasStartedInIst()) {
+            $startLabel = $task->startAtIst()?->format('d M Y, H:i') ?? ($oldDate.' '.substr((string) $task->start_time, 0, 5));
+
+            return response()->json([
+                'success' => false,
+                'code' => 'SLOT_ALREADY_STARTED',
+                'message' => "Cannot edit this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
+            ], 422);
+        }
+
         $subFacId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
         if (! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
             $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $newDate, $startTime, $endTime);
@@ -734,6 +753,16 @@ final class FacultyDprController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'OCS-synced tasks must be modified or deleted from the OCS Matrix Grid.',
+            ], 422);
+        }
+
+        if ($task->hasStartedInIst()) {
+            $startLabel = $task->startAtIst()?->format('d M Y, H:i') ?? ($task->schedule_date->toDateString().' '.substr((string) $task->start_time, 0, 5));
+
+            return response()->json([
+                'success' => false,
+                'code' => 'SLOT_ALREADY_STARTED',
+                'message' => "Cannot delete this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
             ], 422);
         }
 
@@ -1206,11 +1235,13 @@ final class FacultyDprController extends Controller
             ], 403);
         }
 
-        $todayIst = now('Asia/Kolkata')->toDateString();
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $hasDspSessionsTable = \Illuminate\Support\Facades\Schema::hasTable('dsp_lecture_sessions');
         $rawFrom = trim((string) $request->query('date_from', $todayIst));
-        $rawTo = trim((string) $request->query('date_to', now('Asia/Kolkata')->addDays(30)->toDateString()));
+        $rawTo = trim((string) $request->query('date_to', $nowIst->copy()->addDays(30)->toDateString()));
         $dateFrom = \Carbon\Carbon::canBeCreatedFromFormat($rawFrom, 'Y-m-d') ? $rawFrom : $todayIst;
-        $dateTo = \Carbon\Carbon::canBeCreatedFromFormat($rawTo, 'Y-m-d') ? $rawTo : now('Asia/Kolkata')->addDays(30)->toDateString();
+        $dateTo = \Carbon\Carbon::canBeCreatedFromFormat($rawTo, 'Y-m-d') ? $rawTo : $nowIst->copy()->addDays(30)->toDateString();
         if ($dateFrom > $dateTo) {
             [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
         }
@@ -1222,6 +1253,8 @@ final class FacultyDprController extends Controller
 
         $tasks = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'ocsSlot:id,ocs_division_id', 'faculty:id,faculty_code,name', 'substituteFaculty:id,faculty_code,name', 'monitoringLog', 'eodTeachingLog'])
+            ->withExists('objections')
+            ->when($hasDspSessionsTable, fn ($q) => $q->withExists('dspSessions'))
             ->where(function ($q) use ($faculty): void {
                 $q->where('faculty_id', $faculty->id)
                     ->orWhere('substitute_faculty_id', $faculty->id);
@@ -1245,6 +1278,10 @@ final class FacultyDprController extends Controller
         $grouped = [];
         foreach ($rows as $t) {
             $d = $t->schedule_date->toDateString();
+            $hasHistorical = $t->monitoringLog !== null
+                || $t->eodTeachingLog !== null
+                || (bool) ($t->objections_exists ?? false)
+                || (bool) ($t->dsp_sessions_exists ?? false);
             $grouped[$d][] = [
                 'id' => $t->id,
                 'schedule_date' => $d,
@@ -1284,6 +1321,8 @@ final class FacultyDprController extends Controller
                 'has_room_clash' => $t->has_room_clash,
                 'has_batch_clash' => (bool) $t->has_batch_clash,
                 'clash_details' => $t->clash_details,
+                'has_started' => $t->hasStartedInIst($nowIst),
+                'has_historical_records' => $hasHistorical,
                 'monitoring_log' => $t->monitoringLog,
                 'eod_teaching_log' => $t->eodTeachingLog,
                 'dsp_target' => $dspTargetByTask[(int) $t->id] ?? null,

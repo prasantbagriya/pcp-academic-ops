@@ -101,6 +101,8 @@ final class BatchManagementAndSubjectSyncTest extends TestCase
 
     public function test_admin_can_create_manage_batches_with_division_placement_and_sync_slot_subject_on_teacher_change(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 8, 12, 0, 0, 'Asia/Kolkata'));
+        try {
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
 
         // Mismatched Campus vs Division fails cleanly
@@ -210,6 +212,9 @@ final class BatchManagementAndSubjectSyncTest extends TestCase
             ->assertOk()
             ->assertJsonPath('archived', true);
         $this->assertFalse((bool) Batch::query()->findOrFail($batchId)->is_active);
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 
     public function test_teacher_cannot_access_batch_management_endpoints(): void

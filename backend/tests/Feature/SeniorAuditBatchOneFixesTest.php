@@ -253,6 +253,8 @@ final class SeniorAuditBatchOneFixesTest extends TestCase
 
     public function test_ocs_slot_update_across_dates_succeeds_under_sorted_locks(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 28, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         $building = Building::query()->create([
             'campus_id' => $this->campusA->id,
             'code' => 'B1',
@@ -329,5 +331,8 @@ final class SeniorAuditBatchOneFixesTest extends TestCase
                 ->where('action', 'UPDATE_SLOT')
                 ->exists()
         );
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 }

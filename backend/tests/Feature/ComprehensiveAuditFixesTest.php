@@ -626,6 +626,8 @@ final class ComprehensiveAuditFixesTest extends TestCase
 
     public function test_manual_dpr_task_inline_update_and_wing_isolation(): void
     {
+        Carbon::setTestNow(Carbon::create(2026, 12, 31, 7, 30, 0, 'Asia/Kolkata'));
+        try {
         $today = now('Asia/Kolkata')->toDateString();
         $fac = Faculty::query()->create([
             'faculty_code' => 'FDPRUPD',
@@ -727,5 +729,8 @@ final class ComprehensiveAuditFixesTest extends TestCase
             'start_time' => '12:00',
             'end_time' => '13:20',
         ])->assertStatus(422);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

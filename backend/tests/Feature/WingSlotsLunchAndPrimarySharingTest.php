@@ -106,6 +106,8 @@ final class WingSlotsLunchAndPrimarySharingTest extends TestCase
 
     public function test_wing_time_slots_and_lunch_are_strictly_per_wing_and_removable(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 12, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         Sanctum::actingAs($this->parcWingAdmin);
 
         $parcSlotRes = $this->postJson('/api/v1/ocs/wing-time-slots', [
@@ -195,6 +197,9 @@ final class WingSlotsLunchAndPrimarySharingTest extends TestCase
 
         $this->deleteJson('/api/v1/ocs/slots/'.$ocsSlotId)->assertOk();
         $this->assertDatabaseMissing('ocs_slots', ['id' => $ocsSlotId]);
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 
     public function test_newly_created_teacher_starts_wing_scoped_and_only_primary_branch_or_super_admin_can_share(): void
@@ -417,6 +422,8 @@ final class WingSlotsLunchAndPrimarySharingTest extends TestCase
 
     public function test_deleting_added_ocs_slot_and_manual_dpr_task_with_teacher_or_objection_works_without_server_error(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 12, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         Sanctum::actingAs($this->superAdmin);
 
         $createFac = $this->postJson('/api/v1/admin/users', [
@@ -519,5 +526,8 @@ final class WingSlotsLunchAndPrimarySharingTest extends TestCase
         ]);
         $this->deleteJson("/api/v1/dpr-tasks/{$dprWithObjId}")->assertStatus(422);
         unset($obj);
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 }

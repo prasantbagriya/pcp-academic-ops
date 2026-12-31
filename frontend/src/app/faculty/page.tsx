@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import {
   DspTeacherPlansDrawer,
   type TeacherScopedPlanItem,
@@ -51,7 +52,7 @@ import {
   downloadFormalNoticePdf,
   downloadTeacherReportPdf,
 } from "@/lib/api";
-import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
+import { getTodayIstYmd, isSlotStartedIst, shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
@@ -145,7 +146,13 @@ export default function FacultyDprPage() {
   const [notifyModalOpen, setNotifyModalOpen] = useState(false);
   const [notifyNote, setNotifyNote] = useState("");
   const [notifySending, setNotifySending] = useState(false);
-  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
+  const [deleteSlotModal, setDeleteSlotModal] = useState<{
+    kind: "ocs" | "manual";
+    id: number;
+    label: string;
+    details: string;
+  } | null>(null);
+  const [deletingSlot, setDeletingSlot] = useState(false);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
   const [visMode, setVisMode] = useState<"GLOBAL" | "WING_SCOPED">("WING_SCOPED");
@@ -334,6 +341,8 @@ export default function FacultyDprPage() {
         has_room_clash: t.has_room_clash,
         has_batch_clash: Boolean(t.has_batch_clash),
         clash_details: t.clash_details,
+        has_started: t.has_started,
+        has_historical_records: t.has_historical_records,
       });
       setSlotDrawerOpen(true);
       return;
@@ -524,14 +533,42 @@ export default function FacultyDprPage() {
     }
   }
 
-  async function removeManualTask(taskId: number) {
+  async function handleConfirmDeleteSlot() {
+    if (!deleteSlotModal || deletingSlot) return;
+    setDeletingSlot(true);
+    setFormMsg(null);
+    const target = deleteSlotModal;
     try {
-      await apiRequest(`/dpr-tasks/${taskId}`, { method: "DELETE" });
-      setPendingDeleteId(null);
-      setFormMsg("Removed manual duty slot.");
+      const endpoint =
+        target.kind === "ocs"
+          ? `/ocs/slots/${target.id}`
+          : `/dpr-tasks/${target.id}`;
+      await apiRequest(endpoint, { method: "DELETE" });
+      if (
+        (target.kind === "ocs" && editingSlotForDrawer?.id === target.id) ||
+        (target.kind === "manual" && editingDprTaskForDrawer?.id === target.id)
+      ) {
+        closeSlotDrawer();
+      }
+      setDeleteSlotModal(null);
+      setFormMsg(
+        target.kind === "ocs"
+          ? "Slot removed & Faculty DPR synced."
+          : "Removed manual duty slot."
+      );
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("pcp:notifications-refresh"));
+      }
       await loadDpr();
+      if (scheduleViewMode === "upcoming") {
+        await loadUpcoming();
+      }
     } catch (err) {
+      setDeleteSlotModal(null);
       setFormMsg(err instanceof Error ? err.message : "Delete failed.");
+      await loadDpr();
+    } finally {
+      setDeletingSlot(false);
     }
   }
 
@@ -1515,9 +1552,20 @@ export default function FacultyDprPage() {
                               <table className="w-full text-left border-collapse text-xs">
                                 <tbody className="divide-y divide-[#CCD3D9]/50">
                                   {dayGroup.tasks.map((t) => {
-                                    const canEditThisSlot = t.ocs_slot_id
+                                    const hasRoleForSlot = t.ocs_slot_id
                                       ? canUseOcsScheduler
                                       : canManageDpr || canUseOcsScheduler;
+                                    const slotStarted =
+                                      Boolean(t.has_started) ||
+                                      isSlotStartedIst(dayGroup.date, t.start_time);
+                                    const hasHistory = Boolean(
+                                      t.has_historical_records ||
+                                        t.monitoring_log ||
+                                        t.eod_teaching_log ||
+                                        (t.dsp_sessions?.length || 0) > 0
+                                    );
+                                    const canEditThisSlot = hasRoleForSlot && !slotStarted;
+                                    const canDeleteThisSlot = canEditThisSlot && !hasHistory;
                                     return (
                                       <tr key={`up-${t.id}`} className="hover:bg-[#F6F8FA]/60 align-top">
                                         <td className="px-3.5 py-2.5 whitespace-nowrap w-[148px]">
@@ -1592,16 +1640,42 @@ export default function FacultyDprPage() {
                                           </span>
                                         </td>
                                         <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                                          {canEditThisSlot && (
-                                            <button
-                                              type="button"
-                                              onClick={() => openEditMergedTask(t, dayGroup.date)}
-                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold whitespace-nowrap btn-tactile"
-                                            >
-                                              <Pencil className="w-3 h-3" />
-                                              Edit Slot
-                                            </button>
-                                          )}
+                                          <div className="inline-flex items-center justify-end gap-1.5">
+                                            {canEditThisSlot && (
+                                              <button
+                                                type="button"
+                                                onClick={() => openEditMergedTask(t, dayGroup.date)}
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold whitespace-nowrap btn-tactile"
+                                              >
+                                                <Pencil className="w-3 h-3" />
+                                                Edit Slot
+                                              </button>
+                                            )}
+                                            {canDeleteThisSlot && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setDeleteSlotModal({
+                                                    kind: t.ocs_slot_id ? "ocs" : "manual",
+                                                    id: t.ocs_slot_id || t.id,
+                                                    label: t.ocs_slot_id
+                                                      ? `Delete Slot #${t.ocs_slot_id}?`
+                                                      : `Delete Manual Slot #${t.id}?`,
+                                                    details: `${dayGroup.date} · ${t.start_time}–${t.end_time} · ${t.batch_display || t.task_label || t.task_type}${t.room_no ? ` · ${t.room_no}` : ""}`,
+                                                  })
+                                                }
+                                                title="Delete this slot before class starts"
+                                                className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-400 hover:bg-rose-50 btn-tactile"
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
+                                            {hasRoleForSlot && slotStarted && (
+                                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                                                Started
+                                              </span>
+                                            )}
+                                          </div>
                                         </td>
                                       </tr>
                                     );
@@ -1634,9 +1708,20 @@ export default function FacultyDprPage() {
                         {dpr.tasks.map((t) => {
                           const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
                           const needsSub = t.coverage_status === "NEEDS_SUBSTITUTE";
-                          const canEditThisSlot = t.ocs_slot_id
+                          const hasRoleForSlot = t.ocs_slot_id
                             ? canUseOcsScheduler
                             : canManageDpr || canUseOcsScheduler;
+                          const slotStarted =
+                            Boolean(t.has_started) ||
+                            isSlotStartedIst(dpr.schedule_date, t.start_time);
+                          const hasHistory = Boolean(
+                            t.has_historical_records ||
+                              t.monitoring_log ||
+                              t.eod_teaching_log ||
+                              (t.dsp_sessions?.length || 0) > 0
+                          );
+                          const canEditThisSlot = hasRoleForSlot && !slotStarted;
+                          const canDeleteThisSlot = canEditThisSlot && !hasHistory;
                           const eligibleSubs = (meta?.faculty || []).filter(
                             (f) =>
                               f.id !== dpr.faculty.id &&
@@ -1891,34 +1976,29 @@ export default function FacultyDprPage() {
                                       )}
                                     </>
                                   )}
-                                  {!t.ocs_slot_id && (
-                                    pendingDeleteId === t.id ? (
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => void removeManualTask(t.id)}
-                                          className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-bold"
-                                        >
-                                          Confirm
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setPendingDeleteId(null)}
-                                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-600"
-                                        >
-                                          Cancel
-                                        </button>
-                                      </div>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => setPendingDeleteId(t.id)}
-                                        title="Delete manual non-OCS slot"
-                                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    )
+                                  {canDeleteThisSlot && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeleteSlotModal({
+                                          kind: t.ocs_slot_id ? "ocs" : "manual",
+                                          id: t.ocs_slot_id || t.id,
+                                          label: t.ocs_slot_id
+                                            ? `Delete Slot #${t.ocs_slot_id}?`
+                                            : `Delete Manual Slot #${t.id}?`,
+                                          details: `${dpr.schedule_date} · ${t.start_time}–${t.end_time} · ${t.batch_display || t.task_label || t.task_type}${t.room_no ? ` · ${t.room_no}` : ""}`,
+                                        })
+                                      }
+                                      title="Delete this slot before class starts"
+                                      className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-400 hover:bg-rose-50 btn-tactile"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                  {hasRoleForSlot && slotStarted && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                                      Started
+                                    </span>
                                   )}
                                 </div>
                               </td>
@@ -1981,6 +2061,14 @@ export default function FacultyDprPage() {
                     if (scheduleViewMode === "upcoming") {
                       await loadUpcoming();
                     }
+                  }}
+                  onRequestDelete={(slot) => {
+                    setDeleteSlotModal({
+                      kind: "ocs",
+                      id: slot.id,
+                      label: `Delete Slot #${slot.id}?`,
+                      details: `${slot.schedule_date} · ${slot.start_time}–${slot.end_time} · ${slot.batch_display || slot.task_type}${slot.room_no ? ` · ${slot.room_no}` : ""}`,
+                    });
                   }}
                 />
               )}
@@ -2615,6 +2703,22 @@ export default function FacultyDprPage() {
         onSuccess={async (message) => {
           setFormMsg(message);
           await loadDpr();
+        }}
+      />
+      <ConfirmActionModal
+        open={Boolean(deleteSlotModal)}
+        title={deleteSlotModal?.label || "Delete Slot?"}
+        description="Confirm removal of this upcoming slot before the class starts."
+        details={deleteSlotModal?.details}
+        safetyNote="Slots can only be edited or deleted before the class start time (IST) and while no monitoring or EOD logs exist."
+        confirmLabel="Confirm Delete Slot"
+        tone="danger"
+        busy={deletingSlot}
+        onCancel={() => {
+          if (!deletingSlot) setDeleteSlotModal(null);
+        }}
+        onConfirm={() => {
+          void handleConfirmDeleteSlot();
         }}
       />
       <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />

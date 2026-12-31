@@ -267,6 +267,8 @@ final class UniversalLeaveAndSubstituteWorkflowTest extends TestCase
 
     public function test_teacher_partial_leave_date_range_ocs_sub_clash_teacher_portal_eod_and_reports(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 31, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         $today = now('Asia/Kolkata')->toDateString();
         $tomorrow = now('Asia/Kolkata')->addDay()->toDateString();
 
@@ -428,6 +430,9 @@ final class UniversalLeaveAndSubstituteWorkflowTest extends TestCase
         $this->get("/api/v1/faculty/{$this->facultyA->id}/report-pdf?date={$today}&layout=timetable_weekly")->assertOk();
         $this->get("/api/v1/reports/export-csv?report_type=staff_leaves&scope=ALL&date_from={$today}&date_to={$tomorrow}")->assertOk();
         $this->get("/api/v1/reports/master-pdf?scope=ALL&date_from={$today}&date_to={$today}")->assertOk();
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 
     public function test_self_leave_approval_scheduler_wing_delegation_and_floor_accountability(): void

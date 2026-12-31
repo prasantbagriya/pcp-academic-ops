@@ -187,10 +187,28 @@ final class OcsMatrixController extends Controller
 
         $divisionIds = $matchingDivisions->pluck('id')->all();
 
+        $nowIst = now('Asia/Kolkata');
+        $hasDspSessionsTable = \Illuminate\Support\Facades\Schema::hasTable('dsp_lecture_sessions');
         $slots = ($divisionIds === [] && ! $isAllDivisions)
             ? collect()
             : OcsSlot::query()
-                ->with(['ocsDivision', 'campus', 'building.campus', 'room', 'batch', 'faculty', 'substituteFaculty', 'executionCampus', 'dprTask'])
+                ->with([
+                    'ocsDivision',
+                    'campus',
+                    'building.campus',
+                    'room',
+                    'batch',
+                    'faculty',
+                    'substituteFaculty',
+                    'executionCampus',
+                    'dprTask' => static function ($q) use ($hasDspSessionsTable): void {
+                        $q->with(['monitoringLog:id,dpr_task_id', 'eodTeachingLog:id,dpr_task_id'])
+                            ->withExists('objections');
+                        if ($hasDspSessionsTable) {
+                            $q->withExists('dspSessions');
+                        }
+                    },
+                ])
                 ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->when($division !== null, fn ($q) => $q->where('ocs_division_id', $division->id))
@@ -383,7 +401,7 @@ final class OcsMatrixController extends Controller
             ->all();
 
         $activeLeaveMap = $this->leaveService->activeLeavesMapForDate($date);
-        $serializedSlots = $slots->map(function (OcsSlot $s) use ($wingCampusId, $activeLeaveMap, $date): array {
+        $serializedSlots = $slots->map(function (OcsSlot $s) use ($wingCampusId, $activeLeaveMap, $date, $nowIst): array {
             $floorInfo = $s->room?->floor_label !== null
                 ? ['floor_number' => (int) ($s->room->floor_number ?? 99), 'floor_label' => $s->room->floor_label]
                 : RoomFloorResolver::resolve($s->building?->code, $s->room?->room_no);
@@ -401,8 +419,19 @@ final class OcsMatrixController extends Controller
                 ? 'ON_SCHEDULE'
                 : ($hasSub ? 'COVERED' : 'NEEDS_SUBSTITUTE');
 
+            $linkedDpr = $s->dprTask;
+            $hasHistorical = $linkedDpr !== null && (
+                $linkedDpr->monitoringLog !== null
+                || $linkedDpr->eodTeachingLog !== null
+                || (bool) ($linkedDpr->objections_exists ?? false)
+                || (bool) ($linkedDpr->dsp_sessions_exists ?? false)
+            );
+            $hasStarted = $s->hasStartedInIst($nowIst);
+
             return [
                 'id' => $s->id,
+                'has_started' => $hasStarted,
+                'has_historical_records' => $hasHistorical,
                 'ocs_division_id' => $s->ocs_division_id,
                 'ocs_division_code' => $s->ocsDivision?->code,
                 'ocs_division_name' => $s->ocsDivision?->name,
@@ -1014,6 +1043,16 @@ final class OcsMatrixController extends Controller
             ], 422);
         }
 
+        if ($ocsSlot->hasStartedInIst()) {
+            $startLabel = $ocsSlot->startAtIst()?->format('d M Y, H:i') ?? ($slotDate.' '.substr((string) $ocsSlot->start_time, 0, 5));
+
+            return response()->json([
+                'success' => false,
+                'code' => 'SLOT_ALREADY_STARTED',
+                'message' => "Cannot edit this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
+            ], 422);
+        }
+
         $incomingFacId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
         $incomingSubId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
         if ($incomingFacId !== null) {
@@ -1149,6 +1188,16 @@ final class OcsMatrixController extends Controller
             ): JsonResponse {
                 $lockedSlot = OcsSlot::query()->whereKey($ocsSlot->id)->lockForUpdate()->firstOrFail();
                 $lockedSlot->loadMissing(['faculty.user', 'campus', 'building', 'room', 'executionCampus', 'dprTask']);
+
+                if ($lockedSlot->hasStartedInIst()) {
+                    $startLabel = $lockedSlot->startAtIst()?->format('d M Y, H:i') ?? ($lockedSlot->schedule_date->toDateString().' '.substr((string) $lockedSlot->start_time, 0, 5));
+
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SLOT_ALREADY_STARTED',
+                        'message' => "Cannot edit this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
+                    ], 422);
+                }
 
                 $oldValues = $lockedSlot->toArray();
                 $oldFaculty = $lockedSlot->faculty;
@@ -1321,6 +1370,16 @@ final class OcsMatrixController extends Controller
                 'success' => false,
                 'code' => 'HOLIDAY_LOCKED',
                 'message' => "{$slotDate} is marked as {$holidayCheck->day_type} ({$holidayCheck->title}). Existing schedules on this holiday stay preserved and cannot be removed while Lock Schedule is ON.",
+            ], 422);
+        }
+
+        if ($ocsSlot->hasStartedInIst()) {
+            $startLabel = $ocsSlot->startAtIst()?->format('d M Y, H:i') ?? ($slotDate.' '.substr((string) $ocsSlot->start_time, 0, 5));
+
+            return response()->json([
+                'success' => false,
+                'code' => 'SLOT_ALREADY_STARTED',
+                'message' => "Cannot delete this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
             ], 422);
         }
 

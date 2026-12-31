@@ -96,3 +96,14 @@ export function getCurrentIstHhmm(): string {
     return "00:00";
   }
 }
+
+export function isSlotStartedIst(scheduleDate?: string | null, startTime?: string | null): boolean {
+  if (!scheduleDate || !startTime) return false;
+  const dateYmd = scheduleDate.slice(0, 10);
+  const hhmm = startTime.slice(0, 5);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateYmd) || !/^\d{2}:\d{2}$/.test(hhmm)) return false;
+  const today = getTodayIstYmd();
+  if (dateYmd < today) return true;
+  if (dateYmd > today) return false;
+  return getCurrentIstHhmm() >= hhmm;
+}

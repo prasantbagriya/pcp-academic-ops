@@ -114,7 +114,7 @@ final class OcsPdfFormatAndFloorScopeTest extends TestCase
         $this->assertSame('Ground Floor', RoomFloorResolver::resolve('B4', 'B4-01')['floor_label']);
         $this->assertSame('Basement', RoomFloorResolver::resolve('WT', 'WT-56')['floor_label']);
 
-        Carbon::setTestNow(Carbon::create(2026, 12, 9, 18, 30, 0, 'Asia/Kolkata'));
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 18, 30, 0, 'Asia/Kolkata'));
 
         try {
             Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);

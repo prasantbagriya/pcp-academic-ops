@@ -445,6 +445,8 @@ export interface OcsSlotItem {
   has_room_clash: boolean;
   has_batch_clash?: boolean;
   clash_details: ClashDetails | null;
+  has_started?: boolean;
+  has_historical_records?: boolean;
   faculty_on_leave?: boolean;
   leave_type?: string | null;
   leave_scope?: string | null;
@@ -508,6 +510,8 @@ export interface DprTaskItem {
   has_room_clash: boolean;
   has_batch_clash?: boolean;
   clash_details: ClashDetails | null;
+  has_started?: boolean;
+  has_historical_records?: boolean;
   dsp_sessions?: DprTaskDspSession[];
   dsp_target?: {
     plan_id: number;

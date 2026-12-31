@@ -255,6 +255,8 @@ final class PdfFixesSlotFieldsAndAuthSecurityTest extends TestCase
 
     public function test_slot_fields_sync_require_room_guard_and_edit_timestamp(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 16, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         Sanctum::actingAs($this->admin, ['*']);
         $date = '2026-12-16';
 
@@ -358,6 +360,9 @@ final class PdfFixesSlotFieldsAndAuthSecurityTest extends TestCase
         $masterPdf = $this->get("/api/v1/reports/master-pdf?scope=ALL&date_from={$date}&date_to={$date}");
         $masterPdf->assertOk();
         $this->assertStringStartsWith('%PDF-', $masterPdf->getContent());
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 
     public function test_account_lockout_after_five_failed_attempts_and_owner_notification(): void

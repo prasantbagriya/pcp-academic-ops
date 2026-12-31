@@ -81,6 +81,8 @@ final class PushAuditAndPasswordResetTest extends TestCase
 
     public function test_ocs_slot_and_dpr_task_changes_stay_silent_until_manual_profile_notify(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 8, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
 
         $parc = Campus::query()->where('code', 'PARC')->firstOrFail();
@@ -184,6 +186,9 @@ final class PushAuditAndPasswordResetTest extends TestCase
         $notifRes->assertOk()
             ->assertJsonPath('success', true);
         $this->assertCount(1, $notifRes->json('data.notification_logs'));
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 
     public function test_email_otp_password_reset_and_login_flow(): void
@@ -309,6 +314,8 @@ final class PushAuditAndPasswordResetTest extends TestCase
 
     public function test_urgent_morning_emergency_publish_notifies_only_modified_teachers(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 9, 7, 0, 0, 'Asia/Kolkata'));
+        try {
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
 
         $parc = Campus::query()->where('code', 'PARC')->firstOrFail();
@@ -409,6 +416,9 @@ final class PushAuditAndPasswordResetTest extends TestCase
             0,
             NotificationLog::query()->where('id', '>', $maxBefore)->where('user_id', $fac2->user_id)->count(),
         );
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 
     public function test_users_can_mark_seen_dismiss_single_and_clear_all_notifications_without_deleting_audit_logs(): void

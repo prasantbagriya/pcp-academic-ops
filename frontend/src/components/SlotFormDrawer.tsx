@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
-import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
+import { getTodayIstYmd, isSlotStartedIst, shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { userHasPermission } from "@/lib/useAuthGuard";
 import type {
@@ -390,6 +390,15 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const [slotFormErr, setSlotFormErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [calendarDayLock, setCalendarDayLock] = useState<AcademicCalendarDayItem | null>(null);
+  const editingTargetDate = editingSlot?.schedule_date || scheduleDate;
+  const editingTargetStart = editingSlot?.start_time || editingDprTask?.start_time || "";
+  const isEditingSlotStarted = Boolean(
+    (editingSlot && (editingSlot.has_started || isSlotStartedIst(editingTargetDate, editingTargetStart))) ||
+      (editingDprTask && (editingDprTask.has_started || isSlotStartedIst(editingTargetDate, editingTargetStart)))
+  );
+  const isEditingSlotProtectedHistory = Boolean(
+    editingSlot?.has_historical_records || editingDprTask?.has_historical_records
+  );
 
   const [rbBreakKind, setRbBreakKind] = useState<"LUNCH_BREAK" | "CLASS_BREAK" | "SHORT_BREAK">("CLASS_BREAK");
   const [rbBuildingFilterId, setRbBuildingFilterId] = useState<number>(props.presetBuildingId || 0);
@@ -2150,7 +2159,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         )}
 
         <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200/60">
-          {editingSlot && onRequestDelete ? (
+          {editingSlot && onRequestDelete && !isEditingSlotStarted && !isEditingSlotProtectedHistory ? (
             <button
               type="button"
               onClick={() => onRequestDelete(editingSlot)}
@@ -2165,6 +2174,11 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           )}
 
           <div className="flex flex-col items-end gap-2">
+            {isEditingSlotStarted && (
+              <div className="w-full p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
+                Class already started ({editingTargetDate} · {editingTargetStart.slice(0, 5)} IST). Editing and deleting are locked.
+              </div>
+            )}
             {slotFormErr && (
               <div role="alert" className="w-full p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
                 {slotFormErr}
@@ -2182,6 +2196,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 type="submit"
                 disabled={
                   saving ||
+                  isEditingSlotStarted ||
                   Boolean(calendarDayLock && (!canPlanFutureDates || planMode === "single")) ||
                   (!allowNoRoom && !isUnifiedRoomBreakManager && formRoomId <= 0) ||
                   (canPlanFutureDates && planMode === "multi" && (multiDatePreview.dates.length === 0 || multiDatePreview.rangeTooWide)) ||
