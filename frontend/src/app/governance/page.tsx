@@ -31,6 +31,7 @@ import {
 } from "@/components/PromptConfirmDialog";
 import { SideDrawer } from "@/components/SideDrawer";
 import { StaffPenaltyPanel } from "@/components/StaffPenaltyPanel";
+import { TeacherLeaveFormDrawer } from "@/components/TeacherLeaveFormDrawer";
 import {
   SessionHistoryStrip,
   TopicProgressList,
@@ -389,6 +390,7 @@ export default function GovernancePage() {
   const [staffUsers, setStaffUsers] = useState<StaffUserOption[]>([]);
   const [staffReplMap, setStaffReplMap] = useState<Record<number, number>>({});
   const [slotSubMap, setSlotSubMap] = useState<Record<number, number>>({});
+  const [applyTeacherLeaveOpen, setApplyTeacherLeaveOpen] = useState(false);
 
   // Compliance
   const [complianceLogs, setComplianceLogs] = useState<ComplianceLogItem[]>([]);
@@ -2523,13 +2525,30 @@ export default function GovernancePage() {
                   className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none font-mono"
                 />
               </label>
-              <Link
-                href="/floor"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
-              >
-                <ShieldAlert className="w-3.5 h-3.5" />
-                Assign Floor Coverage →
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                {userHasPermission(
+                  user,
+                  "ocs_scheduler",
+                  "building_incharge",
+                  "user_access_management"
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => setApplyTeacherLeaveOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold btn-tactile"
+                  >
+                    <CalendarOff className="w-3.5 h-3.5" />
+                    Apply Teacher Leave
+                  </button>
+                )}
+                <Link
+                  href="/floor"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  Assign Floor Coverage →
+                </Link>
+              </div>
             </div>
 
             {pendingLeaves.length > 0 && (
@@ -3400,6 +3419,21 @@ export default function GovernancePage() {
           );
         })()}
       </SideDrawer>
+      <TeacherLeaveFormDrawer
+        open={applyTeacherLeaveOpen}
+        onClose={() => setApplyTeacherLeaveOpen(false)}
+        initialDate={leaveDate}
+        facultyOptions={meta?.faculty || []}
+        allowStatusChoice={Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD")}
+        onSuccess={async (message, primaryDate) => {
+          setBanner({ type: "ok", text: message });
+          if (primaryDate && primaryDate !== leaveDate) {
+            setLeaveDate(primaryDate);
+          } else {
+            await loadActiveTab();
+          }
+        }}
+      />
       <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
     </AppShell>
   );

@@ -40,6 +40,7 @@ const QuestionPaperTaskDrawer = dynamic(
   { ssr: false }
 );
 import { SideDrawer } from "@/components/SideDrawer";
+import { TeacherLeaveFormDrawer } from "@/components/TeacherLeaveFormDrawer";
 const SlotFormDrawer = dynamic(
   () => import("@/components/SlotFormDrawer").then((m) => m.SlotFormDrawer),
   { ssr: false }
@@ -60,7 +61,6 @@ import type {
   DprTaskItem,
   FacultySummary,
   FullProfile,
-  LeaveScopeType,
   OcsSlotItem,
   QuestionPaperSummary,
   QuestionPaperTaskItem,
@@ -158,14 +158,7 @@ export default function FacultyDprPage() {
   const [subTaskMap, setSubTaskMap] = useState<Record<number, number>>({});
   const [subBusyId, setSubBusyId] = useState<number | null>(null);
   const [promptDialog, setPromptDialog] = useState<PromptConfirmDialogConfig | null>(null);
-  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
-  const [leaveToDate, setLeaveToDate] = useState(() => getTodayIstYmd());
-  const [leaveScope, setLeaveScope] = useState<LeaveScopeType>("FULL_DAY");
-  const [leaveStartTime, setLeaveStartTime] = useState("08:00");
-  const [leaveEndTime, setLeaveEndTime] = useState("13:00");
-  const [leaveType, setLeaveType] = useState("CL");
-  const [leaveReason, setLeaveReason] = useState("");
-  const [leaveSaving, setLeaveSaving] = useState(false);
+  const [applyLeaveOpen, setApplyLeaveOpen] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -600,39 +593,6 @@ export default function FacultyDprPage() {
       setFormMsg(err instanceof Error ? err.message : "Failed to update substitute.");
     } finally {
       setSubBusyId(null);
-    }
-  }
-
-  async function handleMarkFacultyLeave(e: React.FormEvent) {
-    e.preventDefault();
-    if (!dpr?.faculty?.id) return;
-    setLeaveSaving(true);
-    setFormMsg(null);
-    try {
-      const payload: Record<string, unknown> = {
-        faculty_id: dpr.faculty.id,
-        from_date: date,
-        to_date: leaveToDate && leaveToDate >= date ? leaveToDate : date,
-        leave_type: leaveType,
-        leave_scope: leaveScope,
-        reason: leaveReason || null,
-      };
-      if (leaveScope === "CUSTOM_WINDOW") {
-        payload.start_time = leaveStartTime;
-        payload.end_time = leaveEndTime;
-      }
-      const res = await apiRequest<{ message?: string }>("/governance/leaves", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      setLeaveReason("");
-      setLeaveModalOpen(false);
-      setFormMsg(res.message || "Faculty leave marked.");
-      await loadDpr();
-    } catch (err) {
-      setFormMsg(err instanceof Error ? err.message : "Failed to mark leave.");
-    } finally {
-      setLeaveSaving(false);
     }
   }
 
@@ -1106,11 +1066,25 @@ export default function FacultyDprPage() {
                     >
                       {downloadingPdf === "full" ? "Preparing..." : "Full PDF"}
                     </button>
+                    {userHasPermission(
+                      user,
+                      "ocs_scheduler",
+                      "building_incharge",
+                      "user_access_management"
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => setApplyLeaveOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold whitespace-nowrap btn-tactile"
+                      >
+                        <CalendarOff className="w-3.5 h-3.5" />
+                        Apply Leave
+                      </button>
+                    )}
                     <Link
                       href="/governance?tab=leaves"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold whitespace-nowrap btn-tactile"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
                     >
-                      <CalendarOff className="w-3.5 h-3.5" />
                       Manage Leaves →
                     </Link>
                     {(userHasPermission(user, "faculty_dpr") ||
@@ -1272,92 +1246,6 @@ export default function FacultyDprPage() {
                       Assign substitute below for any uncovered duties
                     </span>
                   </div>
-                )}
-
-                {leaveModalOpen && (
-                  <form
-                    onSubmit={handleMarkFacultyLeave}
-                    className="p-3 rounded-xl bg-[#F6F8FA] border border-amber-300 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end"
-                  >
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">To Date</span>
-                      <input
-                        type="date"
-                        min={date}
-                        value={leaveToDate}
-                        onChange={(e) => setLeaveToDate(e.target.value)}
-                        className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white font-mono"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Scope</span>
-                      <select
-                        value={leaveScope}
-                        onChange={(e) => setLeaveScope(e.target.value as LeaveScopeType)}
-                        className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white"
-                      >
-                        <option value="FULL_DAY">Full Day</option>
-                        <option value="HALF_FIRST">1st Half</option>
-                        <option value="HALF_SECOND">2nd Half</option>
-                        <option value="CUSTOM_WINDOW">Custom Time</option>
-                      </select>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Type</span>
-                      <select
-                        value={leaveType}
-                        onChange={(e) => setLeaveType(e.target.value)}
-                        className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white"
-                      >
-                        <option value="CL">CL</option>
-                        <option value="HALF_CL">Half CL</option>
-                        <option value="SL">SL</option>
-                        <option value="EL">EL</option>
-                        <option value="LWP">LWP</option>
-                        <option value="OTHER">Other</option>
-                      </select>
-                    </label>
-                    {leaveScope === "CUSTOM_WINDOW" && (
-                      <>
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Start</span>
-                          <input
-                            type="time"
-                            required
-                            value={leaveStartTime}
-                            onChange={(e) => setLeaveStartTime(e.target.value)}
-                            className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white font-mono"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">End</span>
-                          <input
-                            type="time"
-                            required
-                            value={leaveEndTime}
-                            onChange={(e) => setLeaveEndTime(e.target.value)}
-                            className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white font-mono"
-                          />
-                        </label>
-                      </>
-                    )}
-                    <input
-                      type="text"
-                      value={leaveReason}
-                      onChange={(e) => setLeaveReason(e.target.value)}
-                      placeholder="Leave reason / note"
-                      className={`${
-                        leaveScope === "CUSTOM_WINDOW" ? "sm:col-span-2 lg:col-span-5" : "sm:col-span-2 lg:col-span-2"
-                      } px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white`}
-                    />
-                    <button
-                      type="submit"
-                      disabled={leaveSaving}
-                      className="sm:col-span-2 lg:col-span-1 w-full px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
-                    >
-                      {leaveSaving ? "Saving..." : "Confirm Leave"}
-                    </button>
-                  </form>
                 )}
 
                 {dpr.summary?.has_clash && (
@@ -2707,6 +2595,26 @@ export default function FacultyDprPage() {
           )}
         </div>
       </div>
+      <TeacherLeaveFormDrawer
+        open={applyLeaveOpen && Boolean(dpr?.faculty)}
+        onClose={() => setApplyLeaveOpen(false)}
+        initialDate={date}
+        fixedFaculty={
+          dpr?.faculty
+            ? {
+                id: dpr.faculty.id,
+                faculty_code: dpr.faculty.faculty_code,
+                name: dpr.faculty.name,
+                home_campus_code: dpr.faculty.home_campus_code,
+              }
+            : null
+        }
+        allowStatusChoice={Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD")}
+        onSuccess={async (message) => {
+          setFormMsg(message);
+          await loadDpr();
+        }}
+      />
       <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
     </AppShell>
   );
