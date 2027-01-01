@@ -670,6 +670,41 @@ final class MidLectureShiftService
                         }
                         $extStartHm = EffectiveSegmentResolver::toHm(EffectiveSegmentResolver::toHis($extStartMin));
                         $extEndHm = EffectiveSegmentResolver::toHm(EffectiveSegmentResolver::toHis($extEndMin));
+                        $extLeave = $this->leaveService->matchLeaveFromMap(
+                            $leaveMap,
+                            (int) $job['faculty_id'],
+                            null,
+                            $dateStr,
+                            EffectiveSegmentResolver::toHis($extStartMin),
+                            EffectiveSegmentResolver::toHis($extEndMin),
+                        );
+                        if ($extLeave !== null) {
+                            $blockingErrors[] = "{$ovInfo['displaced_faculty_code']} is on approved leave ({$extLeave->leave_type}) during forward window {$extStartHm}–{$extEndHm}.";
+                            continue;
+                        }
+                        $extSpaceClash = $this->clashService->detectForCandidate(
+                            scheduleDate: $dateStr,
+                            facultyId: null,
+                            campusId: (int) $ovTask->campus_id,
+                            buildingId: $ovTask->building_id !== null ? (int) $ovTask->building_id : null,
+                            roomId: $ovTask->room_id !== null ? (int) $ovTask->room_id : null,
+                            startTime: EffectiveSegmentResolver::toHis($extStartMin),
+                            endTime: EffectiveSegmentResolver::toHis($extEndMin),
+                            taskType: $ovTask->task_type,
+                            ignoreDprTaskId: $ovTaskId,
+                            batchId: $ovTask->batch_id !== null ? (int) $ovTask->batch_id : null,
+                            batchDisplay: $ovTask->batch_display,
+                        );
+                        if (! empty($extSpaceClash['room_clashes'])) {
+                            $rc = $extSpaceClash['room_clashes'][0];
+                            $blockingErrors[] = "Room {$ovInfo['room_no']} is already occupied during {$extStartHm}–{$extEndHm} by ".($rc['faculty_code'] ?: 'another class')." ({$rc['start_time']}–{$rc['end_time']}). Pick a free forward window or another resolution.";
+                            continue;
+                        }
+                        if (! empty($extSpaceClash['batch_clashes'])) {
+                            $bc = $extSpaceClash['batch_clashes'][0];
+                            $blockingErrors[] = "Batch {$ovInfo['batch_display']} already has ".($bc['faculty_code'] ?: 'another class')." during {$extStartHm}–{$extEndHm} ({$bc['start_time']}–{$bc['end_time']}). Pick a free forward window or another resolution.";
+                            continue;
+                        }
                         $this->applyIntervalReplacement(
                             $workingSegments[$ovTaskId],
                             $displaceStart,
@@ -1152,12 +1187,22 @@ final class MidLectureShiftService
 
         $dateStr = $event->schedule_date->toDateString();
 
-        return Cache::lock("ocs_slot_write_{$dateStr}", 15)->block(5, function () use ($event, $actor, $reason, $dateStr): array {
+        $txResult = Cache::lock("ocs_slot_write_{$dateStr}", 15)->block(5, function () use ($event, $actor, $reason, $dateStr): array {
             return DB::transaction(function () use ($event, $actor, $reason, $dateStr): array {
                 $locked = SlotShiftEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
                 if ($locked->status === 'REVERSED') {
                     return ['ok' => false, 'status' => 422, 'message' => 'This shift event has already been reversed.'];
                 }
+
+                $impactedFacIds = FacultyDprTaskSegment::query()
+                    ->where('shift_event_id', $locked->id)
+                    ->pluck('assigned_faculty_id')
+                    ->merge(FacultyDprTaskSegment::query()->where('shift_event_id', $locked->id)->pluck('original_faculty_id'))
+                    ->filter()
+                    ->map(static fn ($id): int => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
 
                 $taskIds = FacultyDprTaskSegment::query()
                     ->where('shift_event_id', $locked->id)
@@ -1165,6 +1210,30 @@ final class MidLectureShiftService
                     ->unique()
                     ->values()
                     ->all();
+
+                $extIds = is_array($locked->impact_summary_json['created_extension_task_ids'] ?? null)
+                    ? array_filter(array_map('intval', $locked->impact_summary_json['created_extension_task_ids']))
+                    : [];
+                if ($extIds !== []) {
+                    $extTasks = FacultyDprTask::query()->whereIn('id', $extIds)->get();
+                    foreach ($extTasks as $et) {
+                        $hasProtectedSubmission = $et->eodTeachingLog()->exists()
+                            || $et->objections()->exists()
+                            || (Schema::hasTable('dsp_lecture_sessions') && $et->dspSessions()->exists())
+                            || (Schema::hasTable('segment_eod_submissions') && $et->segmentEodSubmissions()->exists());
+                        if ($hasProtectedSubmission) {
+                            return [
+                                'ok' => false,
+                                'status' => 422,
+                                'message' => "Cannot reverse Shift #{$locked->id}: make-up slot #{$et->id} already has submitted EOD, syllabus, or resolution records.",
+                            ];
+                        }
+                    }
+                    // Never delete rows — archive auto-created make-up slots as CANCELLED.
+                    FacultyDprTask::query()
+                        ->whereIn('id', $extIds)
+                        ->update(['status' => ScheduleStatus::CANCELLED->value]);
+                }
 
                 $revEvent = SlotShiftEvent::query()->create([
                     'shift_group_uuid' => (string) Str::uuid(),
@@ -1216,16 +1285,6 @@ final class MidLectureShiftService
                     }
                 }
 
-                $extIds = is_array($locked->impact_summary_json['created_extension_task_ids'] ?? null)
-                    ? array_filter(array_map('intval', $locked->impact_summary_json['created_extension_task_ids']))
-                    : [];
-                if ($extIds !== []) {
-                    // Never delete rows — archive auto-created make-up slots as CANCELLED.
-                    FacultyDprTask::query()
-                        ->whereIn('id', $extIds)
-                        ->update(['status' => ScheduleStatus::CANCELLED->value]);
-                }
-
                 $locked->forceFill([
                     'status' => 'REVERSED',
                     'reversed_by_event_id' => $revEvent->id,
@@ -1244,14 +1303,48 @@ final class MidLectureShiftService
 
                 $this->clashService->recomputeForDate($dateStr);
 
+                $govService = app(PunctualityGovernanceService::class);
+                foreach ($taskIds as $tid) {
+                    $reloadedTask = FacultyDprTask::query()->with('monitoringLog')->find($tid);
+                    if ($reloadedTask?->monitoringLog !== null) {
+                        $govService->syncAndAlertForMonitoringLog($reloadedTask, $reloadedTask->monitoringLog, $actor);
+                    }
+                }
+
                 return [
                     'ok' => true,
                     'status' => 200,
                     'message' => "Shift event #{$locked->id} reversed and previous schedule ownership restored.",
+                    'impacted_faculty_ids' => $impactedFacIds,
                     'data' => ['event' => $this->serializeEvent($locked->fresh(['campus:id,code', 'initiator:id,name']))],
                 ];
             }, 3);
         });
+
+        if (($txResult['ok'] ?? false) && ! empty($txResult['impacted_faculty_ids'])) {
+            $facs = Faculty::query()->with('user.pushSubscriptions')->whereIn('id', $txResult['impacted_faculty_ids'])->get();
+            $effTime = EffectiveSegmentResolver::toHm((string) $event->effective_time);
+            foreach ($facs as $fac) {
+                $this->notificationService->notifyChange(
+                    faculty: $fac,
+                    targetUser: $fac->user,
+                    scheduleDate: $dateStr,
+                    eventType: 'MID_LECTURE_SHIFT_REVERSED',
+                    eventLabel: 'Mid-Lecture Shift Reversed',
+                    title: "Shift #{$event->id} Reversed ({$dateStr} @ {$effTime} IST)",
+                    reason: $reason,
+                    changes: [
+                        ['field' => 'Shift Event', 'old' => 'ACTIVE', 'new' => 'REVERSED'],
+                        ['field' => 'Timeline', 'old' => 'Shifted segments', 'new' => 'Restored to previous schedule'],
+                    ],
+                    actor: $actor,
+                    targetUrl: '/teacher?date='.$dateStr,
+                );
+            }
+            unset($txResult['impacted_faculty_ids']);
+        }
+
+        return $txResult;
     }
 
     /**

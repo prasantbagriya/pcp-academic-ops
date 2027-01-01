@@ -630,64 +630,107 @@ function MidLectureShiftDrawerInner({
                       </select>
 
                       {choice.resolution === "ADJUST_FORWARD" && (
-                        <div className="grid grid-cols-2 gap-1.5">
+                        <div className="space-y-1.5">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="time"
+                              value={choice.extend_start_time || ov.default_extend_start_time || ov.slot_end_time}
+                              onChange={(e) =>
+                                updateDisplacement(ov.dpr_task_id, { extend_start_time: e.target.value })
+                              }
+                              aria-label="Make-up start time"
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-mono"
+                            />
+                            <input
+                              type="time"
+                              value={choice.extend_end_time || ov.default_extend_end_time || ""}
+                              onChange={(e) =>
+                                updateDisplacement(ov.dpr_task_id, { extend_end_time: e.target.value })
+                              }
+                              aria-label="Make-up end time"
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-mono"
+                            />
+                          </div>
                           <input
-                            type="time"
-                            value={choice.extend_start_time || ov.default_extend_start_time || ov.slot_end_time}
-                            onChange={(e) =>
-                              updateDisplacement(ov.dpr_task_id, { extend_start_time: e.target.value })
-                            }
-                            aria-label="Make-up start time"
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-mono"
-                          />
-                          <input
-                            type="time"
-                            value={choice.extend_end_time || ov.default_extend_end_time || ""}
-                            onChange={(e) =>
-                              updateDisplacement(ov.dpr_task_id, { extend_end_time: e.target.value })
-                            }
-                            aria-label="Make-up end time"
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-mono"
+                            type="text"
+                            value={choice.note}
+                            onChange={(e) => updateDisplacement(ov.dpr_task_id, { note: e.target.value })}
+                            placeholder="Handover / make-up note (optional)"
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
                           />
                         </div>
                       )}
 
                       {choice.resolution === "ASSIGN_TEACHER" && (
-                        <select
-                          value={choice.replacement_faculty_id ? String(choice.replacement_faculty_id) : ""}
-                          onChange={(e) =>
-                            updateDisplacement(ov.dpr_task_id, {
-                              replacement_faculty_id: e.target.value ? Number(e.target.value) : null,
-                            })
-                          }
-                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
-                        >
-                          <option value="">Select Teacher C...</option>
-                          {teachers
-                            .filter((t) => t.id !== ov.displaced_faculty_id && t.availability !== "ON_LEAVE")
-                            .map((t) => (
-                              <option key={t.id} value={String(t.id)}>
-                                {t.faculty_code} · {t.name} ({t.availability})
-                              </option>
-                            ))}
-                        </select>
+                        <div className="space-y-1.5">
+                          <select
+                            value={choice.replacement_faculty_id ? String(choice.replacement_faculty_id) : ""}
+                            onChange={(e) =>
+                              updateDisplacement(ov.dpr_task_id, {
+                                replacement_faculty_id: e.target.value ? Number(e.target.value) : null,
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
+                          >
+                            <option value="">Select Teacher C...</option>
+                            {teachers
+                              .filter((t) => t.id !== ov.displaced_faculty_id && t.availability !== "ON_LEAVE")
+                              .map((t) => (
+                                <option key={t.id} value={String(t.id)}>
+                                  {t.faculty_code} · {t.name} ({t.availability})
+                                </option>
+                              ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={choice.note}
+                            onChange={(e) => updateDisplacement(ov.dpr_task_id, { note: e.target.value })}
+                            placeholder="Handover note for Teacher C (optional)"
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
+                          />
+                        </div>
                       )}
 
-                      {choice.resolution !== "ASSIGN_TEACHER" && choice.resolution !== "ADJUST_FORWARD" && (
-                        <input
-                          type="text"
-                          value={choice.note}
-                          onChange={(e) => updateDisplacement(ov.dpr_task_id, { note: e.target.value })}
-                          placeholder={
-                            choice.resolution === "CANCEL_REMAINDER"
-                              ? "Required cancellation reason..."
-                              : choice.resolution === "MOVE_TO_SLOT"
-                                ? "Target room/batch & note..."
-                                : "Handover note (optional)"
-                          }
-                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
-                        />
+                      {choice.resolution === "MOVE_TO_SLOT" && (
+                        <div className="space-y-1.5">
+                          <input
+                            type="number"
+                            min={1}
+                            value={choice.target_dpr_task_id ? String(choice.target_dpr_task_id) : ""}
+                            onChange={(e) =>
+                              updateDisplacement(ov.dpr_task_id, {
+                                target_dpr_task_id: e.target.value ? Number(e.target.value) : null,
+                              })
+                            }
+                            placeholder="Target Task ID (optional)"
+                            aria-label="Target DPR task ID"
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-mono"
+                          />
+                          <input
+                            type="text"
+                            value={choice.note}
+                            onChange={(e) => updateDisplacement(ov.dpr_task_id, { note: e.target.value })}
+                            placeholder="Target room/batch & note..."
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
+                          />
+                        </div>
                       )}
+
+                      {choice.resolution !== "ASSIGN_TEACHER" &&
+                        choice.resolution !== "ADJUST_FORWARD" &&
+                        choice.resolution !== "MOVE_TO_SLOT" && (
+                          <input
+                            type="text"
+                            value={choice.note}
+                            onChange={(e) => updateDisplacement(ov.dpr_task_id, { note: e.target.value })}
+                            placeholder={
+                              choice.resolution === "CANCEL_REMAINDER"
+                                ? "Required cancellation reason..."
+                                : "Handover note (optional)"
+                            }
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
+                          />
+                        )}
                     </div>
                   </div>
                 );

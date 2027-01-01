@@ -21,7 +21,7 @@ final class CheckRole
             ], 401);
         }
 
-        if ($roles !== [] && ! in_array($user->role->value, $roles, true)) {
+        if ($roles !== [] && ! in_array($user->role->value, $roles, true) && ! ($user->is_super_admin && in_array('ADMIN_HEAD', $roles, true))) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: insufficient role permissions.',

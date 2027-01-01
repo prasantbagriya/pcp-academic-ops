@@ -816,13 +816,16 @@ final class OcsMatrixController extends Controller
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskTypeOption::normalizeCode($data['task_type']);
-        if (! empty($data['faculty_id']) && ! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
+        $hasValidSubOverride = ! empty($data['substitute_faculty_id'])
+            && ! empty($data['faculty_id'])
+            && (int) $data['substitute_faculty_id'] !== (int) $data['faculty_id'];
+        if (! empty($data['faculty_id']) && ! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true) && ! $hasValidSubOverride) {
             $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $data['schedule_date'], $startTime, $endTime);
             if ($activeLeave !== null) {
                 return response()->json([
                     'success' => false,
                     'code' => 'FACULTY_ON_LEAVE',
-                    'message' => "Teacher is on approved leave ({$activeLeave->leave_type}) on {$data['schedule_date']} and cannot be assigned classes/duties. Reassign to another faculty.",
+                    'message' => "Teacher is on approved leave ({$activeLeave->leave_type}) on {$data['schedule_date']} and cannot be assigned classes/duties. Reassign to another faculty or assign a substitute.",
                     'data' => [
                         'leave_id' => $activeLeave->id,
                         'leave_type' => $activeLeave->leave_type,
@@ -896,7 +899,7 @@ final class OcsMatrixController extends Controller
                 facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
                 campusId: (int) $data['campus_id'],
                 buildingId: (int) $data['building_id'],
-                roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+                roomId: $taskType === 'LUNCH_BREAK' ? null : (isset($data['room_id']) ? (int) $data['room_id'] : null),
                 startTime: $startTime,
                 endTime: $endTime,
                 taskType: $taskType,
@@ -947,7 +950,7 @@ final class OcsMatrixController extends Controller
                     'weekday' => $dateObj->dayOfWeekIso,
                     'campus_id' => (int) $data['campus_id'],
                     'building_id' => (int) $data['building_id'],
-                    'room_id' => $data['room_id'] ?? null,
+                    'room_id' => $taskType === 'LUNCH_BREAK' ? null : ($data['room_id'] ?? null),
                     'batch_id' => $resolvedMeta['batch_id'],
                     'batch_display' => $resolvedMeta['batch_display'],
                     'short_class_label' => $resolvedMeta['short_class_label'],
@@ -1263,7 +1266,7 @@ final class OcsMatrixController extends Controller
                     'weekday' => $dateObj->dayOfWeekIso,
                     'campus_id' => (int) $data['campus_id'],
                     'building_id' => (int) $data['building_id'],
-                    'room_id' => $data['room_id'] ?? null,
+                    'room_id' => $taskType === 'LUNCH_BREAK' ? null : ($data['room_id'] ?? null),
                     'batch_id' => $resolvedMeta['batch_id'],
                     'batch_display' => $resolvedMeta['batch_display'],
                     'short_class_label' => $resolvedMeta['short_class_label'],
@@ -1788,7 +1791,10 @@ final class OcsMatrixController extends Controller
                 $execCampusId,
                 $derivedDayRule,
             ): array {
-                if (! empty($data['faculty_id']) && ! $isBreakBulk) {
+                $hasBulkSub = ! empty($data['substitute_faculty_id'])
+                    && ! empty($data['faculty_id'])
+                    && (int) $data['substitute_faculty_id'] !== (int) $data['faculty_id'];
+                if (! empty($data['faculty_id']) && ! $isBreakBulk && ! $hasBulkSub) {
                     $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $targetDate, $startTime, $endTime);
                     if ($activeLeave !== null) {
                         return ['skip' => ['date' => $targetDate, 'reason_code' => 'FACULTY_ON_LEAVE', 'reason' => "Teacher on {$activeLeave->leave_type} leave"]];

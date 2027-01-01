@@ -114,6 +114,21 @@ interface FreeRoomItem {
   floor_label: string;
 }
 
+interface ShiftHistoryEventItem {
+  id: number;
+  shift_group_uuid: string;
+  schedule_date: string;
+  effective_time: string;
+  reason_code: string;
+  reason_note: string | null;
+  status: string;
+  primary_dpr_task_id: number;
+  campus_id: number;
+  campus_code: string | null;
+  initiated_by_name: string | null;
+  created_at: string | null;
+}
+
 interface LiveBuildingOption {
   id: number;
   campus_id: number;
@@ -173,9 +188,28 @@ export default function LiveClassesPage() {
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [shiftTarget, setShiftTarget] = useState<ShiftTargetSlot | null>(null);
   const [shiftNotice, setShiftNotice] = useState<string | null>(null);
+  const [shiftEvents, setShiftEvents] = useState<ShiftHistoryEventItem[]>([]);
+  const [reversingEventId, setReversingEventId] = useState<number | null>(null);
+  const [reverseReasonMap, setReverseReasonMap] = useState<Record<number, string>>({});
   const canShiftTeacher = Boolean(
     user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD"
   );
+
+  const loadShiftHistory = useCallback(async () => {
+    if (!user || !canShiftTeacher) return;
+    try {
+      const qs = new URLSearchParams({ date });
+      if (!user.wing_restricted_campus_id && campusFilter !== "ALL") {
+        qs.set("campus_id", campusFilter);
+      }
+      const res = await apiRequest<{ success: boolean; data: { events: ShiftHistoryEventItem[] } }>(
+        `/shifts?${qs.toString()}`
+      );
+      setShiftEvents(res.data?.events || []);
+    } catch {
+      setShiftEvents([]);
+    }
+  }, [user, canShiftTeacher, date, campusFilter]);
 
   const loadLive = useCallback(async () => {
     if (!user) return;
@@ -198,16 +232,46 @@ export default function LiveClassesPage() {
     }
   }, [user, date, customTime, campusFilter]);
 
+  const handleReverseShift = useCallback(
+    async (eventId: number) => {
+      const reason = (reverseReasonMap[eventId] || "").trim() || "Reversed from Live Classes panel";
+      setReversingEventId(eventId);
+      setErrMsg(null);
+      try {
+        const res = await apiRequest<{ success: boolean; message: string }>(`/shifts/${eventId}/reverse`, {
+          method: "POST",
+          body: JSON.stringify({ reason }),
+        });
+        setShiftNotice(res.message || "Shift reversed and timings restored.");
+        setTimeout(() => setShiftNotice(null), 5000);
+        setReverseReasonMap((prev) => {
+          const next = { ...prev };
+          delete next[eventId];
+          return next;
+        });
+        await Promise.all([loadLive(), loadShiftHistory()]);
+      } catch (err) {
+        setErrMsg(err instanceof ApiError ? err.message : "Failed to reverse shift.");
+      } finally {
+        setReversingEventId(null);
+      }
+    },
+    [reverseReasonMap, loadLive, loadShiftHistory]
+  );
+
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
     Promise.resolve().then(() => {
-      if (!cancelled) void loadLive();
+      if (!cancelled) {
+        void loadLive();
+        if (canShiftTeacher) void loadShiftHistory();
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [user, loadLive]);
+  }, [user, loadLive, canShiftTeacher, loadShiftHistory]);
 
   // Auto-refresh every 60s when watching today's live IST time
   useEffect(() => {
@@ -940,6 +1004,71 @@ export default function LiveClassesPage() {
             ))}
           </div>
         )}
+        {canShiftTeacher && shiftEvents.length > 0 && (
+          <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-[#010440] flex items-center gap-1.5">
+                <ArrowLeftRight className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                <span>Shift History ({date})</span>
+              </div>
+              <span className="text-[11px] text-slate-500 tabular-nums">{shiftEvents.length} event(s)</span>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {shiftEvents.map((ev) => (
+                <div key={ev.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono font-bold text-[#010440] tabular-nums">
+                        {ev.effective_time}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                        {ev.campus_code || "WING"}
+                      </span>
+                      <span className="font-semibold text-slate-700">{ev.reason_code.replace(/_/g, " ")}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                          ev.status === "APPLIED"
+                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            : "bg-slate-100 text-slate-500 border border-slate-200"
+                        }`}
+                      >
+                        {ev.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Task #{ev.primary_dpr_task_id}
+                      {ev.initiated_by_name ? ` · by ${ev.initiated_by_name}` : ""}
+                      {ev.created_at ? ` · ${ev.created_at}` : ""}
+                      {ev.reason_note ? ` · ${ev.reason_note}` : ""}
+                    </div>
+                  </div>
+                  {ev.status === "APPLIED" && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input
+                        type="text"
+                        value={reverseReasonMap[ev.id] || ""}
+                        onChange={(e) =>
+                          setReverseReasonMap((prev) => ({ ...prev, [ev.id]: e.target.value }))
+                        }
+                        placeholder="Reversal reason..."
+                        aria-label={`Reversal reason for shift ${ev.id}`}
+                        className="w-40 px-2 py-1 border border-slate-200 rounded-md bg-[#F6F8FA] text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        disabled={reversingEventId === ev.id}
+                        onClick={() => void handleReverseShift(ev.id)}
+                        className="px-2.5 py-1 rounded-md border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold text-[11px] disabled:opacity-50"
+                      >
+                        {reversingEventId === ev.id ? "Reversing..." : "Reverse"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {shiftNotice && (
           <div className="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#010440] text-white text-xs font-semibold shadow-lg">
             {shiftNotice}
@@ -953,7 +1082,7 @@ export default function LiveClassesPage() {
         onShifted={async (msg) => {
           setShiftNotice(msg);
           setTimeout(() => setShiftNotice(null), 5000);
-          await loadLive();
+          await Promise.all([loadLive(), loadShiftHistory()]);
         }}
       />
     </AppShell>

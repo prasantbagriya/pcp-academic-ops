@@ -247,7 +247,7 @@ final class ResolutionAndNoticeController extends Controller
                         'actual_in_time' => $finalIn,
                         'actual_out_time' => $finalOut,
                         'teacher_arrived_on_time' => $verifiedOnTime ? true : $log->teacher_arrived_on_time,
-                        'credit_faculty_id' => $resolvedCreditMins > 0
+                        'credit_faculty_id' => ($resolvedCreditMins > 0 && ! (bool) ($task?->has_mid_lecture_shift ?? false))
                             ? (($log->substitute_faculty_id !== null && (int) $objection->faculty_id === (int) $log->substitute_faculty_id)
                                 ? $log->substitute_faculty_id
                                 : ($log->credit_faculty_id ?? $log->substitute_faculty_id ?? $task?->substitute_faculty_id ?? $task?->faculty_id))
@@ -270,7 +270,7 @@ final class ResolutionAndNoticeController extends Controller
                         'actual_in_time' => $finalIn,
                         'actual_out_time' => $finalOut,
                         'teacher_arrived_on_time' => $verifiedOnTime,
-                        'credit_faculty_id' => $resolvedCreditMins > 0
+                        'credit_faculty_id' => ($resolvedCreditMins > 0 && ! (bool) ($task->has_mid_lecture_shift ?? false))
                             ? ($task->substitute_faculty_id ?? $task->faculty_id)
                             : null,
                         'credit_minutes' => $resolvedCreditMins,
@@ -328,6 +328,7 @@ final class ResolutionAndNoticeController extends Controller
                 if ($resolvedTask->monitoringLog !== null) {
                     $this->governanceService->syncAndAlertForMonitoringLog($resolvedTask, $resolvedTask->monitoringLog, $admin);
                 }
+                app(\App\Services\DspTrackingEngineService::class)->syncFromMonitoringLog($resolvedTask);
                 $this->clashService->recomputeForDate($targetDate);
                 $checkIn = $resolvedTask->monitoringLog?->actual_in_time ?? (string) $resolvedTask->start_time;
                 $checkOut = $resolvedTask->monitoringLog?->actual_out_time ?? (string) $resolvedTask->end_time;

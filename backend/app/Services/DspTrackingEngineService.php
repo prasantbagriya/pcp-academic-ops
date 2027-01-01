@@ -129,18 +129,18 @@ final class DspTrackingEngineService
 
         $startStr = $plan->start_date->toDateString();
         $isMasterTemplate = Schema::hasColumn('dsp_plans', 'is_master_plan') && (bool) $plan->is_master_plan;
+        $normPlanBatch = self::normalizeBatchKey((string) $plan->batch_display);
         $actualSlotDates = $isMasterTemplate
             ? []
             : FacultyDprTask::query()
                 ->where('campus_id', $plan->campus_id)
                 ->where('task_type', 'OFFLINE_CLASS')
                 ->where('status', ScheduleStatus::PUBLISHED->value)
-                ->whereRaw('LOWER(batch_display) = ?', [strtolower(trim((string) $plan->batch_display))])
-                ->whereRaw('LOWER(subject) = ?', [strtolower(trim((string) $plan->subject))])
                 ->tap(fn ($q) => DateFilter::gte($q, 'schedule_date', $startStr))
                 ->orderBy('schedule_date')
                 ->orderBy('start_time')
-                ->get(['schedule_date'])
+                ->get(['schedule_date', 'batch_display', 'subject'])
+                ->filter(static fn ($t): bool => self::normalizeBatchKey((string) $t->batch_display) === $normPlanBatch && self::subjectsMatch((string) $t->subject, (string) $plan->subject))
                 ->map(static fn ($t): string => $t->schedule_date->toDateString())
                 ->reject(static fn (string $d): bool => isset($skipDates[$d]))
                 ->values()
@@ -1127,7 +1127,6 @@ final class DspTrackingEngineService
 
                 $sessionPayload = [
                     'dsp_plan_id' => $plan->id,
-                    'eod_teaching_log_id' => $eodLog->id,
                     'schedule_date' => $taskDateStr,
                     'taught_by_faculty_id' => $taughtById,
                     'is_substitute_session' => $isSubSession,
@@ -1142,6 +1141,9 @@ final class DspTrackingEngineService
                     'delay_reason_code' => $delayReasonCode,
                     'remarks' => $eodLog->remarks ? substr((string) $eodLog->remarks, 0, 255) : null,
                 ];
+                if ($eodLog->id !== null) {
+                    $sessionPayload['eod_teaching_log_id'] = $eodLog->id;
+                }
                 $scopedTopicProgress = $topicProgressProvided
                     ? $this->normalizeTopicProgressForLecture($rawTopicProgress, (int) $lecId)
                     : [];
@@ -1215,12 +1217,28 @@ final class DspTrackingEngineService
         );
 
         $affectedByPlan = [];
+        $newlyMismatchedPlans = [];
+        $sessionCount = max(1, $sessions->count());
         foreach ($sessions as $s) {
+            $wasMismatch = (bool) $s->mismatch_flag;
             $mismatch = in_array($dprStatus, ['NAHI_HUA', 'CHHUTTI'], true)
                 && in_array($s->session_outcome, ['COMPLETED', 'PARTIAL', 'CONTINUED'], true);
-            $nextMatch = $mismatch
-                ? 'DPR_MISMATCH'
-                : ($s->timeline_match_status === 'DPR_MISMATCH' ? 'MATCHED' : $s->timeline_match_status);
+            $otherMins = (int) DspLectureSession::query()
+                ->where('dsp_lecture_id', $s->dsp_lecture_id)
+                ->where('id', '!=', $s->id)
+                ->where(static fn ($q) => $q->where('mismatch_flag', false)->orWhere('dpr_status_snapshot', 'HELD'))
+                ->sum('actual_minutes');
+            $cumActualMins = $otherMins + $perLecMinutes;
+            $lecPlanned = max(20, (int) ($s->planned_minutes ?: 80));
+            $isOverrun = ! $mismatch
+                && ! in_array($s->session_outcome, ['NOT_TAKEN', 'CANCELLED'], true)
+                && $cumActualMins > $lecPlanned;
+            $nextMatch = match (true) {
+                $mismatch => 'DPR_MISMATCH',
+                $isOverrun => 'TIME_OVERRUN',
+                in_array($s->timeline_match_status, ['DPR_MISMATCH', 'TIME_OVERRUN'], true) => 'MATCHED',
+                default => $s->timeline_match_status,
+            };
 
             $s->update([
                 'dpr_status_snapshot' => $dprStatus,
@@ -1230,6 +1248,9 @@ final class DspTrackingEngineService
                 'mismatch_flag' => $mismatch,
                 'timeline_match_status' => $nextMatch,
             ]);
+            if ($mismatch && ! $wasMismatch) {
+                $newlyMismatchedPlans[(int) $s->dsp_plan_id] = (string) $s->session_outcome;
+            }
             $affectedByPlan[(int) $s->dsp_plan_id][] = (int) $s->dsp_lecture_id;
         }
 
@@ -1238,6 +1259,9 @@ final class DspTrackingEngineService
             $plan = DspPlan::query()->find($planId);
             if ($plan !== null) {
                 $this->recomputePlanSchedule($plan);
+                if (isset($newlyMismatchedPlans[$planId])) {
+                    $this->notifyAdminsOfMismatch($task, $plan, $dprStatus, $newlyMismatchedPlans[$planId], null);
+                }
             }
         }
     }
@@ -1359,8 +1383,8 @@ final class DspTrackingEngineService
                     ?? $sess->max(static fn (DspLectureSession $s): string => $s->schedule_date->toDateString()))
                 : null;
 
-            $actualSessCount = $sess->whereIn('session_outcome', ['COMPLETED', 'PARTIAL', 'CONTINUED'])->count();
-            $actualMinutes = (int) $sess->sum('actual_minutes');
+            $actualSessCount = $validSessions->whereIn('session_outcome', ['COMPLETED', 'PARTIAL', 'CONTINUED'])->count();
+            $actualMinutes = (int) $validSessions->sum('actual_minutes');
 
             $plannedEndStr = ($lec->planned_end_date ?? $lec->planned_date)?->toDateString();
             $delayDays = 0;

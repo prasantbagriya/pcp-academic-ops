@@ -157,10 +157,17 @@ final class MidLectureShiftController extends Controller
 
         $validated = $request->validate([
             'segment_id' => ['required', 'integer', 'exists:faculty_dpr_task_segments,id'],
-            'eod_status' => ['required', 'string', Rule::in(['COMPLETED', 'PARTIAL', 'HOLD', 'NOT_TAKEN'])],
+            'eod_status' => ['required', 'string', Rule::in(['COMPLETED', 'IN_PROCESS', 'PENDING', 'NOT_COMPLETED', 'PARTIAL', 'HOLD', 'NOT_TAKEN'])],
             'topic_taught' => ['nullable', 'string', 'max:1000'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        $normalizedEodStatus = match ($validated['eod_status']) {
+            'PARTIAL' => 'IN_PROCESS',
+            'HOLD' => 'PENDING',
+            'NOT_TAKEN' => 'NOT_COMPLETED',
+            default => $validated['eod_status'],
+        };
 
         $user = $request->user()->loadMissing('faculty');
         $segment = $task->activeSegments()->whereKey((int) $validated['segment_id'])->first();
@@ -186,7 +193,7 @@ final class MidLectureShiftController extends Controller
             ],
             [
                 'dpr_task_id' => $task->id,
-                'eod_status' => $validated['eod_status'],
+                'eod_status' => $normalizedEodStatus,
                 'topic_taught' => $validated['topic_taught'] ?? null,
                 'remarks' => $validated['remarks'] ?? null,
                 'submitted_at' => now(),

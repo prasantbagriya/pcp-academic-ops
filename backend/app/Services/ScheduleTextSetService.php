@@ -880,6 +880,22 @@ final class ScheduleTextSetService
                         $payload['planned_dsp_lecture_id'] = null;
                         $payload['topic_name'] = null;
                     }
+                    $slotChanged = (int) $slot->ocs_division_id !== (int) $payload['ocs_division_id']
+                        || (int) $slot->campus_id !== (int) $payload['campus_id']
+                        || (int) $slot->building_id !== (int) $payload['building_id']
+                        || (int) ($slot->room_id ?? 0) !== (int) ($payload['room_id'] ?? 0)
+                        || (int) ($slot->faculty_id ?? 0) !== (int) ($payload['faculty_id'] ?? 0)
+                        || (int) ($slot->execution_campus_id ?? $slot->campus_id) !== (int) ($payload['execution_campus_id'] ?? $payload['campus_id'])
+                        || trim((string) ($slot->batch_display ?? '')) !== trim((string) ($payload['batch_display'] ?? ''))
+                        || trim((string) ($slot->short_class_label ?? '')) !== trim((string) ($payload['short_class_label'] ?? ''))
+                        || trim((string) ($slot->subject ?? '')) !== trim((string) ($payload['subject'] ?? ''))
+                        || TaskTypeOption::normalizeCode($slot->task_type) !== TaskTypeOption::normalizeCode($payload['task_type'])
+                        || substr((string) $slot->start_time, 0, 5) !== substr((string) $payload['start_time'], 0, 5)
+                        || substr((string) $slot->end_time, 0, 5) !== substr((string) $payload['end_time'], 0, 5);
+                    if (! $slotChanged) {
+                        $updated++;
+                        continue;
+                    }
                     $slot->update($payload);
                     $updated++;
                 } else {
@@ -899,7 +915,7 @@ final class ScheduleTextSetService
 
             if ($mode === 'REPLACE_SCOPE') {
                 foreach ($unmatchedExisting as $staleSlot) {
-                    $this->syncService->deleteSlotAndResync($staleSlot);
+                    $this->syncService->deleteSlotWithoutRecompute($staleSlot);
                     $removed++;
                 }
             }
@@ -1038,20 +1054,27 @@ final class ScheduleTextSetService
         }
 
         $slotIds = $slots->pluck('id')->all();
+        $hasShiftSchema = EffectiveSegmentResolver::hasSchema();
         $protectedCount = OcsSlot::query()
             ->whereIn('id', $slotIds)
-            ->whereHas('dprTask', function (Builder $q): void {
+            ->whereHas('dprTask', function (Builder $q) use ($hasShiftSchema): void {
                 $q->whereHas('monitoringLog')
                     ->orWhereHas('eodTeachingLog')
                     ->orWhereHas('objections')
                     ->orWhereHas('dspSessions');
+                if ($hasShiftSchema) {
+                    $q->orWhere('has_mid_lecture_shift', true)
+                        ->orWhereHas('segments')
+                        ->orWhereHas('shiftEvents')
+                        ->orWhereHas('segmentEodSubmissions');
+                }
             })
             ->count();
 
         if ($protectedCount > 0) {
             throw ValidationException::withMessages([
                 'mode' => [
-                    "{$operationLabel} aborted because {$protectedCount} slot(s) already contain Floor Monitoring, Evening EOD, Syllabus Tracking, or Resolution logs. Edit individual #ID lines using MERGE_LINES mode or confirm force override.",
+                    "{$operationLabel} aborted because {$protectedCount} slot(s) already contain Floor Monitoring, Evening EOD, Syllabus Tracking, Resolution, or Mid-Lecture Shift history logs. Edit individual #ID lines using MERGE_LINES mode or confirm force override.",
                 ],
             ]);
         }

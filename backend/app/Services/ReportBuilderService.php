@@ -240,7 +240,25 @@ final class ReportBuilderService
         $yearlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'YEAR', $facultyId);
         $eodDailyReportsMap = collect();
         if (Schema::hasTable('teacher_daily_eod_reports') && $reportableTasks->isNotEmpty()) {
-            $eodFacIds = $reportableTasks->pluck('faculty_id')->filter()->unique()->values()->all();
+            $eodFacIds = $reportableTasks->flatMap(static function (FacultyDprTask $t): array {
+                $ids = [];
+                if ($t->faculty_id !== null) {
+                    $ids[] = (int) $t->faculty_id;
+                }
+                $sub = $t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id;
+                if ($sub !== null) {
+                    $ids[] = (int) $sub;
+                }
+                if ((bool) ($t->has_mid_lecture_shift ?? false)) {
+                    foreach (EffectiveSegmentResolver::activeSegmentsForTask($t) as $seg) {
+                        if ($seg['assigned_faculty_id'] !== null) {
+                            $ids[] = (int) $seg['assigned_faculty_id'];
+                        }
+                    }
+                }
+
+                return $ids;
+            })->filter()->unique()->values()->all();
             if ($eodFacIds !== []) {
                 $eodDailyReportsMap = DateFilter::range(
                     TeacherDailyEodReport::query()->whereIn('faculty_id', $eodFacIds),
@@ -256,7 +274,7 @@ final class ReportBuilderService
         $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
         $batchRows = $this->buildBatchSummaryRows($reportableTasks);
         $batchPlannedVsTaken = $this->buildBatchPlannedVsTakenReport($reportableTasks, $campusId, $dateFrom, $dateTo, $effectiveScope);
-        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId, $campusId);
+        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId, $campusId, $segmentEodsByTask);
         $holidayLeaveReport = app(AcademicCalendarService::class)->buildHolidayAndLeaveReport(
             dateFrom: $dateFrom,
             dateTo: $dateTo,
@@ -330,9 +348,16 @@ final class ReportBuilderService
         $totalTasks = $reportableTasks->count();
         $offlineClasses = $reportableTasks->where('task_type', 'OFFLINE_CLASS');
         $heldTasks = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-        $eodCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+        $eodCount = $reportableTasks->filter(function (FacultyDprTask $t) use ($segmentEodsByTask): bool {
+            if ($t->eodTeachingLog !== null) {
+                return true;
+            }
+            $segSubs = $segmentEodsByTask->get($t->id);
+
+            return $segSubs !== null && $segSubs->isNotEmpty();
+        })->count();
         $reportableCount = $totalTasks;
-        $scheduledMinutes = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableTasks);
+        $scheduledMinutes = EffectiveSegmentResolver::scheduledMinutesForTasks($reportableTasks, $facultyId);
         $creditedMinutes = (int) $reportableTasks->sum(
             fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $facultyId)
         );
@@ -750,7 +775,9 @@ final class ReportBuilderService
 
             $subFac = $t->monitoringLog?->substituteFaculty ?: $t->substituteFaculty;
             $isSubstituteDuty = $focusFacultyId !== null && (int) $t->faculty_id !== $focusFacultyId && (int) ($subFac?->id ?? 0) === $focusFacultyId;
-            $creditOwnerId = $focusFacultyId ?? ($subFac?->id ? (int) $subFac->id : ($t->faculty_id !== null ? (int) $t->faculty_id : null));
+            $creditOwnerId = $focusFacultyId ?? ((bool) ($t->has_mid_lecture_shift ?? false)
+                ? null
+                : ($subFac?->id ? (int) $subFac->id : ($t->faculty_id !== null ? (int) $t->faculty_id : null)));
 
             $rows[] = [
                 'task_id' => $t->id,
@@ -1248,7 +1275,7 @@ final class ReportBuilderService
         return $tasks->groupBy('campus_id')
             ->map(function (Collection $group) use ($creditOwnerFacultyId): array {
                 $campus = $group->first()?->campus;
-                $schedMin = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($group);
+                $schedMin = EffectiveSegmentResolver::scheduledMinutesForTasks($group, $creditOwnerFacultyId);
                 $credMin = (int) $group->sum(
                     fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerFacultyId)
                 );
@@ -1279,7 +1306,7 @@ final class ReportBuilderService
     {
         return $tasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString())
             ->map(function (Collection $group, string $dateStr) use ($creditOwnerFacultyId): array {
-                $schedMin = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($group);
+                $schedMin = EffectiveSegmentResolver::scheduledMinutesForTasks($group, $creditOwnerFacultyId);
                 $credMin = (int) $group->sum(
                     fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerFacultyId)
                 );
@@ -1860,9 +1887,10 @@ final class ReportBuilderService
                 ->get();
 
             foreach ($activeDspPlans as $plan) {
+                $normBatch = DspTrackingEngineService::normalizeBatchKey((string) $plan->batch_display);
                 $k = implode('|', [
                     (int) $plan->campus_id,
-                    strtolower(trim((string) $plan->batch_display)),
+                    $normBatch,
                     strtolower(trim((string) $plan->subject)),
                 ]);
                 if (! isset($dspPlansByKey[$k])) {
@@ -1871,6 +1899,30 @@ final class ReportBuilderService
             }
         }
 
+        $matchDspPlan = static function (int $cId, string $batch, string $subject) use ($dspPlansByKey, $activeDspPlans): ?DspPlan {
+            $normBatch = DspTrackingEngineService::normalizeBatchKey($batch);
+            $exactKey = implode('|', [$cId, $normBatch, strtolower(trim($subject))]);
+            if (isset($dspPlansByKey[$exactKey])) {
+                return $dspPlansByKey[$exactKey];
+            }
+            if ($normBatch === '') {
+                return null;
+            }
+            foreach ($activeDspPlans as $plan) {
+                if ((int) $plan->campus_id !== $cId) {
+                    continue;
+                }
+                if (DspTrackingEngineService::normalizeBatchKey((string) $plan->batch_display) !== $normBatch) {
+                    continue;
+                }
+                if (DspTrackingEngineService::subjectsMatch($subject, (string) $plan->subject)) {
+                    return $plan;
+                }
+            }
+
+            return null;
+        };
+
         /** @var array<string, array{campus_id: int, campus_code: string, batch_display: string, subject: string, tasks: list<FacultyDprTask>, dsp_plan: ?DspPlan}> $groups */
         $groups = [];
 
@@ -1878,7 +1930,8 @@ final class ReportBuilderService
             $batch = trim((string) ($t->batch_display ?: $t->short_class_label ?: 'Unassigned Batch'));
             $subject = trim((string) ($t->subject ?: $t->faculty?->subject ?: 'General'));
             $cId = (int) ($t->campus_id ?? 0);
-            $k = implode('|', [$cId, strtolower($batch), strtolower($subject)]);
+            $matchedPlan = $matchDspPlan($cId, $batch, $subject);
+            $k = implode('|', [$cId, DspTrackingEngineService::normalizeBatchKey($batch) ?: strtolower($batch), strtolower($subject)]);
 
             if (! isset($groups[$k])) {
                 $groups[$k] = [
@@ -1887,7 +1940,7 @@ final class ReportBuilderService
                     'batch_display' => $batch,
                     'subject' => $subject,
                     'tasks' => [],
-                    'dsp_plan' => $dspPlansByKey[$k] ?? null,
+                    'dsp_plan' => $matchedPlan,
                 ];
             }
             $groups[$k]['tasks'][] = $t;
@@ -1906,7 +1959,17 @@ final class ReportBuilderService
                 $batch = trim((string) $plan->batch_display);
                 $subject = trim((string) $plan->subject);
                 $cId = (int) $plan->campus_id;
-                $k = implode('|', [$cId, strtolower($batch), strtolower($subject)]);
+                $alreadyMatched = false;
+                foreach ($groups as $existingGroup) {
+                    if ($existingGroup['dsp_plan'] !== null && (int) $existingGroup['dsp_plan']->id === (int) $plan->id) {
+                        $alreadyMatched = true;
+                        break;
+                    }
+                }
+                if ($alreadyMatched) {
+                    continue;
+                }
+                $k = implode('|', [$cId, DspTrackingEngineService::normalizeBatchKey($batch) ?: strtolower($batch), strtolower($subject)]);
                 if (! isset($groups[$k])) {
                     $groups[$k] = [
                         'campus_id' => $cId,
@@ -2185,8 +2248,16 @@ final class ReportBuilderService
         string $effectiveScope,
         ?int $focusFacultyId,
         ?int $campusId = null,
+        ?Collection $segmentEodsByTask = null,
     ): array {
-        $holidayWeightsMap = app(AcademicCalendarService::class)->holidayWeightsMap($dateFrom, $dateTo, $campusId, false);
+        $calService = app(AcademicCalendarService::class);
+        $holidayWeightsMap = $calService->holidayWeightsMap($dateFrom, $dateTo, $campusId, false);
+        $campusHolidayMaps = [];
+        if ($campusId === null) {
+            foreach ($reportableTasks->pluck('campus_id')->filter()->unique() as $cid) {
+                $campusHolidayMaps[(int) $cid] = $calService->holidayWeightsMap($dateFrom, $dateTo, (int) $cid, false);
+            }
+        }
         $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($dateTo) : null;
         $rawCutoff = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff'))
             ? (string) ($policy->eod_on_time_cutoff ?? '23:59')
@@ -2221,10 +2292,47 @@ final class ReportBuilderService
 
         foreach ($reportableTasks as $t) {
             $dStr = $t->schedule_date->toDateString();
-            if (($holidayWeightsMap[$dStr] ?? 0.0) >= 1.0) {
+            $tCampusId = (int) ($t->campus_id ?? 0);
+            $effectiveHolidayWeight = $campusId === null && $tCampusId > 0
+                ? ($campusHolidayMaps[$tCampusId][$dStr] ?? ($holidayWeightsMap[$dStr] ?? 0.0))
+                : ($holidayWeightsMap[$dStr] ?? 0.0);
+            if ($effectiveHolidayWeight >= 1.0) {
                 // Skip full-day declared institute/wing holidays so faculty are never flagged missing DPR on a holiday.
                 continue;
             }
+
+            if ((bool) ($t->has_mid_lecture_shift ?? false) && EffectiveSegmentResolver::hasSchema()) {
+                $seenSegFacs = [];
+                foreach (EffectiveSegmentResolver::activeSegmentsForTask($t) as $seg) {
+                    $segFacId = (int) ($seg['assigned_faculty_id'] ?? 0);
+                    if ($segFacId <= 0 || isset($seenSegFacs[$segFacId])) {
+                        continue;
+                    }
+                    if (in_array($seg['segment_kind'], [
+                        \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                        \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                    ], true)) {
+                        continue;
+                    }
+                    if ($effectiveScope === 'INDIVIDUAL' && $focusFacultyId !== null && $segFacId !== $focusFacultyId) {
+                        continue;
+                    }
+                    $seenSegFacs[$segFacId] = true;
+                    $neededFacIds[$segFacId] = true;
+                    $sk = "{$dStr}|{$segFacId}";
+                    if (! isset($buckets[$sk])) {
+                        $buckets[$sk] = [
+                            'date' => $dStr,
+                            'faculty_id' => $segFacId,
+                            'tasks' => [],
+                            'campus_code' => $t->campus?->code,
+                        ];
+                    }
+                    $buckets[$sk]['tasks'][] = $t;
+                }
+                continue;
+            }
+
             $ownerId = (int) ($t->faculty_id ?? 0);
             $subId = (int) ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id ?? 0);
 
@@ -2326,6 +2434,32 @@ final class ReportBuilderService
 
             foreach ($bTasks as $t) {
                 $eod = $t->eodTeachingLog;
+                if ($eod === null && (bool) ($t->has_mid_lecture_shift ?? false) && $segmentEodsByTask !== null) {
+                    $segSub = ($segmentEodsByTask->get($t->id) ?? collect())->first(
+                        static fn ($s): bool => (int) $s->faculty_id === $fId
+                    );
+                    if ($segSub !== null) {
+                        $segStatus = strtoupper((string) ($segSub->eod_status ?? ''));
+                        $isSegFilled = $segSub->submitted_at !== null || ! in_array($segStatus, ['', 'NOT_SUBMITTED', 'PENDING'], true);
+                        if ($isSegFilled) {
+                            $filledCount++;
+                        }
+                        if ($segStatus === 'COMPLETED' || $segStatus === 'SUBMITTED') {
+                            $completedCount++;
+                        } elseif ($segStatus === 'IN_PROCESS') {
+                            $inProcessCount++;
+                        } elseif ($segStatus === 'NOT_COMPLETED') {
+                            $notCompletedCount++;
+                        }
+                        if ($segSub->submitted_at !== null) {
+                            $cand = $segSub->submitted_at->copy()->setTimezone('Asia/Kolkata');
+                            if ($latestLogSubmittedAt === null || $cand->greaterThan($latestLogSubmittedAt)) {
+                                $latestLogSubmittedAt = $cand;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if ($eod === null) {
                     continue;
                 }

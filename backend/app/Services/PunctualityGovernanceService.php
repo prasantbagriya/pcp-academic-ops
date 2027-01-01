@@ -34,8 +34,11 @@ final class PunctualityGovernanceService
      */
     public function syncAndAlertForMonitoringLog(FacultyDprTask $task, MonitoringLog $log, User $actor): void
     {
-        $task->loadMissing(['faculty.user.pushSubscriptions', 'faculty.homeCampus', 'campus', 'creditCampus', 'room']);
-        $faculty = $task->faculty;
+        $task->loadMissing(['faculty.user.pushSubscriptions', 'faculty.homeCampus', 'substituteFaculty.user.pushSubscriptions', 'substituteFaculty.homeCampus', 'campus', 'creditCampus', 'room']);
+        $effectiveFacId = (int) ($log->substitute_faculty_id ?? $task->substitute_faculty_id ?? $task->faculty_id ?? 0);
+        $faculty = ($effectiveFacId > 0 && $effectiveFacId !== (int) $task->faculty_id)
+            ? Faculty::query()->with(['user.pushSubscriptions', 'homeCampus'])->find($effectiveFacId)
+            : $task->faculty;
         if ($faculty === null) {
             return;
         }
@@ -142,7 +145,11 @@ final class PunctualityGovernanceService
         // 3. Rolling Weekly Multi-Day Cumulative Flag (default: >= 3 late days / >= 8m total)
         $weekTasksQuery = FacultyDprTask::query()
             ->with('monitoringLog')
-            ->where('faculty_id', $faculty->id)
+            ->where(function ($fq) use ($faculty): void {
+                $fq->where('faculty_id', $faculty->id)
+                    ->orWhere('substitute_faculty_id', $faculty->id)
+                    ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
+            })
             ->where('status', '!=', ScheduleStatus::CANCELLED->value);
         $weekTasks = DateFilter::range($weekTasksQuery, 'schedule_date', $win['week_start'], $win['week_end'])->get();
 
@@ -150,6 +157,10 @@ final class PunctualityGovernanceService
         $weeklyLateTotal = 0;
         foreach ($weekTasks as $wt) {
             if ($wt->monitoringLog === null) {
+                continue;
+            }
+            $wtEffectiveFacId = (int) ($wt->monitoringLog->substitute_faculty_id ?? $wt->substitute_faculty_id ?? $wt->faculty_id ?? 0);
+            if ($wtEffectiveFacId !== (int) $faculty->id) {
                 continue;
             }
             $wm = $this->computeGenuineLateMinutes($wt, $wt->monitoringLog);
@@ -203,8 +214,14 @@ final class PunctualityGovernanceService
 
         foreach ($tasks as $t) {
             $log = $t->monitoringLog;
-            $fac = $t->faculty;
-            if ($log === null || $fac === null) {
+            if ($log === null) {
+                continue;
+            }
+            $effFacId = (int) ($log->substitute_faculty_id ?? $t->substitute_faculty_id ?? $t->faculty_id ?? 0);
+            $fac = ($effFacId > 0 && $effFacId !== (int) $t->faculty_id)
+                ? ($log->substituteFaculty ?? $t->substituteFaculty ?? Faculty::query()->with('homeCampus')->find($effFacId))
+                : $t->faculty;
+            if ($fac === null) {
                 continue;
             }
             $lateMins = $this->computeGenuineLateMinutes($t, $log);
@@ -355,13 +372,31 @@ final class PunctualityGovernanceService
             $log->teacher_arrived_on_time
             || $log->status !== MonitoringStatus::HELD
             || $log->actual_in_time === null
-            || (bool) ($task->has_mid_lecture_shift ?? false)
             || (string) $task->source === 'SHIFT_EXTENSION'
         ) {
             return 0;
         }
 
         $schedStart = $this->clashService->toMinutes((string) $task->start_time);
+        if ((bool) ($task->has_mid_lecture_shift ?? false) && EffectiveSegmentResolver::hasSchema()) {
+            $firstActiveStart = null;
+            foreach (EffectiveSegmentResolver::activeSegmentsForTask($task) as $seg) {
+                if (in_array($seg['segment_kind'], [
+                    \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                    \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                ], true)) {
+                    continue;
+                }
+                if ($firstActiveStart === null || $seg['start_min'] < $firstActiveStart) {
+                    $firstActiveStart = $seg['start_min'];
+                }
+            }
+            if ($firstActiveStart === null) {
+                return 0;
+            }
+            $schedStart = $firstActiveStart;
+        }
+
         $actualIn = $this->clashService->toMinutes((string) $log->actual_in_time);
 
         return max(0, $actualIn - $schedStart);

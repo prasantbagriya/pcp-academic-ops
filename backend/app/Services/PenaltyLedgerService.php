@@ -38,13 +38,14 @@ final class PenaltyLedgerService
         }
 
         PenaltyRule::ensureDefaults();
-        $facultyId = (int) ($task->faculty_id ?? 0);
+        $facultyId = (int) ($log->substitute_faculty_id ?? $task->substitute_faculty_id ?? $task->faculty_id ?? 0);
         if ($facultyId <= 0) {
             return null;
         }
 
-        return Cache::lock("penalty_auto_late_{$task->id}", 5)->block(3, function () use ($task, $lateMins, $actor, $facultyId): ?FacultyPenaltyEntry {
-            return DB::transaction(function () use ($task, $lateMins, $actor, $facultyId): ?FacultyPenaltyEntry {
+        $createdNewEntry = null;
+        $entry = Cache::lock("penalty_auto_late_{$task->id}", 5)->block(3, function () use ($task, $lateMins, $actor, $facultyId, &$createdNewEntry): ?FacultyPenaltyEntry {
+            return DB::transaction(function () use ($task, $lateMins, $actor, $facultyId, &$createdNewEntry): ?FacultyPenaltyEntry {
                 $activeExisting = FacultyPenaltyEntry::query()
                     ->where('dpr_task_id', $task->id)
                     ->where('source', 'AUTO_LATE')
@@ -120,7 +121,7 @@ final class PenaltyLedgerService
                     return $activeExisting;
                 }
 
-                return FacultyPenaltyEntry::query()->create([
+                $createdNewEntry = FacultyPenaltyEntry::query()->create([
                     'faculty_id' => $facultyId,
                     'campus_id' => $task->campus_id,
                     'penalty_rule_id' => $rule->id,
@@ -137,8 +138,49 @@ final class PenaltyLedgerService
                     'reason' => $reason,
                     'recorded_by_user_id' => $actor->id,
                 ]);
+
+                return $createdNewEntry;
             });
         });
+
+        if ($createdNewEntry !== null) {
+            $penalizedFaculty = Faculty::query()->find($facultyId);
+            $taskCampusId = $task->campus_id;
+            $ahUsers = User::query()
+                ->where('is_active', true)
+                ->where(function ($q) use ($taskCampusId): void {
+                    $q->where('role', UserRole::ADMIN_HEAD->value)
+                        ->orWhere('is_super_admin', true)
+                        ->orWhere(function ($aq) use ($taskCampusId): void {
+                            $aq->where('role', UserRole::ACADEMIC_HEAD->value)
+                                ->when($taskCampusId !== null, fn ($cq) => $cq->where(fn ($w) => $w->whereNull('campus_id')->orWhere('campus_id', $taskCampusId)));
+                        });
+                })
+                ->where('id', '!=', $actor->id)
+                ->get();
+            $facLabel = $penalizedFaculty?->faculty_code ?: "Faculty #{$facultyId}";
+            $entryDate = $task->schedule_date->toDateString();
+            foreach ($ahUsers as $ahUser) {
+                $this->notificationService->notifyChange(
+                    faculty: null,
+                    targetUser: $ahUser,
+                    scheduleDate: $entryDate,
+                    eventType: 'PENALTY_PENDING_APPROVAL',
+                    eventLabel: 'Auto-Late Penalty Review',
+                    title: "Auto-Late Pending: {$facLabel} (+{$lateMins}m)",
+                    reason: $createdNewEntry->reason,
+                    changes: [
+                        ['field' => 'Date', 'old' => '—', 'new' => $entryDate],
+                        ['field' => 'Rule', 'old' => '—', 'new' => "{$createdNewEntry->rule_code} (+{$createdNewEntry->total_points} pt)"],
+                        ['field' => 'Delay', 'old' => '0m', 'new' => "+{$lateMins}m"],
+                    ],
+                    actor: $actor,
+                    targetUrl: '/governance',
+                );
+            }
+        }
+
+        return $entry;
     }
 
     /**
@@ -1668,6 +1710,9 @@ final class PenaltyLedgerService
             ? sprintf('%dh %dm', intdiv($lateByMinutes, 60), $lateByMinutes % 60)
             : "{$lateByMinutes}m";
 
+        $windowMeta = app(ResolutionWindowService::class)->eodWindowForDate($scheduleDate, null, $faculty->id);
+        $cutoffLabel = (string) ($windowMeta['eod_deadline_label'] ?? '11:59 PM IST');
+
         $pts = max(1, (int) $rule->default_points);
         $entry = FacultyPenaltyEntry::query()->create([
             'faculty_id' => $faculty->id,
@@ -1682,7 +1727,7 @@ final class PenaltyLedgerService
             'total_points' => $pts,
             'source' => 'AUTO_LATE_DPR',
             'status' => 'PENDING_APPROVAL',
-            'reason' => "Late EOD / DPR submission for {$scheduleDate} (+{$lateLabel} after 11:59 PM IST). Linked to pcp-pending-dpr notice template for AH review.",
+            'reason' => "Late EOD / DPR submission for {$scheduleDate} (+{$lateLabel} after {$cutoffLabel}). Linked to pcp-pending-dpr notice template for AH review.",
             'recorded_by_user_id' => $actor->id,
         ]);
 
@@ -1703,10 +1748,10 @@ final class PenaltyLedgerService
                 eventType: 'PENALTY_PENDING_APPROVAL',
                 eventLabel: 'Late EOD / DPR Review',
                 title: "Late EOD Submitted: {$faculty->faculty_code} ({$scheduleDate}, +{$lateLabel})",
-                reason: "Teacher submitted EOD after 11:59 PM IST. Review DPR_PENDING (+{$pts} pt) or issue pcp-pending-dpr notice.",
+                reason: "Teacher submitted EOD after {$cutoffLabel}. Review DPR_PENDING (+{$pts} pt) or issue pcp-pending-dpr notice.",
                 changes: [
                     ['field' => 'Date', 'old' => '—', 'new' => $scheduleDate],
-                    ['field' => 'Delay', 'old' => '11:59 PM IST', 'new' => "+{$lateLabel}"],
+                    ['field' => 'Delay', 'old' => $cutoffLabel, 'new' => "+{$lateLabel}"],
                     ['field' => 'Rule', 'old' => '—', 'new' => 'DPR_PENDING (pcp-pending-dpr)'],
                 ],
                 actor: $actor,

@@ -72,6 +72,7 @@ final class ClashDetectionService
         $batchClashes = [];
 
         $skipFacClash = in_array($taskCode, ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING'], true);
+        $hasShiftSchema = EffectiveSegmentResolver::hasSchema();
 
         if ($facultyId !== null && ! $skipFacClash) {
             $facQuery = FacultyDprTask::query()
@@ -80,17 +81,55 @@ final class ClashDetectionService
                 ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING'])
                 ->where('start_time', '<', $endHis)
                 ->where('end_time', '>', $startHis)
-                ->where(function ($q) use ($facultyId): void {
+                ->where(function ($q) use ($facultyId, $hasShiftSchema): void {
                     $q->where('faculty_id', $facultyId)
                         ->orWhere('substitute_faculty_id', $facultyId)
                         ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $facultyId));
+                    if ($hasShiftSchema) {
+                        $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $facultyId));
+                    }
                 });
 
             DateFilter::eq($facQuery, 'schedule_date', $scheduleDate);
             $this->applyIgnoreFilters($facQuery, $ignoreOcsSlotId, $ignoreDprTaskId);
+            $facCandidates = $facQuery->get();
+            EffectiveSegmentResolver::preloadActiveSegments($facCandidates);
 
-            foreach ($facQuery->get() as $conflict) {
+            foreach ($facCandidates as $conflict) {
                 if ($this->monitoringCancelsTask($conflict)) {
+                    continue;
+                }
+                if ((bool) ($conflict->has_mid_lecture_shift ?? false) && $hasShiftSchema) {
+                    foreach (EffectiveSegmentResolver::activeSegmentsForTask($conflict) as $seg) {
+                        if (
+                            $seg['assigned_faculty_id'] === null
+                            || (int) $seg['assigned_faculty_id'] !== $facultyId
+                            || in_array($seg['segment_kind'], [
+                                \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                                \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                            ], true)
+                        ) {
+                            continue;
+                        }
+                        $overlapMinutes = $this->overlapMinutes($startHis, $endHis, $seg['start_time'], $seg['end_time']);
+                        if ($overlapMinutes <= 0) {
+                            continue;
+                        }
+                        $facultyClashes[] = [
+                            'conflicting_task_id' => $conflict->id,
+                            'campus_code' => $conflict->campus?->code,
+                            'building_code' => $conflict->building?->code,
+                            'room_no' => $conflict->room?->room_no,
+                            'task_type' => $conflict->task_type,
+                            'batch_display' => $conflict->batch_display,
+                            'start_time' => $this->shortTime($seg['start_time']),
+                            'end_time' => $this->shortTime($seg['end_time']),
+                            'overlap_minutes' => $overlapMinutes,
+                            'cross_campus' => $conflict->campus_id !== $campusId,
+                            'via_substitute' => (int) $conflict->faculty_id !== $facultyId,
+                        ];
+                    }
+
                     continue;
                 }
                 // If scheduled faculty was replaced by an assigned/monitored substitute,
@@ -143,20 +182,17 @@ final class ClashDetectionService
 
                 DateFilter::eq($roomQuery, 'schedule_date', $scheduleDate);
                 $this->applyIgnoreFilters($roomQuery, $ignoreOcsSlotId, $ignoreDprTaskId);
+                $roomCandidates = $roomQuery->get();
+                EffectiveSegmentResolver::preloadActiveSegments($roomCandidates);
 
-                foreach ($roomQuery->get() as $conflict) {
+                foreach ($roomCandidates as $conflict) {
                     if ($this->monitoringCancelsTask($conflict)) {
                         continue;
                     }
                     if ($this->bothAllowSharedRoom($taskCode, $conflict->task_type)) {
                         continue;
                     }
-                    $overlapMinutes = $this->overlapMinutes(
-                        $startHis,
-                        $endHis,
-                        (string) $conflict->start_time,
-                        (string) $conflict->end_time,
-                    );
+                    $overlapMinutes = $this->activeSpaceOverlapMinutes($conflict, $startHis, $endHis);
                     if ($overlapMinutes <= 0) {
                         continue;
                     }
@@ -237,8 +273,10 @@ final class ClashDetectionService
 
             DateFilter::eq($batchTasksQuery, 'schedule_date', $scheduleDate);
             $this->applyIgnoreFilters($batchTasksQuery, $ignoreOcsSlotId, $ignoreDprTaskId);
+            $batchCandidates = $batchTasksQuery->get();
+            EffectiveSegmentResolver::preloadActiveSegments($batchCandidates);
 
-            foreach ($batchTasksQuery->get() as $conflict) {
+            foreach ($batchCandidates as $conflict) {
                 if ($this->monitoringCancelsTask($conflict)) {
                     continue;
                 }
@@ -246,12 +284,7 @@ final class ClashDetectionService
                     continue;
                 }
 
-                $overlapMinutes = $this->overlapMinutes(
-                    $startHis,
-                    $endHis,
-                    (string) $conflict->start_time,
-                    (string) $conflict->end_time,
-                );
+                $overlapMinutes = $this->activeSpaceOverlapMinutes($conflict, $startHis, $endHis);
                 if ($overlapMinutes <= 0) {
                     continue;
                 }
@@ -412,25 +445,27 @@ final class ClashDetectionService
                 continue;
             }
             if ((bool) ($t->has_mid_lecture_shift ?? false) && EffectiveSegmentResolver::hasSchema()) {
-                // Keep room/batch check whole on the original task (never self-clash between its own segments).
-                $items[] = [
-                    'key' => "dpr:{$t->id}",
-                    'kind' => 'dpr',
-                    'id' => $t->id,
-                    'ocs_slot_id' => $t->ocs_slot_id,
-                    'faculty_id' => null,
-                    'faculty_code' => $t->faculty?->faculty_code,
-                    'campus_id' => $t->campus_id,
-                    'campus_code' => $t->campus?->code,
-                    'building_id' => $t->building_id,
-                    'room_id' => $t->room_id,
-                    'room' => $t->room,
-                    'batch_id' => $t->batch_id,
-                    'batch_display' => $t->batch_display,
-                    'task_type' => $t->task_type,
-                    'start_time' => $this->normalizeHis((string) $t->start_time),
-                    'end_time' => $this->normalizeHis((string) $t->end_time),
-                ];
+                // Keep room/batch check only on non-cancelled merged windows (never self-clash between its own segments).
+                foreach ($this->activeSpaceIntervalsForTask($t) as [$spaceStart, $spaceEnd]) {
+                    $items[] = [
+                        'key' => "dpr:{$t->id}",
+                        'kind' => 'dpr',
+                        'id' => $t->id,
+                        'ocs_slot_id' => $t->ocs_slot_id,
+                        'faculty_id' => null,
+                        'faculty_code' => $t->faculty?->faculty_code,
+                        'campus_id' => $t->campus_id,
+                        'campus_code' => $t->campus?->code,
+                        'building_id' => $t->building_id,
+                        'room_id' => $t->room_id,
+                        'room' => $t->room,
+                        'batch_id' => $t->batch_id,
+                        'batch_display' => $t->batch_display,
+                        'task_type' => $t->task_type,
+                        'start_time' => $spaceStart,
+                        'end_time' => $spaceEnd,
+                    ];
+                }
 
                 foreach (EffectiveSegmentResolver::activeSegmentsForTask($t) as $seg) {
                     if (
@@ -627,11 +662,67 @@ final class ClashDetectionService
             ->with(['campus:id,code', 'room:id,room_no,room_type', 'faculty:id,faculty_code', 'substituteFaculty:id,faculty_code', 'monitoringLog.substituteFaculty:id,faculty_code'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value);
         DateFilter::eq($existingQuery, 'schedule_date', $scheduleDate);
-        foreach ($existingQuery->get() as $t) {
+        $existingTasks = $existingQuery->get();
+        EffectiveSegmentResolver::preloadActiveSegments($existingTasks);
+        $hasShiftSchema = EffectiveSegmentResolver::hasSchema();
+        foreach ($existingTasks as $t) {
             if ($t->ocs_slot_id !== null && isset($replacedSet[$t->ocs_slot_id])) {
                 continue;
             }
             if ($this->monitoringCancelsTask($t)) {
+                continue;
+            }
+            if ((bool) ($t->has_mid_lecture_shift ?? false) && $hasShiftSchema) {
+                foreach ($this->activeSpaceIntervalsForTask($t) as [$spaceStart, $spaceEnd]) {
+                    $items[] = [
+                        'key' => "db_dpr:{$t->id}",
+                        'kind' => 'dpr',
+                        'id' => $t->id,
+                        'ocs_slot_id' => $t->ocs_slot_id,
+                        'faculty_id' => null,
+                        'faculty_code' => $t->faculty?->faculty_code,
+                        'campus_id' => $t->campus_id,
+                        'campus_code' => $t->campus?->code,
+                        'building_id' => $t->building_id,
+                        'room_id' => $t->room_id,
+                        'room' => $t->room,
+                        'batch_id' => $t->batch_id,
+                        'batch_display' => $t->batch_display,
+                        'task_type' => $t->task_type,
+                        'start_time' => $spaceStart,
+                        'end_time' => $spaceEnd,
+                    ];
+                }
+                foreach (EffectiveSegmentResolver::activeSegmentsForTask($t) as $seg) {
+                    if (
+                        $seg['assigned_faculty_id'] === null
+                        || in_array($seg['segment_kind'], [
+                            \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                            \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                        ], true)
+                    ) {
+                        continue;
+                    }
+                    $items[] = [
+                        'key' => "db_dpr_seg:{$t->id}:{$seg['segment_order']}",
+                        'kind' => 'dpr',
+                        'id' => $t->id,
+                        'ocs_slot_id' => $t->ocs_slot_id,
+                        'faculty_id' => $seg['assigned_faculty_id'],
+                        'faculty_code' => $seg['assigned_faculty_code'] ?? $t->faculty?->faculty_code,
+                        'campus_id' => $t->campus_id,
+                        'campus_code' => $t->campus?->code,
+                        'building_id' => $t->building_id,
+                        'room_id' => null,
+                        'room' => null,
+                        'batch_id' => null,
+                        'batch_display' => null,
+                        'task_type' => $t->task_type,
+                        'start_time' => $seg['start_time'],
+                        'end_time' => $seg['end_time'],
+                    ];
+                }
+
                 continue;
             }
             $items[] = [
@@ -835,6 +926,9 @@ final class ClashDetectionService
                     if ($b['start_time'] >= $a['end_time']) {
                         break;
                     }
+                    if ($a['key'] === $b['key']) {
+                        continue;
+                    }
                     if ($this->bothAllowSharedRoom($a['task_type'] ?? null, $b['task_type'] ?? null)) {
                         continue;
                     }
@@ -869,6 +963,9 @@ final class ClashDetectionService
                     $b = $group[$j];
                     if ($b['start_time'] >= $a['end_time']) {
                         break;
+                    }
+                    if ($a['key'] === $b['key']) {
+                        continue;
                     }
                     $mins = $this->overlapMinutes($a['start_time'], $a['end_time'], $b['start_time'], $b['end_time']);
                     if ($mins > 0) {
@@ -945,6 +1042,56 @@ final class ClashDetectionService
         if ($ignoreDprTaskId !== null) {
             $query->where('id', '!=', $ignoreDprTaskId);
         }
+    }
+
+    /**
+     * Merged [start_time, end_time) intervals where a task physically occupies its room & batch
+     * (excludes CANCELLED_REMAINDER segments after a mid-lecture shift / ADJUST_FORWARD).
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private function activeSpaceIntervalsForTask(FacultyDprTask $task): array
+    {
+        if (! (bool) ($task->has_mid_lecture_shift ?? false) || ! EffectiveSegmentResolver::hasSchema()) {
+            return [[$this->normalizeHis((string) $task->start_time), $this->normalizeHis((string) $task->end_time)]];
+        }
+
+        $raw = [];
+        foreach (EffectiveSegmentResolver::activeSegmentsForTask($task) as $seg) {
+            if ($seg['segment_kind'] === \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER) {
+                continue;
+            }
+            if ($seg['end_min'] > $seg['start_min']) {
+                $raw[] = [$seg['start_min'], $seg['end_min']];
+            }
+        }
+        if ($raw === []) {
+            return [];
+        }
+        usort($raw, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+        $merged = [];
+        foreach ($raw as [$s, $e]) {
+            if ($merged === [] || $s > $merged[count($merged) - 1][1]) {
+                $merged[] = [$s, $e];
+            } else {
+                $merged[count($merged) - 1][1] = max($merged[count($merged) - 1][1], $e);
+            }
+        }
+
+        return array_map(
+            static fn (array $iv): array => [EffectiveSegmentResolver::toHis($iv[0]), EffectiveSegmentResolver::toHis($iv[1])],
+            $merged,
+        );
+    }
+
+    private function activeSpaceOverlapMinutes(FacultyDprTask $conflict, string $startHis, string $endHis): int
+    {
+        $total = 0;
+        foreach ($this->activeSpaceIntervalsForTask($conflict) as [$s, $e]) {
+            $total += $this->overlapMinutes($startHis, $endHis, $s, $e);
+        }
+
+        return $total;
     }
 
     private function monitoringCancelsTask(FacultyDprTask $task): bool

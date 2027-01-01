@@ -158,6 +158,15 @@ interface FloorTaskItem {
     corrected_by_name?: string | null;
     corrected_at?: string | null;
     is_locked: boolean;
+    segment_credits?: Array<{
+      faculty_id: number | null;
+      faculty_code: string | null;
+      faculty_name: string | null;
+      start_time: string;
+      end_time: string;
+      segment_kind: string;
+      credit_minutes: number;
+    }>;
   } | null;
 }
 
@@ -1743,7 +1752,13 @@ export default function FloorQueuePage() {
                                   >
                                     {t.exit_pending
                                       ? `Exit Pending · In ${t.monitoring_log.actual_in_time || "—"}`
-                                      : `${t.monitoring_log.status} · ${t.monitoring_log.actual_in_time || "—"}–${t.monitoring_log.actual_out_time || "—"} (${t.monitoring_log.credit_minutes}m)`}
+                                      : `${t.monitoring_log.status} · ${t.monitoring_log.actual_in_time || "—"}–${t.monitoring_log.actual_out_time || "—"} (${
+                                          t.monitoring_log.segment_credits && t.monitoring_log.segment_credits.length > 0
+                                            ? t.monitoring_log.segment_credits
+                                                .map((sc) => `${sc.faculty_code || "SS"} ${sc.credit_minutes}m`)
+                                                .join(" + ")
+                                            : `${t.monitoring_log.credit_minutes}m`
+                                        })`}
                                   </span>
                                 ) : (
                                   <span
@@ -1872,7 +1887,13 @@ export default function FloorQueuePage() {
                           >
                             {t.exit_pending
                               ? `Exit Pending · ${t.monitoring_log.actual_in_time || "—"}`
-                              : `${t.monitoring_log.status} · ${t.monitoring_log.credit_minutes}m`}
+                              : `${t.monitoring_log.status} · ${
+                                  t.monitoring_log.segment_credits && t.monitoring_log.segment_credits.length > 0
+                                    ? t.monitoring_log.segment_credits
+                                        .map((sc) => `${sc.faculty_code || "SS"} ${sc.credit_minutes}m`)
+                                        .join(" + ")
+                                    : `${t.monitoring_log.credit_minutes}m`
+                                }`}
                           </span>
                         ) : (
                           <span

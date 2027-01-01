@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Campus;
+use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OperationalPolicy;
 use App\Models\TaskTypeOption;
@@ -663,11 +664,12 @@ final class CrossWingBreakAnalysisService
         $hasActualTimes = $preLog?->actual_out_time !== null && $postLog?->actual_in_time !== null;
 
         if ($preTask !== null && $postTask !== null) {
+            $postEffectiveIn = $postLog?->effectiveTeacherInTime((string) $postTask->start_time);
             $actualStart = $hasActualTimes
                 ? $this->clashService->toMinutes((string) $preLog->actual_out_time)
                 : $this->clashService->toMinutes((string) $preTask->end_time);
-            $actualEnd = $hasActualTimes
-                ? $this->clashService->toMinutes((string) $postLog->actual_in_time)
+            $actualEnd = ($hasActualTimes && $postEffectiveIn !== null)
+                ? $this->clashService->toMinutes($postEffectiveIn)
                 : $this->clashService->toMinutes((string) $postTask->start_time);
             $received = max(0, $actualEnd - $actualStart);
             $shortfall = max(0, $scheduledMinutes - $received);
@@ -724,7 +726,53 @@ final class CrossWingBreakAnalysisService
         $headerDate = $dateYmd ?? $tasks->max(static fn (FacultyDprTask $t): ?string => $t->schedule_date?->toDateString());
         $headerPolicy = $policy ?? ($headerDate !== null ? OperationalPolicy::forDate($headerDate) : OperationalPolicy::current());
 
-        $byFaculty = $tasks->groupBy('faculty_id');
+        EffectiveSegmentResolver::preloadActiveSegments($tasks);
+        $hasShiftSchema = EffectiveSegmentResolver::hasSchema();
+        $tasksByFacId = collect();
+        $facultyLookup = [];
+        foreach ($tasks as $t) {
+            if ($t->faculty !== null) {
+                $facultyLookup[(int) $t->faculty->id] = $t->faculty;
+            }
+            if ((bool) ($t->has_mid_lecture_shift ?? false) && $hasShiftSchema) {
+                $seenSegFacs = [];
+                foreach (EffectiveSegmentResolver::activeSegmentsForTask($t) as $seg) {
+                    $sfid = $seg['assigned_faculty_id'];
+                    if ($sfid === null || isset($seenSegFacs[(int) $sfid])) {
+                        continue;
+                    }
+                    if (in_array($seg['segment_kind'], [
+                        \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                        \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                    ], true)) {
+                        continue;
+                    }
+                    $seenSegFacs[(int) $sfid] = true;
+                    $bucket = $tasksByFacId->get((int) $sfid, collect());
+                    $bucket->push($t);
+                    $tasksByFacId->put((int) $sfid, $bucket);
+                }
+                continue;
+            }
+            $ownerFid = (int) ($t->faculty_id ?? 0);
+            if ($ownerFid <= 0) {
+                continue;
+            }
+            $bucket = $tasksByFacId->get($ownerFid, collect());
+            $bucket->push($t);
+            $tasksByFacId->put($ownerFid, $bucket);
+        }
+
+        $missingFacIds = array_values(array_diff(
+            $tasksByFacId->keys()->map(static fn ($id): int => (int) $id)->all(),
+            array_keys($facultyLookup),
+        ));
+        if ($missingFacIds !== []) {
+            foreach (Faculty::query()->with('homeCampus')->whereIn('id', $missingFacIds)->get() as $mf) {
+                $facultyLookup[(int) $mf->id] = $mf;
+            }
+        }
+
         $rows = [];
         $summary = [
             'faculty_count' => 0,
@@ -741,10 +789,8 @@ final class CrossWingBreakAnalysisService
             'total_admin_working_minutes' => 0,
         ];
 
-        foreach ($byFaculty as $facTasks) {
-            /** @var FacultyDprTask|null $sample */
-            $sample = $facTasks->first();
-            $faculty = $sample?->faculty;
+        foreach ($tasksByFacId as $facId => $facTasks) {
+            $faculty = $facultyLookup[(int) $facId] ?? null;
             if ($faculty === null) {
                 continue;
             }
@@ -763,7 +809,7 @@ final class CrossWingBreakAnalysisService
 
             foreach ($byDate as $dStr => $dayTasks) {
                 $dayPolicy = $policy ?? OperationalPolicy::forDate((string) $dStr);
-                $dayRes = $this->analyzeDayTasks($dayTasks, $dayPolicy, (string) $dStr);
+                $dayRes = $this->analyzeDayTasks($dayTasks, $dayPolicy, (string) $dStr, (int) $facId);
                 $classMins += $dayRes['active_unique_minutes'];
                 $lunchTravelMins += $dayRes['lunch_travel_minutes'] ?? 0;
                 $directTravelMins += $dayRes['direct_travel_minutes'] ?? 0;

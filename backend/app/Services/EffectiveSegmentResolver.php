@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\FacultyDprTask;
 use App\Models\FacultyDprTaskSegment;
+use App\Models\TaskTypeOption;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
@@ -278,7 +279,7 @@ final class EffectiveSegmentResolver
             ? $t->schedule_date->format('Y-m-d')
             : substr((string) $t->schedule_date, 0, 10));
 
-        foreach ($byDate as $dayTasks) {
+        foreach ($byDate as $dStr => $dayTasks) {
             $dayHasShifted = $dayTasks->contains(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false));
             if (! $dayHasShifted) {
                 $total += CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dayTasks);
@@ -288,6 +289,9 @@ final class EffectiveSegmentResolver
             if ($facultyId !== null) {
                 $intervals = [];
                 foreach ($dayTasks as $dt) {
+                    if (CrossWingBreakAnalysisService::isBreakSlot($dt->task_type) || ! TaskTypeOption::countsTowardDutyHoursFor($dt->task_type, (string) $dStr)) {
+                        continue;
+                    }
                     foreach (self::activeSegmentsForTask($dt) as $seg) {
                         if ($seg['assigned_faculty_id'] === null || (int) $seg['assigned_faculty_id'] !== $facultyId) {
                             continue;
@@ -310,6 +314,9 @@ final class EffectiveSegmentResolver
             // Aggregate ALL view: sum per assigned faculty's unique teaching intervals (matching credit sum semantics).
             $byFac = [];
             foreach ($dayTasks as $dt) {
+                if (CrossWingBreakAnalysisService::isBreakSlot($dt->task_type) || ! TaskTypeOption::countsTowardDutyHoursFor($dt->task_type, (string) $dStr)) {
+                    continue;
+                }
                 foreach (self::activeSegmentsForTask($dt) as $seg) {
                     if ($seg['assigned_faculty_id'] === null) {
                         continue;

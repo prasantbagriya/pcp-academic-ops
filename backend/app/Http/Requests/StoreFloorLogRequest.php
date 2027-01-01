@@ -15,7 +15,7 @@ final class StoreFloorLogRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && ($user->isFloorIncharge() || $user->isBuildingIncharge() || $user->isAdminHead());
+        return $user !== null && ($user->isFloorIncharge() || $user->isBuildingIncharge() || $user->isAcademicHead() || $user->isAdminHead());
     }
 
     /**

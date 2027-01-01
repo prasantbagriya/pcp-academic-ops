@@ -490,7 +490,7 @@ final class FloorMonitoringController extends Controller
                     $exitExpired = ! $isStaffHoliday && $win['exit_window_expired'];
                     $isCompleted = $win['is_completed'];
 
-                    $canFloorLog = ! ($isFloorViewer && ($isCompleted || $entryExpired || $exitExpired));
+                    $canFloorLog = ! ($isFloorViewer && $isCompleted);
                     $canFloorEscalate = $isFloorViewer && ! $isCompleted && ($entryExpired || $exitExpired);
                     $canBuildingFix = ($user->isAdminHead() || $user->isAcademicHead() || $user->isBuildingIncharge())
                         && ($entryExpired || $exitExpired || ! $isCompleted);
@@ -526,6 +526,7 @@ final class FloorMonitoringController extends Controller
                         'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
                         'can_log_now' => $canFloorLog,
                         'can_floor_log' => $canFloorLog,
+                        'requires_miss_reason' => $isFloorViewer && ! $isCompleted && ($entryExpired || $exitExpired),
                         'can_floor_escalate' => $canFloorEscalate,
                         'can_building_fix' => $canBuildingFix,
                         'entry_deadline' => $win['entry_deadline']?->format('H:i'),
@@ -910,9 +911,19 @@ final class FloorMonitoringController extends Controller
                 : ($task->waiting_arrived_at !== null || (bool) ($existing?->teacher_arrived_on_time ?? false));
         }
 
-        $isShiftedOrExtension = (bool) ($task->has_mid_lecture_shift ?? false) || (string) $task->source === 'SHIFT_EXTENSION';
-        $lateRoomJoinMinutes = (! $isShiftedOrExtension && $inTime !== null && $inTime > $schedStartHis)
-            ? max(0, $this->clashService->toMinutes($inTime) - $this->clashService->toMinutes($schedStartHis))
+        $effectiveLateBaselineHis = $schedStartHis;
+        $isShiftExtension = (string) $task->source === 'SHIFT_EXTENSION';
+        $isShiftedTask = (bool) ($task->has_mid_lecture_shift ?? false);
+        if (! $isShiftExtension && $isShiftedTask && \App\Services\EffectiveSegmentResolver::hasSchema()) {
+            $firstActiveSeg = collect(\App\Services\EffectiveSegmentResolver::activeSegmentsForTask($task))
+                ->first(static fn (array $seg): bool => $seg['assigned_faculty_id'] !== null && ! in_array($seg['segment_kind'], [
+                    \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                    \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                ], true));
+            $effectiveLateBaselineHis = is_array($firstActiveSeg) ? $firstActiveSeg['start_time'] : null;
+        }
+        $lateRoomJoinMinutes = (! $isShiftExtension && $effectiveLateBaselineHis !== null && $inTime !== null && $inTime > $effectiveLateBaselineHis)
+            ? max(0, $this->clashService->toMinutes($inTime) - $this->clashService->toMinutes($effectiveLateBaselineHis))
             : 0;
 
         $delayReason = trim((string) (array_key_exists('delay_reason', $data)
@@ -942,6 +953,16 @@ final class FloorMonitoringController extends Controller
                 $teacherArrivedAtHis = $inTime;
             } else {
                 $teacherArrivedAtHis = $schedStartHis;
+            }
+        }
+
+        if (! $user->isAdminHead() && $taskDate === $todayIst) {
+            $maxAllowedHis = $nowIst->copy()->addMinutes(5)->format('H:i:s');
+            if ($inTime !== null && $inTime > $maxAllowedHis) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Actual In-Time cannot be in the future (more than 5 min ahead of IST).',
+                ], 422);
             }
         }
 
@@ -1040,6 +1061,13 @@ final class FloorMonitoringController extends Controller
                     ], 422);
                 }
                 $creditMinutes = $this->clashService->toMinutes($outTime) - $this->clashService->toMinutes($effectiveCreditStartHis);
+                $maxSaneCredit = max(240, CrossWingBreakAnalysisService::taskDurationMinutes($task) + 120);
+                if (! $user->isAdminHead() && $creditMinutes > $maxSaneCredit) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Logged duration ({$creditMinutes} min) looks unusually high for this slot (max {$maxSaneCredit} min). Check In/Out times for a typo.",
+                    ], 422);
+                }
             } else {
                 $creditMinutes = CrossWingBreakAnalysisService::taskDurationMinutes($task);
             }

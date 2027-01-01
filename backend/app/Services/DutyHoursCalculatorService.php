@@ -38,7 +38,7 @@ final class DutyHoursCalculatorService
 
         /** @var Collection<int, FacultyDprTask> $allTasks */
         $tasksQuery = FacultyDprTask::query()
-            ->with(['faculty.homeCampus', 'campus', 'creditCampus'])
+            ->with(['faculty.homeCampus', 'substituteFaculty.homeCampus', 'monitoringLog.substituteFaculty.homeCampus', 'campus', 'creditCampus'])
             ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
             ->when($facultyId !== null, function ($q) use ($facultyId): void {
                 $q->where(function ($sub) use ($facultyId): void {
@@ -95,6 +95,9 @@ final class DutyHoursCalculatorService
             }
             $ownerFid = (int) $t->faculty_id;
             if ($ownerFid <= 0) {
+                continue;
+            }
+            if ($facultyId !== null && $ownerFid !== $facultyId) {
                 continue;
             }
             $bucket = $tasksByFaculty->get($ownerFid, collect());
@@ -222,6 +225,25 @@ final class DutyHoursCalculatorService
             $creditedTasks = $allTasks->where('credit_campus_id', $campus->id)
                 ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $scheduleDate));
 
+            $campusUniqueFacIds = [];
+            foreach ($creditedTasks as $ct) {
+                if ((bool) ($ct->has_mid_lecture_shift ?? false) && $hasShiftSchema) {
+                    foreach (EffectiveSegmentResolver::activeSegmentsForTask($ct) as $seg) {
+                        if ($seg['assigned_faculty_id'] !== null && ! in_array($seg['segment_kind'], [
+                            \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                            \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                        ], true)) {
+                            $campusUniqueFacIds[(int) $seg['assigned_faculty_id']] = true;
+                        }
+                    }
+                } else {
+                    $effId = (int) ($ct->monitoringLog?->substitute_faculty_id ?? $ct->substitute_faculty_id ?? $ct->faculty_id ?? 0);
+                    if ($effId > 0) {
+                        $campusUniqueFacIds[$effId] = true;
+                    }
+                }
+            }
+
             $campusSummary[] = [
                 'campus_id' => $campus->id,
                 'campus_code' => $campus->code,
@@ -229,8 +251,8 @@ final class DutyHoursCalculatorService
                 'scheduled_tasks' => $scheduledTasks->count(),
                 'offline_classes' => $scheduledTasks->where('task_type', 'OFFLINE_CLASS')->count(),
                 'video_recordings' => $creditedTasks->where('task_type', 'VIDEO_RECORDING')->count(),
-                'credit_hours' => round(CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($creditedTasks) / 60, 2),
-                'unique_faculty_count' => $creditedTasks->pluck('faculty_id')->unique()->count(),
+                'credit_hours' => round(EffectiveSegmentResolver::scheduledMinutesForTasks($creditedTasks) / 60, 2),
+                'unique_faculty_count' => count($campusUniqueFacIds),
                 'faculty_clash_count' => $scheduledTasks->where('has_fac_clash', true)->count(),
                 'room_clash_count' => $scheduledTasks->where('has_room_clash', true)->count(),
                 'batch_clash_count' => $scheduledTasks->where('has_batch_clash', true)->count(),

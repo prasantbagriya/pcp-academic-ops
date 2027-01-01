@@ -1269,7 +1269,8 @@ final class TeacherPortalController extends Controller
                 'message' => "{$dateStr} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Teacher EOD & duties are paused during this holiday and resume automatically next working day.",
             ], 422);
         }
-        $eodWindow = $this->windowService->eodWindowForDate($dateStr, null, $task->faculty_id ? (int) $task->faculty_id : null);
+        $submitterFacultyId = $user->faculty?->id ?? ($task->faculty_id ? (int) $task->faculty_id : null);
+        $eodWindow = $this->windowService->eodWindowForDate($dateStr, null, $submitterFacultyId);
         if (! $eodWindow['can_edit_eod']) {
             return response()->json([
                 'success' => false,
@@ -1331,10 +1332,55 @@ final class TeacherPortalController extends Controller
                 );
             }
             if ($submitterFacId !== null && (int) $submitterFacId !== (int) $task->faculty_id) {
+                $submitterFaculty = Faculty::query()->with('user.pushSubscriptions')->find((int) $submitterFacId);
+                $tempEod = new EodTeachingLog($eodPayload);
+                $tempEod->faculty_id = (int) $submitterFacId;
+                app(\App\Services\DspTrackingEngineService::class)->syncSessionsFromEod($task, $tempEod, $data, $user);
+
+                if ($isLateSubmission && $submitterFaculty !== null) {
+                    $this->penaltyService->queueLateDprPendingEntry($submitterFaculty, $dateStr, $lateByMinutes, $user);
+                }
+
+                AuditTrail::query()->create([
+                    'actor_user_id' => $user->id,
+                    'entity_type' => 'SegmentEodSubmission',
+                    'entity_id' => $task->id,
+                    'action' => 'SEGMENT_EOD_SUBMITTED',
+                    'new_values' => [
+                        'dpr_task_id' => $task->id,
+                        'faculty_id' => (int) $submitterFacId,
+                        'eod_status' => $eodStatus,
+                        'topic_taught' => $data['topic_name'] ?? null,
+                        'is_late_submission' => $isLateSubmission,
+                        'late_by_minutes' => $lateByMinutes,
+                    ],
+                    'reason' => "Shifted-in teacher submitted segment EOD for {$dateStr}.",
+                    'created_at' => $now,
+                ]);
+
+                if ($submitterFaculty !== null) {
+                    $this->notificationService->notifyChange(
+                        faculty: $submitterFaculty,
+                        targetUser: $submitterFaculty->user,
+                        scheduleDate: $dateStr,
+                        eventType: 'EOD_SUBMITTED',
+                        eventLabel: 'Segment EOD Logged',
+                        title: "Segment EOD Saved ({$dateStr})",
+                        reason: 'Your shifted class segment EOD progress was saved separately.',
+                        changes: [
+                            ['field' => 'EOD Status', 'old' => 'Segment', 'new' => $eodStatus],
+                            ['field' => 'Topic', 'old' => '—', 'new' => trim((string) ($data['topic_name'] ?? $eodStatus))],
+                        ],
+                        actor: $user,
+                        targetUrl: "/teacher?date={$dateStr}&tab=eod",
+                    );
+                }
+
                 return response()->json([
                     'success' => true,
                     'message' => 'Your segment EOD progress was saved separately without overwriting the other teacher\'s entry.',
                     'data' => ['dpr_task_id' => $task->id, 'eod_status' => $eodStatus, 'saved_as_segment' => true],
+                    'eod_window' => $eodWindow,
                 ]);
             }
         }
@@ -1588,6 +1634,12 @@ final class TeacherPortalController extends Controller
                     // Preserve primary eod_teaching_logs for the original task owner even if the shifted-in teacher submits first.
                     $shouldWritePrimaryLog = $entryTask !== null && (int) $entryTask->faculty_id === (int) $faculty->id;
                     if (! $shouldWritePrimaryLog) {
+                        if ($entryTask !== null) {
+                            $tempEntryEod = new EodTeachingLog($entryPayload);
+                            $tempEntryEod->faculty_id = (int) $faculty->id;
+                            app(\App\Services\DspTrackingEngineService::class)->syncSessionsFromEod($entryTask, $tempEntryEod, $entry, $user);
+                        }
+
                         continue;
                     }
                 }

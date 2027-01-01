@@ -387,118 +387,118 @@ final class FacultyDprController extends Controller
             return $subErr;
         }
 
-        $clash = $this->clashService->detectForCandidate(
-            scheduleDate: $data['schedule_date'],
-            facultyId: $faculty->id,
-            campusId: (int) $data['campus_id'],
-            buildingId: isset($data['building_id']) ? (int) $data['building_id'] : null,
-            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
-            startTime: $startTime,
-            endTime: $endTime,
-            taskType: $taskType,
-            batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
-            batchDisplay: $batchDisplay,
-        );
-
-        if ($wingCampusId !== null && ! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
-            $clash['faculty_clashes'] = array_map(static function (array $item): array {
-                if (empty($item['cross_campus'])) {
-                    return $item;
-                }
-
-                return array_merge($item, [
-                    'campus_code' => 'OTHER_WING',
-                    'building_code' => null,
-                    'room_no' => null,
-                    'batch_display' => 'Busy in another wing',
-                ]);
-            }, $clash['faculty_clashes']);
-        }
-
-        if (! empty($clash['faculty_clashes'])) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
-                'data' => $clash,
-            ], 409);
-        }
-
         $allowClash = (bool) ($data['allow_clash'] ?? false);
-        if ($clash['has_clash'] && ! $allowClash) {
+
+        return \Illuminate\Support\Facades\Cache::lock("ocs_slot_write_{$data['schedule_date']}", 10)->block(5, function () use ($request, $faculty, $data, $wingCampusId, $taskType, $startTime, $endTime, $subFacId, $creditCampusId, $batchDisplay, $allowClash): JsonResponse {
+            $clash = $this->clashService->detectForCandidate(
+                scheduleDate: $data['schedule_date'],
+                facultyId: $faculty->id,
+                campusId: (int) $data['campus_id'],
+                buildingId: isset($data['building_id']) ? (int) $data['building_id'] : null,
+                roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+                startTime: $startTime,
+                endTime: $endTime,
+                taskType: $taskType,
+                batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+                batchDisplay: $batchDisplay,
+            );
+
+            if ($wingCampusId !== null && ! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
+                $clash['faculty_clashes'] = array_map(static function (array $item): array {
+                    if (empty($item['cross_campus'])) {
+                        return $item;
+                    }
+
+                    return array_merge($item, [
+                        'campus_code' => 'OTHER_WING',
+                        'building_code' => null,
+                        'room_no' => null,
+                        'batch_display' => 'Busy in another wing',
+                    ]);
+                }, $clash['faculty_clashes']);
+            }
+
+            if (! empty($clash['faculty_clashes'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
+                    'data' => $clash,
+                ], 409);
+            }
+
+            if ($clash['has_clash'] && ! $allowClash) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Clash detected on faculty timeline or room.',
+                    'data' => $clash,
+                ], 409);
+            }
+
+            $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+            $isBreakStore = in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true);
+            $plannedLectureId = (! $isBreakStore && isset($data['planned_dsp_lecture_id'])) ? (int) $data['planned_dsp_lecture_id'] : null;
+            $topicName = ! $isBreakStore && isset($data['topic_name']) && trim((string) $data['topic_name']) !== '' ? trim((string) $data['topic_name']) : null;
+            if ($plannedLectureId !== null && \Illuminate\Support\Facades\Schema::hasTable('dsp_lectures')) {
+                $lec = \App\Models\DspLecture::query()->with('plan:id,campus_id,status,is_master_plan')->find($plannedLectureId);
+                if ($lec === null || $lec->plan === null || (int) $lec->plan->campus_id !== (int) $data['campus_id']) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Selected planned lecture does not belong to this wing.',
+                    ], 422);
+                }
+                if ((string) ($lec->plan->status ?? 'ACTIVE') !== 'ACTIVE' || ! empty($lec->plan->is_master_plan)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Selected lecture must belong to an active batch DSP plan.',
+                    ], 422);
+                }
+                if ($topicName === null) {
+                    $lbl = trim((string) ($lec->lecture_name ?: $lec->topic_name));
+                    $topicName = mb_substr($lbl !== '' ? "L{$lec->lecture_no}: {$lbl}" : "Lecture {$lec->lecture_no}", 0, 200);
+                }
+            }
+
+            $task = FacultyDprTask::query()->create([
+                'schedule_date' => $data['schedule_date'],
+                'faculty_id' => $faculty->id,
+                'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
+                'campus_id' => (int) $data['campus_id'],
+                'credit_campus_id' => $creditCampusId,
+                'building_id' => $data['building_id'] ?? null,
+                'room_id' => $data['room_id'] ?? null,
+                'batch_id' => $data['batch_id'] ?? null,
+                'batch_display' => $batchDisplay,
+                'short_class_label' => $data['short_class_label'] ?? null,
+                'subject' => $data['subject'] ?? $faculty->subject,
+                'topic_name' => $topicName,
+                'planned_dsp_lecture_id' => $plannedLectureId,
+                'task_type' => $taskType,
+                'is_self_study' => (bool) ($data['is_self_study'] ?? false),
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+                'duration_minutes' => $duration,
+                'day_rule' => $data['day_rule'] ?? 'DAILY',
+                'status' => ScheduleStatus::DRAFT->value,
+                'source' => 'MANUAL_DPR',
+            ]);
+
+            $this->clashService->recomputeForDate($data['schedule_date']);
+
+            $freshTask = $task->fresh(['campus', 'creditCampus', 'building', 'room']);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'FacultyDprTask',
+                'entity_id' => $task->id,
+                'action' => 'CREATE_MANUAL_DPR_TASK',
+                'new_values' => $task->toArray(),
+            ]);
+
             return response()->json([
-                'success' => false,
-                'message' => 'Clash detected on faculty timeline or room.',
-                'data' => $clash,
-            ], 409);
-        }
-
-        $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
-        $isBreakStore = in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true);
-        $plannedLectureId = (! $isBreakStore && isset($data['planned_dsp_lecture_id'])) ? (int) $data['planned_dsp_lecture_id'] : null;
-        $topicName = ! $isBreakStore && isset($data['topic_name']) && trim((string) $data['topic_name']) !== '' ? trim((string) $data['topic_name']) : null;
-        if ($plannedLectureId !== null && \Illuminate\Support\Facades\Schema::hasTable('dsp_lectures')) {
-            $lec = \App\Models\DspLecture::query()->with('plan:id,campus_id,status,is_master_plan')->find($plannedLectureId);
-            if ($lec === null || $lec->plan === null || (int) $lec->plan->campus_id !== (int) $data['campus_id']) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Selected planned lecture does not belong to this wing.',
-                ], 422);
-            }
-            if ((string) ($lec->plan->status ?? 'ACTIVE') !== 'ACTIVE' || ! empty($lec->plan->is_master_plan)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Selected lecture must belong to an active batch DSP plan.',
-                ], 422);
-            }
-            if ($topicName === null) {
-                $lbl = trim((string) ($lec->lecture_name ?: $lec->topic_name));
-                $topicName = mb_substr($lbl !== '' ? "L{$lec->lecture_no}: {$lbl}" : "Lecture {$lec->lecture_no}", 0, 200);
-            }
-        }
-
-        $task = FacultyDprTask::query()->create([
-            'schedule_date' => $data['schedule_date'],
-            'faculty_id' => $faculty->id,
-            'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
-            'campus_id' => (int) $data['campus_id'],
-            'credit_campus_id' => $creditCampusId,
-            'building_id' => $data['building_id'] ?? null,
-            'room_id' => $data['room_id'] ?? null,
-            'batch_id' => $data['batch_id'] ?? null,
-            'batch_display' => $batchDisplay,
-            'short_class_label' => $data['short_class_label'] ?? null,
-            'subject' => $data['subject'] ?? $faculty->subject,
-            'topic_name' => $topicName,
-            'planned_dsp_lecture_id' => $plannedLectureId,
-            'task_type' => $taskType,
-            'is_self_study' => (bool) ($data['is_self_study'] ?? false),
-            'start_time' => $startTime,
-            'end_time' => $endTime,
-            'duration_minutes' => $duration,
-            'day_rule' => $data['day_rule'] ?? 'DAILY',
-            'status' => ScheduleStatus::DRAFT->value,
-            'source' => 'MANUAL_DPR',
-        ]);
-
-        $this->clashService->recomputeForDate($data['schedule_date']);
-
-        $freshTask = $task->fresh(['campus', 'creditCampus', 'building', 'room']);
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $request->user()->id,
-            'entity_type' => 'FacultyDprTask',
-            'entity_id' => $task->id,
-            'action' => 'CREATE_MANUAL_DPR_TASK',
-            'new_values' => $task->toArray(),
-        ]);
-
-        // Individual manual DPR task additions do not auto-notify teachers.
-        // Use POST /faculty/{faculty}/notify-schedule or scheduled Publish instead.
-
-        return response()->json([
-            'success' => true,
-            'data' => $freshTask,
-        ], 201);
+                'success' => true,
+                'data' => $freshTask,
+            ], 201);
+        });
     }
 
     public function updateTask(StoreDprTaskRequest $request, FacultyDprTask $task): JsonResponse
@@ -635,130 +635,144 @@ final class FacultyDprController extends Controller
             return $subErr;
         }
 
-        $clash = $this->clashService->detectForCandidate(
-            scheduleDate: $newDate,
-            facultyId: $faculty->id,
-            campusId: (int) $data['campus_id'],
-            buildingId: isset($data['building_id']) ? (int) $data['building_id'] : null,
-            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
-            startTime: $startTime,
-            endTime: $endTime,
-            taskType: $taskType,
-            ignoreDprTaskId: $task->id,
-            batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
-            batchDisplay: $batchDisplay,
-        );
-
-        if ($wingCampusId !== null && ! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
-            $clash['faculty_clashes'] = array_map(static function (array $item): array {
-                if (empty($item['cross_campus'])) {
-                    return $item;
-                }
-
-                return array_merge($item, [
-                    'campus_code' => 'OTHER_WING',
-                    'building_code' => null,
-                    'room_no' => null,
-                    'batch_display' => 'Busy in another wing',
-                ]);
-            }, $clash['faculty_clashes']);
-        }
-
-        if (! empty($clash['faculty_clashes'])) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
-                'data' => $clash,
-            ], 409);
-        }
-
         $allowClash = (bool) ($data['allow_clash'] ?? false);
-        if ($clash['has_clash'] && ! $allowClash) {
+        $lockDates = array_values(array_unique([$oldDate, $newDate]));
+        sort($lockDates);
+        $runUpdate = function () use ($request, $task, $faculty, $data, $wingCampusId, $oldDate, $newDate, $taskType, $startTime, $endTime, $subFacId, $creditCampusId, $batchDisplay, $allowClash): JsonResponse {
+            $clash = $this->clashService->detectForCandidate(
+                scheduleDate: $newDate,
+                facultyId: $faculty->id,
+                campusId: (int) $data['campus_id'],
+                buildingId: isset($data['building_id']) ? (int) $data['building_id'] : null,
+                roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+                startTime: $startTime,
+                endTime: $endTime,
+                taskType: $taskType,
+                ignoreDprTaskId: $task->id,
+                batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+                batchDisplay: $batchDisplay,
+            );
+
+            if ($wingCampusId !== null && ! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
+                $clash['faculty_clashes'] = array_map(static function (array $item): array {
+                    if (empty($item['cross_campus'])) {
+                        return $item;
+                    }
+
+                    return array_merge($item, [
+                        'campus_code' => 'OTHER_WING',
+                        'building_code' => null,
+                        'room_no' => null,
+                        'batch_display' => 'Busy in another wing',
+                    ]);
+                }, $clash['faculty_clashes']);
+            }
+
+            if (! empty($clash['faculty_clashes'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
+                    'data' => $clash,
+                ], 409);
+            }
+
+            if ($clash['has_clash'] && ! $allowClash) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Clash detected on faculty timeline or room.',
+                    'data' => $clash,
+                ], 409);
+            }
+
+            $oldValues = $task->toArray();
+            $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+            $isBreakUpd = in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true);
+            $campusChangedUpd = (int) $data['campus_id'] !== (int) $task->campus_id;
+            $hasLecKey = array_key_exists('planned_dsp_lecture_id', $data);
+            $plannedLectureId = $isBreakUpd
+                ? null
+                : ($hasLecKey
+                    ? ($data['planned_dsp_lecture_id'] ? (int) $data['planned_dsp_lecture_id'] : null)
+                    : ($campusChangedUpd ? null : $task->planned_dsp_lecture_id));
+            $hasTopicKey = array_key_exists('topic_name', $data);
+            $topicName = $isBreakUpd
+                ? null
+                : ($hasTopicKey
+                    ? (trim((string) ($data['topic_name'] ?? '')) !== '' ? trim((string) $data['topic_name']) : null)
+                    : $task->topic_name);
+            if ($plannedLectureId !== null && \Illuminate\Support\Facades\Schema::hasTable('dsp_lectures')) {
+                $lec = \App\Models\DspLecture::query()->with('plan:id,campus_id,status,is_master_plan')->find($plannedLectureId);
+                if ($lec === null || $lec->plan === null || (int) $lec->plan->campus_id !== (int) $data['campus_id']) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Selected planned lecture does not belong to this wing.',
+                    ], 422);
+                }
+                if ((string) ($lec->plan->status ?? 'ACTIVE') !== 'ACTIVE' || ! empty($lec->plan->is_master_plan)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Selected lecture must belong to an active batch DSP plan.',
+                    ], 422);
+                }
+                if ($topicName === null && (! $hasTopicKey || ($hasLecKey && (int) $plannedLectureId !== (int) $task->planned_dsp_lecture_id))) {
+                    $lbl = trim((string) ($lec->lecture_name ?: $lec->topic_name));
+                    $topicName = mb_substr($lbl !== '' ? "L{$lec->lecture_no}: {$lbl}" : "Lecture {$lec->lecture_no}", 0, 200);
+                }
+            }
+
+            $task->update([
+                'schedule_date' => $newDate,
+                'substitute_faculty_id' => $subFacId,
+                'campus_id' => (int) $data['campus_id'],
+                'credit_campus_id' => $creditCampusId,
+                'building_id' => $data['building_id'] ?? null,
+                'room_id' => $data['room_id'] ?? null,
+                'batch_id' => $data['batch_id'] ?? null,
+                'batch_display' => $batchDisplay,
+                'short_class_label' => $data['short_class_label'] ?? null,
+                'subject' => $data['subject'] ?? $faculty->subject,
+                'topic_name' => $topicName,
+                'planned_dsp_lecture_id' => $plannedLectureId,
+                'task_type' => $taskType,
+                'is_self_study' => (bool) ($data['is_self_study'] ?? false),
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+                'duration_minutes' => $duration,
+                'day_rule' => $data['day_rule'] ?? $task->day_rule ?? 'DAILY',
+            ]);
+
+            $this->clashService->recomputeForDate($oldDate);
+            if ($newDate !== $oldDate) {
+                $this->clashService->recomputeForDate($newDate);
+            }
+
+            $freshTask = $task->fresh(['campus', 'creditCampus', 'building', 'room']);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'FacultyDprTask',
+                'entity_id' => $task->id,
+                'action' => 'UPDATE_MANUAL_DPR_TASK',
+                'old_values' => $oldValues,
+                'new_values' => $freshTask?->toArray(),
+            ]);
+
             return response()->json([
-                'success' => false,
-                'message' => 'Clash detected on faculty timeline or room.',
-                'data' => $clash,
-            ], 409);
-        }
-
-        $oldValues = $task->toArray();
-        $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
-        $isBreakUpd = in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true);
-        $campusChangedUpd = (int) $data['campus_id'] !== (int) $task->campus_id;
-        $hasLecKey = array_key_exists('planned_dsp_lecture_id', $data);
-        $plannedLectureId = $isBreakUpd
-            ? null
-            : ($hasLecKey
-                ? ($data['planned_dsp_lecture_id'] ? (int) $data['planned_dsp_lecture_id'] : null)
-                : ($campusChangedUpd ? null : $task->planned_dsp_lecture_id));
-        $hasTopicKey = array_key_exists('topic_name', $data);
-        $topicName = $isBreakUpd
-            ? null
-            : ($hasTopicKey
-                ? (trim((string) ($data['topic_name'] ?? '')) !== '' ? trim((string) $data['topic_name']) : null)
-                : $task->topic_name);
-        if ($plannedLectureId !== null && \Illuminate\Support\Facades\Schema::hasTable('dsp_lectures')) {
-            $lec = \App\Models\DspLecture::query()->with('plan:id,campus_id,status,is_master_plan')->find($plannedLectureId);
-            if ($lec === null || $lec->plan === null || (int) $lec->plan->campus_id !== (int) $data['campus_id']) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Selected planned lecture does not belong to this wing.',
-                ], 422);
+                'success' => true,
+                'message' => 'DPR slot updated.',
+                'data' => $freshTask,
+            ]);
+        };
+        $runWithLocks = static function (array $dates, callable $callback) use (&$runWithLocks): JsonResponse {
+            if ($dates === []) {
+                return $callback();
             }
-            if ((string) ($lec->plan->status ?? 'ACTIVE') !== 'ACTIVE' || ! empty($lec->plan->is_master_plan)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Selected lecture must belong to an active batch DSP plan.',
-                ], 422);
-            }
-            if ($topicName === null && (! $hasTopicKey || ($hasLecKey && (int) $plannedLectureId !== (int) $task->planned_dsp_lecture_id))) {
-                $lbl = trim((string) ($lec->lecture_name ?: $lec->topic_name));
-                $topicName = mb_substr($lbl !== '' ? "L{$lec->lecture_no}: {$lbl}" : "Lecture {$lec->lecture_no}", 0, 200);
-            }
-        }
+            $date = array_shift($dates);
 
-        $task->update([
-            'schedule_date' => $newDate,
-            'substitute_faculty_id' => $subFacId,
-            'campus_id' => (int) $data['campus_id'],
-            'credit_campus_id' => $creditCampusId,
-            'building_id' => $data['building_id'] ?? null,
-            'room_id' => $data['room_id'] ?? null,
-            'batch_id' => $data['batch_id'] ?? null,
-            'batch_display' => $batchDisplay,
-            'short_class_label' => $data['short_class_label'] ?? null,
-            'subject' => $data['subject'] ?? $faculty->subject,
-            'topic_name' => $topicName,
-            'planned_dsp_lecture_id' => $plannedLectureId,
-            'task_type' => $taskType,
-            'is_self_study' => (bool) ($data['is_self_study'] ?? false),
-            'start_time' => $startTime,
-            'end_time' => $endTime,
-            'duration_minutes' => $duration,
-            'day_rule' => $data['day_rule'] ?? $task->day_rule ?? 'DAILY',
-        ]);
+            return \Illuminate\Support\Facades\Cache::lock("ocs_slot_write_{$date}", 10)->block(5, static fn (): JsonResponse => $runWithLocks($dates, $callback));
+        };
 
-        $this->clashService->recomputeForDate($oldDate);
-        if ($newDate !== $oldDate) {
-            $this->clashService->recomputeForDate($newDate);
-        }
-
-        $freshTask = $task->fresh(['campus', 'creditCampus', 'building', 'room']);
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $request->user()->id,
-            'entity_type' => 'FacultyDprTask',
-            'entity_id' => $task->id,
-            'action' => 'UPDATE_MANUAL_DPR_TASK',
-            'old_values' => $oldValues,
-            'new_values' => $freshTask?->toArray(),
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'DPR slot updated.',
-            'data' => $freshTask,
-        ]);
+        return $runWithLocks($lockDates, $runUpdate);
     }
 
     public function destroyTask(Request $request, FacultyDprTask $task): JsonResponse
@@ -780,7 +794,7 @@ final class FacultyDprController extends Controller
 
         $taskDateStr = $task->schedule_date->toDateString();
         $calHoliday = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($taskDateStr, (int) $task->campus_id);
-        if ($calHoliday !== null && $calHoliday->blocksOperations()) {
+        if ($calHoliday !== null && $calHoliday->blocksSchedule()) {
             return response()->json([
                 'success' => false,
                 'code' => 'HOLIDAY_LOCKED',
@@ -788,42 +802,43 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
-        if ($task->hasStartedInIst()) {
-            $startLabel = $task->startAtIst()?->format('d M Y, H:i') ?? ($task->schedule_date->toDateString().' '.substr((string) $task->start_time, 0, 5));
+        return \Illuminate\Support\Facades\Cache::lock("ocs_slot_write_{$taskDateStr}", 10)->block(5, function () use ($request, $task, $taskDateStr): JsonResponse {
+            if ($task->hasStartedInIst()) {
+                $startLabel = $task->startAtIst()?->format('d M Y, H:i') ?? ($taskDateStr.' '.substr((string) $task->start_time, 0, 5));
+
+                return response()->json([
+                    'success' => false,
+                    'code' => 'SLOT_ALREADY_STARTED',
+                    'message' => "Cannot delete this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
+                ], 422);
+            }
+
+            if ($task->hasHistoricalRecords()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot delete this DPR task because historical Floor Monitoring, EOD Teaching, Syllabus Tracking, or Resolution records are linked to it.',
+                ], 422);
+            }
+
+            $oldValues = $task->toArray();
+            $taskId = $task->id;
+
+            $task->delete();
+            $this->clashService->recomputeForDate($taskDateStr);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'FacultyDprTask',
+                'entity_id' => $taskId,
+                'action' => 'DELETE_MANUAL_DPR_TASK',
+                'old_values' => $oldValues,
+            ]);
 
             return response()->json([
-                'success' => false,
-                'code' => 'SLOT_ALREADY_STARTED',
-                'message' => "Cannot delete this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
-            ], 422);
-        }
-
-        if ($task->hasHistoricalRecords()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Cannot delete this DPR task because historical Floor Monitoring, EOD Teaching, Syllabus Tracking, or Resolution records are linked to it.',
-            ], 422);
-        }
-
-        $date = $task->schedule_date->toDateString();
-        $oldValues = $task->toArray();
-        $taskId = $task->id;
-
-        $task->delete();
-        $this->clashService->recomputeForDate($date);
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $request->user()->id,
-            'entity_type' => 'FacultyDprTask',
-            'entity_id' => $taskId,
-            'action' => 'DELETE_MANUAL_DPR_TASK',
-            'old_values' => $oldValues,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Manual DPR task deleted.',
-        ]);
+                'success' => true,
+                'message' => 'Manual DPR task deleted.',
+            ]);
+        });
     }
 
     /**

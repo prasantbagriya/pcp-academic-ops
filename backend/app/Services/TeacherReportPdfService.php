@@ -909,7 +909,7 @@ final class TeacherReportPdfService
             'lunch_window' => $lunchWindowStr,
             'wings' => $dutyWeekTasks->pluck('campus.code')->filter()->unique()->values()->all(),
             'total_tasks' => $dutyWeekTasks->count(),
-            'total_scheduled_hours' => round(CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dutyWeekTasks) / 60, 2),
+            'total_scheduled_hours' => round(EffectiveSegmentResolver::scheduledMinutesForTasks($dutyWeekTasks, (int) $faculty->id) / 60, 2),
             'teacher_note' => self::SCHEDULE_CHANGE_NOTE,
         ];
     }

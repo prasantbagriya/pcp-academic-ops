@@ -572,7 +572,7 @@ export default function TeacherPortalPage() {
       );
       const nextDrafts: Record<number, DraftEodEntry> = {};
       for (const task of schedRes.data.tasks || []) {
-        if (task.task_type === "LUNCH_BREAK") continue;
+        if (task.task_type === "LUNCH_BREAK" || task.task_type === "ROOM_BREAK") continue;
         nextDrafts[task.id] = makeDefaultDraft(task);
       }
       setEodDrafts(nextDrafts);
@@ -706,7 +706,7 @@ export default function TeacherPortalPage() {
     }
     const selectable = t.dsp_progress?.selectable_lectures || [];
     if (!t.dsp_progress || selectable.length === 0) {
-      if ((schedule?.teacher_dsp_plans?.length || 0) > 0 && t.task_type !== "LUNCH_BREAK") {
+      if ((schedule?.teacher_dsp_plans?.length || 0) > 0 && t.task_type !== "LUNCH_BREAK" && t.task_type !== "ROOM_BREAK") {
         return (
           <div className="px-2 py-1 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[10px] text-slate-600">
             No DSP weekly plan linked for{" "}
@@ -938,7 +938,7 @@ export default function TeacherPortalPage() {
     setSavingDailyEod(true);
     setBanner(null);
     try {
-      const targetTasks = (schedule.tasks || []).filter((t) => t.task_type !== "LUNCH_BREAK");
+      const targetTasks = (schedule.tasks || []).filter((t) => t.task_type !== "LUNCH_BREAK" && t.task_type !== "ROOM_BREAK");
       const entries = targetTasks.map((t) => {
         const d = eodDrafts[t.id] || makeDefaultDraft(t);
         const isSingleLine = isSingleLineEodTask(t.task_type);
@@ -1076,7 +1076,7 @@ export default function TeacherPortalPage() {
     return <LoadingState label="Loading Teacher Portal..." />;
   }
 
-  const reportableTasks = (schedule?.tasks || []).filter((t) => t.task_type !== "LUNCH_BREAK");
+  const reportableTasks = (schedule?.tasks || []).filter((t) => t.task_type !== "LUNCH_BREAK" && t.task_type !== "ROOM_BREAK");
   const eodDoneCount = reportableTasks.filter((t) => Boolean(t.eod_teaching_log)).length;
   const win = schedule?.window;
   const eodWindow = schedule?.eod_window;
@@ -1877,7 +1877,7 @@ export default function TeacherPortalPage() {
                   {schedule.tasks.map((t) => {
                     const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
                     const latestObj = t.objections?.[0];
-                    const isBreak = t.task_type === "LUNCH_BREAK";
+                    const isBreak = t.task_type === "LUNCH_BREAK" || t.task_type === "ROOM_BREAK";
                     const slotAllowRes =
                       schedule.is_teacher_owner &&
                       Boolean(t.can_raise_resolution ?? canRaiseResolution);
@@ -2102,7 +2102,7 @@ export default function TeacherPortalPage() {
                       {schedule.tasks.map((t) => {
                         const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
                         const latestObj = t.objections?.[0];
-                        const isBreak = t.task_type === "LUNCH_BREAK";
+                        const isBreak = t.task_type === "LUNCH_BREAK" || t.task_type === "ROOM_BREAK";
                         const slotAllowRes =
                           schedule.is_teacher_owner &&
                           Boolean(t.can_raise_resolution ?? canRaiseResolution);

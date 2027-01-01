@@ -160,19 +160,45 @@ final class ResolutionWindowService
      */
     public function resolveLastClassEndTimeForFaculty(int $facultyId, string $scheduleDate): ?string
     {
+        $hasShiftSchema = EffectiveSegmentResolver::hasSchema();
         $query = FacultyDprTask::query()
-            ->where(static function ($q) use ($facultyId): void {
+            ->where(static function ($q) use ($facultyId, $hasShiftSchema): void {
                 $q->where('faculty_id', $facultyId)
-                    ->orWhere('substitute_faculty_id', $facultyId);
+                    ->orWhere('substitute_faculty_id', $facultyId)
+                    ->orWhereHas('monitoringLog', static fn ($mq) => $mq->where('substitute_faculty_id', $facultyId));
+                if ($hasShiftSchema) {
+                    $q->orWhereHas('activeSegments', static fn ($sq) => $sq->where('assigned_faculty_id', $facultyId));
+                }
             })
             ->where('status', ScheduleStatus::PUBLISHED->value);
 
         $tasks = DateFilter::eq($query, 'schedule_date', $scheduleDate)
-            ->get(['end_time', 'task_type']);
+            ->get(['id', 'end_time', 'task_type', 'start_time', ...($hasShiftSchema ? ['has_mid_lecture_shift'] : [])]);
+        EffectiveSegmentResolver::preloadActiveSegments($tasks);
 
         $latest = null;
         foreach ($tasks as $task) {
             if (CrossWingBreakAnalysisService::isBreakSlot((string) $task->task_type)) {
+                continue;
+            }
+            if ((bool) ($task->has_mid_lecture_shift ?? false) && $hasShiftSchema) {
+                foreach (EffectiveSegmentResolver::activeSegmentsForTask($task) as $seg) {
+                    if (
+                        $seg['assigned_faculty_id'] === null
+                        || (int) $seg['assigned_faculty_id'] !== $facultyId
+                        || in_array($seg['segment_kind'], [
+                            \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                            \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                        ], true)
+                    ) {
+                        continue;
+                    }
+                    $end = substr($seg['end_time'], 0, 5);
+                    if (preg_match('/^\d{2}:\d{2}$/', $end) === 1 && ($latest === null || strcmp($end, $latest) > 0)) {
+                        $latest = $end;
+                    }
+                }
+
                 continue;
             }
             $end = substr(trim((string) $task->end_time), 0, 5);
