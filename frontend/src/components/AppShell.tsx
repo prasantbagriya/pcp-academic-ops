@@ -44,6 +44,7 @@ import {
   IS_STATIC_EXPORT,
   navigateClientHref,
 } from "@/lib/api";
+import { isCapacitorNativeApp } from "@/lib/nativeBiometric";
 import {
   listenForegroundFcmMessages,
   subscribeBrowserAndFcmPush,
@@ -558,11 +559,17 @@ export function AppShell({
   }, [pushMsg]);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
+    const isNativeApp = isCapacitorNativeApp();
+    if (!isNativeApp && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
     Promise.resolve().then(async () => {
-      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      if (isNativeApp) {
+        const synced = await syncGrantedMobilePushSilently();
+        if (synced) {
+          setPushReady(true);
+        }
+      } else if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         const synced = await syncGrantedMobilePushSilently();
         if (synced) {
           setPushReady(true);
@@ -578,7 +585,7 @@ export function AppShell({
         });
       }
     };
-    if ("serviceWorker" in navigator) {
+    if (!isNativeApp && "serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", handleSwMsg);
     }
 

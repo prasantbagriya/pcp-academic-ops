@@ -298,6 +298,7 @@ final class OcsTextSetAndCloneTest extends TestCase
                 'room_id' => $this->room305->id,
                 'faculty_id' => $this->rsz->id,
                 'batch_display' => 'Morning Batch',
+                'short_class_label' => '11th NEET',
                 'subject' => 'Biology',
                 'task_type' => 'OFFLINE_CLASS',
                 'start_time' => '08:00',
@@ -388,6 +389,8 @@ final class OcsTextSetAndCloneTest extends TestCase
 
     public function test_role_gates_allow_scheduler_draft_edit_and_restrict_publish_to_admin(): void
     {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 9, 9, 0, 0, 'Asia/Kolkata'));
+        try {
         $teacher = User::query()->findOrFail($this->rsz->user_id);
         Sanctum::actingAs($teacher, [UserRole::TEACHER->value]);
         $this->getJson('/api/v1/ocs/text-set?schedule_date=2026-12-09')->assertStatus(403);
@@ -423,5 +426,8 @@ final class OcsTextSetAndCloneTest extends TestCase
             'mode' => 'MERGE_LINES',
             'publish_stage' => PublicationStage::TARGET_5PM->value,
         ])->assertStatus(403);
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 }

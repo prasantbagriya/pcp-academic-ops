@@ -206,7 +206,6 @@ interface DraftEodEntry {
   topic_name: string;
   lecture_no: string;
   test_name: string;
-  students_count: string;
   remarks: string;
   dsp_lecture_ids: number[];
   session_outcome: "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
@@ -216,6 +215,10 @@ interface DraftEodEntry {
   covered_topic_paths: string[];
   topic_progress: Record<string, number>;
   delay_reason_code: string;
+}
+
+function isSingleLineEodTask(taskType?: string | null): boolean {
+  return taskType === "SMDP" || taskType === "DOUBT_CLEARING";
 }
 
 function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
@@ -253,10 +256,6 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
     topic_name: eod?.topic_name || "",
     lecture_no: eod?.lecture_no || (!eod && matchedLec ? `L${matchedLec.lecture_no}` : ""),
     test_name: eod?.test_name || "",
-    students_count:
-      eod?.students_count !== null && eod?.students_count !== undefined
-        ? String(eod.students_count)
-        : "",
     remarks: eod?.remarks || "",
     dsp_lecture_ids: defaultLecId,
     session_outcome: defaultOutcome,
@@ -350,7 +349,6 @@ export default function TeacherPortalPage() {
   const [topicName, setTopicName] = useState("");
   const [lectureNo, setLectureNo] = useState("");
   const [eodTestName, setEodTestName] = useState("");
-  const [eodStudentsCount, setEodStudentsCount] = useState("");
   const [eodSlotRemarks, setEodSlotRemarks] = useState("");
   const [eodSelectedLectureIds, setEodSelectedLectureIds] = useState<number[]>([]);
   const [eodSessionOutcome, setEodSessionOutcome] = useState<"COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN">("COMPLETED");
@@ -656,7 +654,6 @@ export default function TeacherPortalPage() {
               topic_name: "",
               lecture_no: "",
               test_name: "",
-              students_count: "",
               remarks: "",
               dsp_lecture_ids: [],
               session_outcome: "COMPLETED",
@@ -704,6 +701,9 @@ export default function TeacherPortalPage() {
   }
 
   function renderDailyDspPicker(t: DprTaskItem, draft: DraftEodEntry) {
+    if (isSingleLineEodTask(t.task_type)) {
+      return null;
+    }
     const selectable = t.dsp_progress?.selectable_lectures || [];
     if (!t.dsp_progress || selectable.length === 0) {
       if ((schedule?.teacher_dsp_plans?.length || 0) > 0 && t.task_type !== "LUNCH_BREAK") {
@@ -847,7 +847,6 @@ export default function TeacherPortalPage() {
     setTopicName(savedDraft.topic_name);
     setLectureNo(savedDraft.lecture_no);
     setEodTestName(savedDraft.test_name);
-    setEodStudentsCount(savedDraft.students_count);
     setEodSlotRemarks(savedDraft.remarks);
     setEodSelectedLectureIds(savedDraft.dsp_lecture_ids);
     setEodSessionOutcome(savedDraft.session_outcome);
@@ -885,19 +884,17 @@ export default function TeacherPortalPage() {
     setEodDrawerErr(null);
     setBanner(null);
     try {
+      const isSingleLine = isSingleLineEodTask(eodTask.task_type);
       await apiRequest(`/teacher/dpr-tasks/${eodTask.id}/eod`, {
         method: "POST",
         body: JSON.stringify({
           eod_status: eodSlotStatus,
           topic_name: topicName.trim() || null,
-          lecture_no: lectureNo.trim() || null,
-          test_name: eodTestName.trim() || null,
-          students_count:
-            eodStudentsCount.trim() !== "" && !Number.isNaN(Number(eodStudentsCount))
-              ? Number(eodStudentsCount)
-              : null,
+          lecture_no: isSingleLine ? null : lectureNo.trim() || null,
+          test_name: isSingleLine ? null : eodTestName.trim() || null,
           remarks: eodSlotRemarks.trim() || null,
-          ...(eodSelectedLectureIds.length > 0 &&
+          ...(!isSingleLine &&
+          eodSelectedLectureIds.length > 0 &&
           (Boolean(eodTask.eod_dsp_selection) ||
             eodCoveredTopicKeys.length > 0 ||
             Object.keys(eodTopicProgress).length > 0 ||
@@ -925,7 +922,6 @@ export default function TeacherPortalPage() {
       setTopicName("");
       setLectureNo("");
       setEodTestName("");
-      setEodStudentsCount("");
       setEodSlotRemarks("");
       setBanner({ type: "ok", text: "EOD Slot Report saved (Auto-Accepted)." });
       await loadAll();
@@ -945,18 +941,16 @@ export default function TeacherPortalPage() {
       const targetTasks = (schedule.tasks || []).filter((t) => t.task_type !== "LUNCH_BREAK");
       const entries = targetTasks.map((t) => {
         const d = eodDrafts[t.id] || makeDefaultDraft(t);
+        const isSingleLine = isSingleLineEodTask(t.task_type);
         return {
           dpr_task_id: t.id,
           eod_status: d.eod_status || "COMPLETED",
           topic_name: d.topic_name.trim() || null,
-          lecture_no: d.lecture_no.trim() || null,
-          test_name: d.test_name.trim() || null,
-          students_count:
-            d.students_count.trim() !== "" && !Number.isNaN(Number(d.students_count))
-              ? Number(d.students_count)
-              : null,
+          lecture_no: isSingleLine ? null : d.lecture_no.trim() || null,
+          test_name: isSingleLine ? null : d.test_name.trim() || null,
           remarks: d.remarks.trim() || null,
-          ...(d.dsp_lecture_ids.length > 0 &&
+          ...(!isSingleLine &&
+          d.dsp_lecture_ids.length > 0 &&
           (Boolean(t.eod_dsp_selection) ||
             d.covered_topic_paths.length > 0 ||
             Object.keys(d.topic_progress || {}).length > 0 ||
@@ -1233,7 +1227,7 @@ export default function TeacherPortalPage() {
                       : isLateEodWindow
                       ? "Late (Marked in Report)"
                       : canEditEod
-                      ? "Open till 11:59 PM"
+                      ? `Open till ${eodWindow?.eod_deadline_label || "11:59 PM"}`
                       : "Opens on active day",
                     tone: isLateEodWindow ? "amber" : canEditEod ? "olive" : "default",
                   },
@@ -2398,8 +2392,12 @@ export default function TeacherPortalPage() {
                     {isLateEodWindow
                       ? `Late (+${lateEodMinutes}m) · Allowed`
                       : canEditEod
-                        ? "Open Till 11:59 PM"
-                        : "Future Date"}
+                        ? `Open Till ${eodWindow?.eod_deadline_label || "11:59 PM"}`
+                        : isHolidayPaused
+                          ? "Paused (Holiday)"
+                          : date > todayIst
+                            ? "Future Date"
+                            : "Read-Only"}
                   </div>
                 </div>
               </div>
@@ -2446,13 +2444,17 @@ export default function TeacherPortalPage() {
                   )}
                   {isLateEodWindow && canEditEod && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-lg whitespace-nowrap">
-                      Late after 12 AM (+{lateEodMinutes}m) — Marked Late &amp; DPR_PENDING
+                      Past {eodWindow?.eod_deadline_label || "deadline"} (+{lateEodMinutes}m) — Marked Late &amp; DPR_PENDING
                     </span>
                   )}
                   {!canEditEod && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 whitespace-nowrap">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
-                      Opens on {date}.
+                      {isHolidayPaused
+                        ? "Paused for holiday."
+                        : date > todayIst
+                          ? `Opens on ${date}.`
+                          : "Read-only view."}
                     </span>
                   )}
                 </div>
@@ -2481,7 +2483,9 @@ export default function TeacherPortalPage() {
                         ? "Recording"
                         : t.task_type);
                     const dayLabel = schedule?.window?.day_name || "—";
-                    const hasSelectableDsp = (t.dsp_progress?.selectable_lectures?.length || 0) > 0;
+                    const isSingleLine = isSingleLineEodTask(t.task_type);
+                    const hasSelectableDsp =
+                      !isSingleLine && (t.dsp_progress?.selectable_lectures?.length || 0) > 0;
                     const isDspActive = hasSelectableDsp && draft.dsp_lecture_ids.length > 0;
                     const isBlankFill =
                       !t.eod_teaching_log &&
@@ -2550,88 +2554,38 @@ export default function TeacherPortalPage() {
 
                         {/* Spacious Full-Width Topic & Progress Body */}
                         <div className="p-3.5 sm:p-4 space-y-3">
-                          {renderDailyDspPicker(t, draft)}
-
-                          {t.dsp_progress && (t.dsp_progress.selectable_lectures?.length || 0) === 0 && (
-                            <div className="px-2.5 py-1.5 rounded-lg bg-[#EEF2FF]/70 border border-[#3B4FBF]/25 text-[11px] font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-2">
-                              <span>
-                                DSP Target L{t.dsp_progress.target_lecture_no}:{" "}
-                                {t.dsp_progress.target_topic || "Planned Lecture"}
-                              </span>
-                              <span className="tabular-nums text-[#3B4FBF]">
-                                Done L{t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures}
-                              </span>
-                            </div>
-                          )}
-
-                          {isDspActive ? (
+                          {isSingleLine ? (
                             <input
                               type="text"
                               disabled={!canEditEod}
-                              value={draft.remarks}
+                              value={draft.topic_name}
                               onChange={(ev) =>
-                                updateDraftField(t.id, "remarks", ev.target.value)
+                                updateDraftField(t.id, "topic_name", ev.target.value)
                               }
-                              placeholder="Remark / note (optional)"
-                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                              placeholder={
+                                t.task_type === "DOUBT_CLEARING"
+                                  ? "Doubt clearing work summary (1 line)..."
+                                  : "SMDP work summary (1 line)..."
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                             />
                           ) : (
-                            <div className="space-y-2">
-                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                                <div className="sm:col-span-9">
-                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
-                                    Topic / Syllabus Work Covered
-                                  </label>
-                                  <input
-                                    type="text"
-                                    disabled={!canEditEod}
-                                    value={draft.topic_name}
-                                    onChange={(ev) =>
-                                      updateDraftField(t.id, "topic_name", ev.target.value)
-                                    }
-                                    placeholder="Topic taught or duty work covered today..."
-                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                                  />
+                            <>
+                              {renderDailyDspPicker(t, draft)}
+
+                              {t.dsp_progress && (t.dsp_progress.selectable_lectures?.length || 0) === 0 && (
+                                <div className="px-2.5 py-1.5 rounded-lg bg-[#EEF2FF]/70 border border-[#3B4FBF]/25 text-[11px] font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-2">
+                                  <span>
+                                    DSP Target L{t.dsp_progress.target_lecture_no}:{" "}
+                                    {t.dsp_progress.target_topic || "Planned Lecture"}
+                                  </span>
+                                  <span className="tabular-nums text-[#3B4FBF]">
+                                    Done L{t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures}
+                                  </span>
                                 </div>
-                                <div className="sm:col-span-3">
-                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
-                                    Lecture No.
-                                  </label>
-                                  <input
-                                    type="text"
-                                    disabled={!canEditEod}
-                                    value={draft.lecture_no}
-                                    onChange={(ev) =>
-                                      updateDraftField(t.id, "lecture_no", ev.target.value)
-                                    }
-                                    placeholder="e.g. L1"
-                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                                  />
-                                </div>
-                              </div>
-                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                                <input
-                                  type="text"
-                                  disabled={!canEditEod}
-                                  value={draft.test_name}
-                                  onChange={(ev) =>
-                                    updateDraftField(t.id, "test_name", ev.target.value)
-                                  }
-                                  placeholder="Test Name (optional)"
-                                  className="sm:col-span-4 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                                />
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={5000}
-                                  disabled={!canEditEod}
-                                  value={draft.students_count}
-                                  onChange={(ev) =>
-                                    updateDraftField(t.id, "students_count", ev.target.value)
-                                  }
-                                  placeholder="Students"
-                                  className="sm:col-span-2 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                                />
+                              )}
+
+                              {isDspActive ? (
                                 <input
                                   type="text"
                                   disabled={!canEditEod}
@@ -2639,11 +2593,68 @@ export default function TeacherPortalPage() {
                                   onChange={(ev) =>
                                     updateDraftField(t.id, "remarks", ev.target.value)
                                   }
-                                  placeholder="Class remark / pending note (optional)"
-                                  className="sm:col-span-6 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                  placeholder="Remark / note (optional)"
+                                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
                                 />
-                              </div>
-                            </div>
+                              ) : (
+                                <div className="space-y-2">
+                                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                    <div className="sm:col-span-9">
+                                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                                        Topic / Syllabus Work Covered
+                                      </label>
+                                      <input
+                                        type="text"
+                                        disabled={!canEditEod}
+                                        value={draft.topic_name}
+                                        onChange={(ev) =>
+                                          updateDraftField(t.id, "topic_name", ev.target.value)
+                                        }
+                                        placeholder="Topic taught or duty work covered today..."
+                                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-3">
+                                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                                        Lecture No.
+                                      </label>
+                                      <input
+                                        type="text"
+                                        disabled={!canEditEod}
+                                        value={draft.lecture_no}
+                                        onChange={(ev) =>
+                                          updateDraftField(t.id, "lecture_no", ev.target.value)
+                                        }
+                                        placeholder="e.g. L1"
+                                        className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                      />
+                                    </div>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                    <input
+                                      type="text"
+                                      disabled={!canEditEod}
+                                      value={draft.test_name}
+                                      onChange={(ev) =>
+                                        updateDraftField(t.id, "test_name", ev.target.value)
+                                      }
+                                      placeholder="Test Name (optional)"
+                                      className="sm:col-span-5 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    />
+                                    <input
+                                      type="text"
+                                      disabled={!canEditEod}
+                                      value={draft.remarks}
+                                      onChange={(ev) =>
+                                        updateDraftField(t.id, "remarks", ev.target.value)
+                                      }
+                                      placeholder="Class remark / pending note (optional)"
+                                      className="sm:col-span-7 px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </>
                           )}
                         </div>
                       </div>
@@ -3368,7 +3379,9 @@ export default function TeacherPortalPage() {
       >
         {eodTask && (
           <form onSubmit={submitEod} className="space-y-3.5">
-            {eodTask.dsp_progress && (eodTask.dsp_progress.selectable_lectures?.length || 0) > 0 && (
+            {!isSingleLineEodTask(eodTask.task_type) &&
+              eodTask.dsp_progress &&
+              (eodTask.dsp_progress.selectable_lectures?.length || 0) > 0 && (
               <DspLectureTopicPicker
                 lectures={eodTask.dsp_progress.selectable_lectures || []}
                 selectedLectureIds={eodSelectedLectureIds}
@@ -3590,7 +3603,11 @@ export default function TeacherPortalPage() {
                     onClick={() => {
                       setEodSlotStatus(opt.value);
                       const selectable = eodTask.dsp_progress?.selectable_lectures || [];
-                      if (selectable.length > 0 && eodSelectedLectureIds.length > 0) {
+                      if (
+                        !isSingleLineEodTask(eodTask.task_type) &&
+                        selectable.length > 0 &&
+                        eodSelectedLectureIds.length > 0
+                      ) {
                         const next = applyEodStatusChange(
                           selectable,
                           {
@@ -3626,82 +3643,89 @@ export default function TeacherPortalPage() {
                 ))}
               </div>
             </div>
-            {!(
-              eodSelectedLectureIds.length > 0 &&
-              (eodTask.dsp_progress?.selectable_lectures?.length || 0) > 0
-            ) && (
+            {isSingleLineEodTask(eodTask.task_type) ? (
+              <div>
+                <label className="block text-xs font-semibold text-[#010440] mb-1">
+                  Work Summary
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEditEod}
+                  value={topicName}
+                  onChange={(e) => setTopicName(e.target.value)}
+                  placeholder={
+                    eodTask.task_type === "DOUBT_CLEARING"
+                      ? "Doubt clearing work summary (1 line)..."
+                      : "SMDP work summary (1 line)..."
+                  }
+                  className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
+                />
+              </div>
+            ) : (
               <>
+                {!(
+                  eodSelectedLectureIds.length > 0 &&
+                  (eodTask.dsp_progress?.selectable_lectures?.length || 0) > 0
+                ) && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#010440] mb-1">
+                        Topic / Work Covered
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canEditEod}
+                        value={topicName}
+                        onChange={(e) => setTopicName(e.target.value)}
+                        placeholder="e.g. Biomolecules / Paper check"
+                        className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#010440] mb-1">
+                          Lecture No.
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!canEditEod}
+                          value={lectureNo}
+                          onChange={(e) => setLectureNo(e.target.value)}
+                          placeholder="e.g. Lecture 5"
+                          className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#010440] mb-1">
+                          Test Name (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!canEditEod}
+                          value={eodTestName}
+                          onChange={(e) => setEodTestName(e.target.value)}
+                          placeholder="e.g. Minor Test-07"
+                          className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
                 <div>
                   <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Topic / Work Covered
+                    Remarks / Pending Notes
                   </label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={2}
                     disabled={!canEditEod}
-                    value={topicName}
-                    onChange={(e) => setTopicName(e.target.value)}
-                    placeholder="e.g. Biomolecules / Doubt desk / Paper check"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#010440] mb-1">
-                      Lecture No.
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!canEditEod}
-                      value={lectureNo}
-                      onChange={(e) => setLectureNo(e.target.value)}
-                      placeholder="e.g. Lecture 5"
-                      className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#010440] mb-1">
-                      No. of Students
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={5000}
-                      disabled={!canEditEod}
-                      value={eodStudentsCount}
-                      onChange={(e) => setEodStudentsCount(e.target.value)}
-                      placeholder="e.g. 95"
-                      className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Test Name (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    disabled={!canEditEod}
-                    value={eodTestName}
-                    onChange={(e) => setEodTestName(e.target.value)}
-                    placeholder="e.g. Minor Test-07"
+                    value={eodSlotRemarks}
+                    onChange={(e) => setEodSlotRemarks(e.target.value)}
+                    placeholder="Completion note, remaining topics, or reschedule reason..."
                     className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
                   />
                 </div>
               </>
             )}
-            <div>
-              <label className="block text-xs font-semibold text-[#010440] mb-1">
-                Remarks / Pending Notes
-              </label>
-              <textarea
-                rows={2}
-                disabled={!canEditEod}
-                value={eodSlotRemarks}
-                onChange={(e) => setEodSlotRemarks(e.target.value)}
-                placeholder="Completion note, remaining topics, or reschedule reason..."
-                className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100"
-              />
-            </div>
             {eodDrawerErr && (
               <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
                 {eodDrawerErr}

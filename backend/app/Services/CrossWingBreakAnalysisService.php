@@ -333,7 +333,8 @@ final class CrossWingBreakAnalysisService
         $minuteWinner = [];
         foreach ($segments as $seg) {
             for ($m = $seg['start']; $m < $seg['end']; $m++) {
-                if (! isset($minuteWinner[$m]) || $seg['priority'] < $minuteWinner[$m]['priority']) {
+                // TaskTypeOption::priorityRankFor() uses higher-value = higher-priority (e.g. OFFLINE_CLASS=100, TRANSIT=50).
+                if (! isset($minuteWinner[$m]) || $seg['priority'] > $minuteWinner[$m]['priority']) {
                     $minuteWinner[$m] = ['type' => $seg['type'], 'priority' => $seg['priority']];
                 }
             }

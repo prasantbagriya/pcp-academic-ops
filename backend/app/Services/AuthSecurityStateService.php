@@ -191,7 +191,7 @@ final class AuthSecurityStateService
                     ['field' => 'Source IP', 'old' => '—', 'new' => $ip],
                 ],
                 actor: $lockedUser,
-                targetUrl: '/setup',
+                targetUrl: '/users',
             );
         }
     }

@@ -109,7 +109,6 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/ocs/clone-set', [OcsMatrixController::class, 'cloneSet']);
             Route::post('/ocs/clone-week', [OcsMatrixController::class, 'cloneWeek']);
             Route::post('/ocs/apply-text-set', [OcsMatrixController::class, 'applyTextSet']);
-            Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash']);
             Route::post('/ocs/slots/bulk-dates', [OcsMatrixController::class, 'storeBulkDates']);
             Route::post('/ocs/slots', [OcsMatrixController::class, 'store']);
             Route::put('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'update']);
@@ -117,6 +116,9 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'destroy']);
             Route::post('/ocs/publish', [OcsMatrixController::class, 'publish']);
         });
+
+        Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash'])
+            ->middleware('perm:ocs_scheduler,faculty_dpr');
 
         // Per-Wing Time Slots & Lunch Config (Wing Admin for own wing, Super Admin for any wing)
         Route::get('/ocs/wing-config', [SettingsAndGovernanceController::class, 'wingConfig'])

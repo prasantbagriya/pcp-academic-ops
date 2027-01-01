@@ -250,9 +250,6 @@
                             @if ($task->eodTeachingLog->test_name)
                                 <br /><strong>Test:</strong> {{ $task->eodTeachingLog->test_name }}
                             @endif
-                            @if ($task->eodTeachingLog->students_count !== null)
-                                · Students: {{ $task->eodTeachingLog->students_count }}
-                            @endif
                             @if ($task->eodTeachingLog->remarks)
                                 <br />{{ $task->eodTeachingLog->remarks }}
                             @endif

@@ -89,7 +89,7 @@ final class DutyHoursCalculatorService
 
             $campusCodes = $tasks->pluck('campus.code')->filter()->unique()->values()->all();
             $creditCampusCodes = $tasks->pluck('creditCampus.code')->filter()->unique()->values()->all();
-            $hasClash = $tasks->contains(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash);
+            $hasClash = $tasks->contains(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash || (bool) $t->has_batch_clash);
 
             $facLeave = $this->leaveService->matchLeaveFromMap($leaveMap, (int) $facId, null, $scheduleDate);
             $leaveWeight = $facLeave?->dayWeight() ?? 0.0;
@@ -189,6 +189,7 @@ final class DutyHoursCalculatorService
                 'unique_faculty_count' => $creditedTasks->pluck('faculty_id')->unique()->count(),
                 'faculty_clash_count' => $scheduledTasks->where('has_fac_clash', true)->count(),
                 'room_clash_count' => $scheduledTasks->where('has_room_clash', true)->count(),
+                'batch_clash_count' => $scheduledTasks->where('has_batch_clash', true)->count(),
             ];
         }
 
@@ -212,6 +213,7 @@ final class DutyHoursCalculatorService
                 'low_duty_faculty_count' => count($lowDutyList),
                 'faculty_clash_tasks' => $allTasks->where('has_fac_clash', true)->count(),
                 'room_clash_tasks' => $allTasks->where('has_room_clash', true)->count(),
+                'batch_clash_tasks' => $allTasks->where('has_batch_clash', true)->count(),
             ],
             'task_breakdown_hours' => array_merge(
                 array_map(fn (int $m): float => round($m / 60, 2), $taskBreakdownMinutes),

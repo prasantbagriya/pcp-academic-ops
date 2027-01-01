@@ -2,7 +2,7 @@
   "appId": "scheduler.app",
   "appName": "PCP Academic Ops",
   "webDir": "www",
-  "backgroundColor": "#010440",
+  "backgroundColor": "#F6F8FA",
   "server": {
     "url": "https://scheduler.coachingsinsikar.com",
     "cleartext": false,
@@ -17,14 +17,14 @@
     ]
   },
   "android": {
-    "backgroundColor": "#FFFFFF",
+    "backgroundColor": "#F6F8FA",
     "allowMixedContent": false,
     "captureInput": false,
     "webContentsDebuggingEnabled": false,
     "adjustMarginsForEdgeToEdge": "auto"
   },
   "ios": {
-    "backgroundColor": "#010440",
+    "backgroundColor": "#F6F8FA",
     "contentInset": "always",
     "limitsNavigationsToAppBoundDomains": false,
     "scheme": "App"
@@ -33,7 +33,7 @@
     "SplashScreen": {
       "launchShowDuration": 1200,
       "launchAutoHide": true,
-      "backgroundColor": "#010440",
+      "backgroundColor": "#F6F8FA",
       "androidScaleType": "CENTER_INSIDE",
       "showSpinner": false,
       "splashFullScreen": false,

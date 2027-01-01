@@ -356,7 +356,7 @@ final class StaffPenaltyController extends Controller
         } catch (\InvalidArgumentException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
-        $cfg = $this->penaltyService->policyConfig();
+        $cfg = $this->penaltyService->policyConfig((string) $data['billing_month']);
 
         return response()->json([
             'success' => true,

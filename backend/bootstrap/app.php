@@ -18,7 +18,11 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
-        $middleware->trustProxies(at: ['127.0.0.1', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']);
+        $rawProxies = trim((string) env('TRUSTED_PROXIES', ''));
+        $trustedProxies = $rawProxies !== ''
+            ? array_values(array_filter(array_map('trim', explode(',', $rawProxies))))
+            : ['127.0.0.1', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+        $middleware->trustProxies(at: $trustedProxies);
         $middleware->redirectGuestsTo(fn (Request $request): ?string => $request->is('api/*') ? null : '/login/');
         $middleware->alias([
             'role' => CheckRole::class,

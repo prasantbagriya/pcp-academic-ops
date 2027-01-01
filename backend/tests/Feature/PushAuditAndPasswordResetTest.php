@@ -292,7 +292,7 @@ final class PushAuditAndPasswordResetTest extends TestCase
             ->assertJsonPath('data.firebase.sender_id', '1049460003770')
             ->assertJsonPath('data.web_push_ready', true)
             ->assertJsonPath(
-                'data.firebase.vapid_public_key',
+                'data.web_push_vapid_public_key',
                 app(\App\Services\WebPushService::class)->getPublicKey(),
             );
 

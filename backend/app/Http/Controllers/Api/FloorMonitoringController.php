@@ -567,7 +567,6 @@ final class FloorMonitoringController extends Controller
                             'substitute_faculty_id' => $log->substitute_faculty_id,
                             'substitute_faculty_code' => $log->substituteFaculty?->faculty_code,
                             'credit_minutes' => $log->credit_minutes,
-                            'student_count' => $log->student_count,
                             'remark' => $log->remark,
                             'entry_submitted_at' => $log->entry_submitted_at?->toIso8601String(),
                             'exit_submitted_at' => $log->exit_submitted_at?->toIso8601String(),
@@ -1099,9 +1098,6 @@ final class FloorMonitoringController extends Controller
                     'substitute_faculty_id' => $substituteId,
                     'credit_faculty_id' => $creditFacultyId,
                     'credit_minutes' => $creditMinutes,
-                    'student_count' => ($existingNeedsExit && $isFloorManagerOnly)
-                        ? ($data['student_count'] ?? $lockedExisting?->student_count ?? $existing?->student_count)
-                        : ($data['student_count'] ?? null),
                     'remark' => ($existingNeedsExit && $isFloorManagerOnly)
                         ? ($lockedExisting?->remark ?? $existing?->remark ?? ($data['remark'] ?? null))
                         : ($data['remark'] ?? null),

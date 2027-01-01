@@ -112,7 +112,6 @@ interface FloorTaskItem {
       actual_in_time?: string | null;
       actual_out_time?: string | null;
       substitute_faculty_id?: number | null;
-      student_count?: number | null;
       remark?: string | null;
       teacher_arrived_on_time?: boolean;
       teacher_arrived_at?: string | null;
@@ -139,7 +138,6 @@ interface FloorTaskItem {
     substitute_faculty_id?: number | null;
     substitute_faculty_code: string | null;
     credit_minutes: number;
-    student_count?: number | null;
     remark: string | null;
     entry_submitted_at?: string | null;
     exit_submitted_at?: string | null;
@@ -335,7 +333,6 @@ export default function FloorQueuePage() {
   const [inTime, setInTime] = useState("");
   const [outTime, setOutTime] = useState("");
   const [substituteId, setSubstituteId] = useState("");
-  const [studentCount, setStudentCount] = useState("");
   const [remark, setRemark] = useState("");
   const [teacherArrivedOnTime, setTeacherArrivedOnTime] = useState(false);
   const [teacherArrivedAt, setTeacherArrivedAt] = useState("");
@@ -712,13 +709,6 @@ export default function FloorQueuePage() {
         ? String(task.scheduled_substitute_faculty_id)
         : ""
     );
-    setStudentCount(
-      task.monitoring_log?.student_count
-        ? String(task.monitoring_log.student_count)
-        : prop?.student_count
-        ? String(prop.student_count)
-        : ""
-    );
     setRemark(task.monitoring_log?.remark || prop?.remark || "");
     const waitingActive = Boolean(
       task.monitoring_log?.teacher_arrived_on_time ??
@@ -844,7 +834,6 @@ export default function FloorQueuePage() {
             actual_in_time: inTime || null,
             actual_out_time: outTime || null,
             substitute_faculty_id: substituteId ? Number(substituteId) : null,
-            student_count: studentCount ? Number(studentCount) : null,
             remark: remark || null,
             teacher_arrived_on_time: teacherArrivedOnTime,
             teacher_arrived_at: teacherArrivedOnTime ? (teacherArrivedAt || null) : null,
@@ -2296,7 +2285,7 @@ export default function FloorQueuePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs font-semibold text-[#010440] mb-1">
                   Arrival In
@@ -2320,19 +2309,6 @@ export default function FloorQueuePage() {
                   className={`w-full px-2.5 py-2 text-xs border rounded-lg tabular-nums ${
                     selectedTask.exit_pending ? "border-amber-400 bg-amber-50/40" : "border-slate-200"
                   }`}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#010440] mb-1">
-                  Students
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={studentCount}
-                  onChange={(e) => setStudentCount(e.target.value)}
-                  placeholder="Count"
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
                 />
               </div>
             </div>

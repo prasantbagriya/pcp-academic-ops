@@ -331,7 +331,7 @@ final class UniversalLeaveAndSubstituteWorkflowTest extends TestCase
         ])->assertCreated();
 
         $this->assertCount(2, $lvRes->json('data.leaves'));
-        // Only the morning 09:00-10:30 slot overlaps 1st Half (till 13:30); afternoon 14:00-15:30 stays on schedule.
+        // Only the morning 09:00-10:30 slot overlaps 1st Half (till 13:00); afternoon 14:00-15:30 stays on schedule.
         $this->assertCount(1, $lvRes->json('data.affected_slots'));
         $this->assertSame($morningSlotId, $lvRes->json('data.affected_slots.0.id'));
 

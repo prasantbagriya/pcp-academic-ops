@@ -40,7 +40,7 @@ export async function fetchClientConfig(forceRefresh = false): Promise<ClientCon
   return promise;
 }
 
-export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null) {
+export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null, serverWebPushVapidKey?: string | null) {
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY || serverCfg?.api_key || "";
   const authDomain =
     process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || serverCfg?.auth_domain || "";
@@ -67,6 +67,9 @@ export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null
     serverCfg?.vapid_public_key ||
     process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY ||
     DEFAULT_VAPID_PUBLIC_KEY;
+  const webPushVapidKey =
+    serverWebPushVapidKey ||
+    vapidKey;
 
   return {
     apiKey,
@@ -79,6 +82,7 @@ export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null
     appCheckProvider,
     messagingSenderId,
     vapidKey,
+    webPushVapidKey,
     hasFullWebConfig: Boolean(apiKey && projectId && appId),
   };
 }
@@ -204,9 +208,117 @@ function isIosNonStandalone(): boolean {
   return !isStandalone;
 }
 
+type CapacitorPushHandle = {
+  remove: () => Promise<void>;
+};
+
+type CapacitorPushPlugin = {
+  checkPermissions: () => Promise<{ receive: "prompt" | "prompt-with-rationale" | "granted" | "denied" }>;
+  requestPermissions: () => Promise<{ receive: "prompt" | "prompt-with-rationale" | "granted" | "denied" }>;
+  register: () => Promise<void>;
+  addListener: (
+    eventName: "registration" | "registrationError",
+    callback: (payload: { value?: string; error?: string }) => void
+  ) => Promise<CapacitorPushHandle>;
+};
+
+function getNativePushPlugin(): CapacitorPushPlugin | null {
+  if (typeof window === "undefined" || !isCapacitorNativeApp()) return null;
+  const cap = (window as unknown as {
+    Capacitor?: { Plugins?: { PushNotifications?: CapacitorPushPlugin } };
+  }).Capacitor;
+  const plugin = cap?.Plugins?.PushNotifications;
+  return plugin && typeof plugin.register === "function" ? plugin : null;
+}
+
+async function registerNativeFcmToken(requestPermission: boolean): Promise<string | null> {
+  const plugin = getNativePushPlugin();
+  if (!plugin) return null;
+
+  const perm = await plugin.checkPermissions();
+  let receive = perm?.receive ?? "prompt";
+  if (receive !== "granted") {
+    if (!requestPermission) return null;
+    const req = await plugin.requestPermissions();
+    receive = req?.receive ?? "denied";
+    if (receive !== "granted") {
+      throw new Error("Notification permission was denied in app settings.");
+    }
+  }
+
+  const token = await new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const handles: CapacitorPushHandle[] = [];
+    const cleanup = () => {
+      for (const h of handles) {
+        void h.remove().catch(() => {});
+      }
+    };
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("Timed out waiting for mobile push token."));
+    }, 12000);
+
+    void Promise.all([
+      plugin.addListener("registration", (payload) => {
+        if (settled) return;
+        const val = typeof payload?.value === "string" ? payload.value.trim() : "";
+        if (!val) return;
+        settled = true;
+        window.clearTimeout(timer);
+        cleanup();
+        resolve(val);
+      }),
+      plugin.addListener("registrationError", (payload) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        cleanup();
+        reject(new Error(payload?.error || "Mobile push registration failed."));
+      }),
+    ])
+      .then((added) => {
+        handles.push(...added);
+        return plugin.register();
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        cleanup();
+        reject(err instanceof Error ? err : new Error("Mobile push registration failed."));
+      });
+  });
+
+  await apiRequest("/push-subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      endpoint: `https://fcm.googleapis.com/fcm/send/${token}`,
+      fcm_token: token,
+      content_encoding: "fcm",
+      keys: null,
+    }),
+  });
+  return token;
+}
+
 export async function syncGrantedMobilePushSilently(): Promise<boolean> {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  if (isCapacitorNativeApp()) {
+    try {
+      const token = await registerNativeFcmToken(false);
+      return Boolean(token);
+    } catch {
+      return false;
+    }
+  }
+
   if (
-    typeof window === "undefined" ||
     typeof Notification === "undefined" ||
     Notification.permission !== "granted" ||
     !("serviceWorker" in navigator)
@@ -216,12 +328,12 @@ export async function syncGrantedMobilePushSilently(): Promise<boolean> {
 
   try {
     const clientCfg = await fetchClientConfig(true);
-    const resolved = resolveFirebaseWebConfig(clientCfg.firebase);
+    const resolved = resolveFirebaseWebConfig(clientCfg.firebase, clientCfg.web_push_vapid_public_key);
     const registration = await navigator.serviceWorker.register("/sw.js");
     await navigator.serviceWorker.ready;
     if (!("pushManager" in registration)) return false;
 
-    const expectedAppKey = urlBase64ToUint8Array(resolved.vapidKey);
+    const expectedAppKey = urlBase64ToUint8Array(resolved.webPushVapidKey);
     let sub = await registration.pushManager.getSubscription();
     if (sub && !isSameVapidKey(sub, expectedAppKey)) {
       await sub.unsubscribe().catch(() => {});
@@ -259,6 +371,14 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
   mode: "fcm" | "vapid" | "in_app";
   message: string;
 }> {
+  if (isCapacitorNativeApp()) {
+    const token = await registerNativeFcmToken(true);
+    if (!token) {
+      throw new Error("Native mobile push plugin is unavailable in this app build.");
+    }
+    return { mode: "fcm", message: "Mobile app push alerts enabled on this device." };
+  }
+
   if (isIosNonStandalone()) {
     throw new Error(
       "On iPhone/iPad: first tap Share → Add to Home Screen, open the PCP Ops app icon, then tap Enable Device Push."
@@ -270,7 +390,7 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
   }
 
   const clientCfg = await fetchClientConfig(true).catch(() => null);
-  const resolved = resolveFirebaseWebConfig(clientCfg?.firebase);
+  const resolved = resolveFirebaseWebConfig(clientCfg?.firebase, clientCfg?.web_push_vapid_public_key);
 
   if (typeof Notification === "undefined") {
     throw new Error("This browser does not support Web Push notifications. Install the PWA on Chrome/Safari.");
@@ -294,7 +414,7 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
     // 1. Native RFC 8291 Web Push PushManager subscription (works on Android Chrome PWA, iOS 16.4+ Safari PWA & Desktop)
     if ("pushManager" in registration) {
       try {
-        const expectedAppKey = urlBase64ToUint8Array(resolved.vapidKey);
+        const expectedAppKey = urlBase64ToUint8Array(resolved.webPushVapidKey);
         let sub = await registration.pushManager.getSubscription();
         if (sub && !isSameVapidKey(sub, expectedAppKey)) {
           await sub.unsubscribe().catch(() => {});

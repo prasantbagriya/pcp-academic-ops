@@ -353,11 +353,9 @@ final class StaffNoticeController extends Controller
         }
 
         $staffPenaltyService = $applyStaffFault ? app(StaffPenaltyLedgerService::class) : null;
-        $issued = [];
-        $linkedPointsCount = 0;
-        foreach ($orderedRecipients as $recipient) {
-            if ($applyStaffFault && $staffPenaltyRule !== null) {
-                $ruleTarget = strtoupper((string) ($staffPenaltyRule->target_role ?: 'ALL'));
+        if ($applyStaffFault && $staffPenaltyRule !== null) {
+            $ruleTarget = strtoupper((string) ($staffPenaltyRule->target_role ?: 'ALL'));
+            foreach ($orderedRecipients as $recipient) {
                 $recipientRoleVal = strtoupper((string) ($recipient->role?->value ?? ''));
                 if ($ruleTarget !== 'ALL' && $ruleTarget !== $recipientRoleVal) {
                     return response()->json([
@@ -366,6 +364,11 @@ final class StaffNoticeController extends Controller
                     ], 422);
                 }
             }
+        }
+
+        $issued = [];
+        $linkedPointsCount = 0;
+        foreach ($orderedRecipients as $recipient) {
             $notice = $this->dispatchService->issueNotice(
                 recipient: $recipient,
                 issuer: $request->user(),

@@ -15,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 final class ProfileController extends Controller
@@ -29,7 +30,7 @@ final class ProfileController extends Controller
         if ($user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Support Owner accounts are isolated from institute deletion requests.',
+                'message' => 'Forbidden: Support Owner accounts are isolated from institute profile actions.',
             ], 403);
         }
         $validated = $request->validate([
@@ -73,6 +74,12 @@ final class ProfileController extends Controller
     public function removeAvatar(Request $request): JsonResponse
     {
         $user = $request->user();
+        if ($user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Support Owner accounts are isolated from institute profile actions.',
+            ], 403);
+        }
         $user->avatar_data = null;
         $user->save();
 
@@ -127,7 +134,7 @@ final class ProfileController extends Controller
         if ($user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Support Owner accounts are isolated from institute deletion requests.',
+                'message' => 'Forbidden: Support Owner accounts are isolated from institute profile actions.',
             ], 403);
         }
         $validated = $request->validate([
@@ -265,7 +272,10 @@ final class ProfileController extends Controller
 
             // Safe archival deactivation only — zero hard deletion of institutional records (AGENTS.md policy).
             if ($decision === 'APPROVED' && $target !== null) {
-                $target->forceFill(['is_active' => false])->save();
+                $target->forceFill([
+                    'is_active' => false,
+                    'remember_token' => Str::random(60),
+                ])->save();
                 $target->tokens()->delete();
                 \App\Models\UserPasskey::revokeAllForUser($target->id, 'ACCOUNT_DEACTIVATED');
                 if (Schema::hasTable('sessions')) {

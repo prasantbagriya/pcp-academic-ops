@@ -109,7 +109,7 @@ final class TeacherReportPdfService
 
         $leavesMinDate = min($resolvedFrom, $window['week_start'], $resolvedTo);
         $leavesMaxDate = max($resolvedTo, $window['week_end']);
-        $facultyLeavesByDate = Schema::hasTable('faculty_leaves')
+        $facultyLeavesGrouped = Schema::hasTable('faculty_leaves')
             ? DateFilter::range(
                 FacultyLeave::query()
                     ->with(['replacementUser:id,name'])
@@ -120,12 +120,14 @@ final class TeacherReportPdfService
                 'leave_date',
                 $leavesMinDate,
                 $leavesMaxDate,
-            )->get()->keyBy(fn (FacultyLeave $l): string => $l->leave_date->toDateString())
+            )->get()->groupBy(fn (FacultyLeave $l): string => $l->leave_date->toDateString())
             : collect();
+        $facultyLeavesByDate = $facultyLeavesGrouped->map(static fn ($group) => $group->first());
 
         $dailyLeave = $facultyLeavesByDate->get($resolvedTo);
-        $periodLeaves = $facultyLeavesByDate
-            ->filter(fn (FacultyLeave $l, string $dStr): bool => $dStr >= $resolvedFrom && $dStr <= $resolvedTo)
+        $periodLeaves = $facultyLeavesGrouped
+            ->filter(fn ($group, string $dStr): bool => $dStr >= $resolvedFrom && $dStr <= $resolvedTo)
+            ->flatten(1)
             ->values();
 
         $reportablePeriodTasks = $periodTasks->filter(
@@ -501,11 +503,15 @@ final class TeacherReportPdfService
                 : null;
 
             $taskDateStr = $scheduleDate ?? $t->schedule_date?->toDateString();
+            $rawDayRule = strtoupper(trim((string) ($t->day_rule ?? '')));
             $dayNumbersLabel = WeeklySlotFrequencyService::formatDayRuleAsNumbers(
                 $t->day_rule,
                 $taskDateStr,
             );
-            if (($t->day_rule === null || trim((string) $t->day_rule) === '') && isset($dailyWeeklyFrequency[(int) $t->id]['day_numbers_label'])) {
+            if (
+                ($rawDayRule === '' || $rawDayRule === 'DAILY')
+                && ! empty($dailyWeeklyFrequency[(int) $t->id]['day_numbers_label'])
+            ) {
                 $dayNumbersLabel = (string) $dailyWeeklyFrequency[(int) $t->id]['day_numbers_label'];
             }
 

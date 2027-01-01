@@ -163,8 +163,12 @@ final class AdminActionOtpService
                 $resp = Http::withToken($whatsappToken)
                     ->timeout(8)
                     ->post($whatsappUrl, [
+                        'messaging_product' => 'whatsapp',
                         'to' => preg_replace('/[^0-9]/', '', $e164Phone) ?: $last10,
-                        'message' => "PCP Academic Ops Security OTP: {$otp}. Confirm {$actionLabel} on {$normEntity} #{$entityId}. Valid for 10 minutes. Do not share.",
+                        'type' => 'text',
+                        'text' => [
+                            'body' => "PCP Academic Ops Security OTP: {$otp}. Confirm {$actionLabel} on {$normEntity} #{$entityId}. Valid for 10 minutes. Do not share.",
+                        ],
                     ]);
                 if (! $resp->successful()) {
                     Log::warning("Admin action WhatsApp OTP failed for user #{$actor->id}: HTTP {$resp->status()}");

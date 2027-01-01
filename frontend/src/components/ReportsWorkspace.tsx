@@ -3462,7 +3462,7 @@ export function ReportsWorkspace({
                               <th className="px-3 py-2 whitespace-nowrap">Task &amp; Batch</th>
                               <th className="px-3 py-2 whitespace-nowrap">Slot</th>
                               <th className="px-3 py-2 whitespace-nowrap">Topic / Work Done</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Lect / Test / Students</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Lect / Test</th>
                               <th className="px-3 py-2 whitespace-nowrap">Submitted At</th>
                               <th className="px-3 py-2 whitespace-nowrap">Status @ EOD</th>
                             </tr>
@@ -3511,9 +3511,6 @@ export function ReportsWorkspace({
                                     {[
                                       r.lecture_no,
                                       r.test_name ? `Test: ${r.test_name}` : null,
-                                      r.students_count !== null && r.students_count !== undefined
-                                        ? `${r.students_count} std`
-                                        : null,
                                     ]
                                       .filter(Boolean)
                                       .join(" · ") || "—"}

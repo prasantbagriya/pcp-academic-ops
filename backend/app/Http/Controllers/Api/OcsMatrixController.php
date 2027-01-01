@@ -1211,10 +1211,18 @@ final class OcsMatrixController extends Controller
                 $linkedTask = $lockedSlot->dprTask;
                 if ($linkedTask !== null && $linkedTask->hasHistoricalRecords()) {
                     $nextFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
-                    if ($nextFacultyId !== $lockedSlot->faculty_id || $data['schedule_date'] !== $lockedSlot->schedule_date->toDateString()) {
+                    $nextCampusId = (int) $data['campus_id'];
+                    $nextTaskType = TaskTypeOption::normalizeCode($taskType);
+                    $curTaskType = TaskTypeOption::normalizeCode($lockedSlot->task_type);
+                    if (
+                        $nextFacultyId !== $lockedSlot->faculty_id
+                        || $data['schedule_date'] !== $lockedSlot->schedule_date->toDateString()
+                        || $nextCampusId !== (int) $lockedSlot->campus_id
+                        || $nextTaskType !== $curTaskType
+                    ) {
                         return response()->json([
                             'success' => false,
-                            'message' => 'Cannot reassign or clear faculty / change date on a slot with existing floor monitoring, EOD, syllabus tracking, or resolution history.',
+                            'message' => 'Cannot change faculty, date, wing, or task type on a slot with existing floor monitoring, EOD, syllabus tracking, or resolution history.',
                         ], 422);
                     }
                 }
@@ -1890,6 +1898,15 @@ final class OcsMatrixController extends Controller
                 $skipped[] = $outcome['skip'];
             } else {
                 $created[] = $outcome['created'];
+            }
+        }
+
+        if ($created !== []) {
+            $actualDayRule = \App\Services\WeeklySlotFrequencyService::dayRuleFromDates(array_column($created, 'date'));
+            if ($actualDayRule !== $derivedDayRule) {
+                $createdIds = array_column($created, 'slot_id');
+                OcsSlot::query()->whereIn('id', $createdIds)->update(['day_rule' => $actualDayRule]);
+                FacultyDprTask::query()->whereIn('ocs_slot_id', $createdIds)->update(['day_rule' => $actualDayRule]);
             }
         }
 
@@ -2674,7 +2691,7 @@ final class OcsMatrixController extends Controller
             ->with(['faculty', 'campus', 'building', 'room'])
             ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->whereNotIn('task_type', ['LUNCH_BREAK', 'SELF_REPORTING'])
+            ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING'])
             ->whereNull('ocs_slot_id')
             ->when($campusIds !== [], fn ($q) => $q->whereIn('campus_id', $campusIds))
             ->orderBy('start_time')
@@ -3014,8 +3031,16 @@ final class OcsMatrixController extends Controller
             $filteredSlotsCount = 0;
             foreach ($pdfDivisions as $db) {
                 foreach (['morning', 'evening'] as $sk) {
-                    foreach (($db[$sk]['columns'] ?? []) as $col) {
-                        $filteredSlotsCount += count($col['cells'] ?? []);
+                    if (empty($db[$sk]) || ! is_array($db[$sk])) {
+                        continue;
+                    }
+                    $allowedCols = array_flip(array_column($db[$sk]['columns'] ?? [], 'key'));
+                    foreach (($db[$sk]['cells'] ?? []) as $cellKey => $cellItems) {
+                        $parts = explode('::', (string) $cellKey, 2);
+                        $colKey = $parts[1] ?? '';
+                        if ($allowedCols === [] || isset($allowedCols[$colKey])) {
+                            $filteredSlotsCount += is_array($cellItems) ? count($cellItems) : 0;
+                        }
                     }
                 }
             }

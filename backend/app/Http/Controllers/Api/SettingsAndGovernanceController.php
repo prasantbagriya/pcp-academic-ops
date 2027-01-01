@@ -390,25 +390,41 @@ final class SettingsAndGovernanceController extends Controller
                     if ($campus === null) {
                         continue;
                     }
-                    $campus->update([
-                        'lunch_window_start' => $wp['lunch_window_start'] ?: null,
-                        'lunch_window_end' => $wp['lunch_window_end'] ?: null,
-                        'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $wp) && $wp['lunch_break_enabled'] !== null
-                            ? filter_var($wp['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN)
-                            : null,
-                        'mid_break_max_minutes' => array_key_exists('mid_break_max_minutes', $wp) && $wp['mid_break_max_minutes'] !== null
+                    $campusPatch = [];
+                    if (array_key_exists('lunch_window_start', $wp)) {
+                        $campusPatch['lunch_window_start'] = $wp['lunch_window_start'] ?: null;
+                    }
+                    if (array_key_exists('lunch_window_end', $wp)) {
+                        $campusPatch['lunch_window_end'] = $wp['lunch_window_end'] ?: null;
+                    }
+                    if (array_key_exists('lunch_break_enabled', $wp)) {
+                        $campusPatch['lunch_break_enabled'] = $wp['lunch_break_enabled'] === null
+                            ? null
+                            : filter_var($wp['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN);
+                    }
+                    if (array_key_exists('mid_break_max_minutes', $wp)) {
+                        $campusPatch['mid_break_max_minutes'] = $wp['mid_break_max_minutes'] !== null
                             ? (int) $wp['mid_break_max_minutes']
-                            : null,
-                        'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $wp) && $wp['cross_wing_transit_max_minutes'] !== null
+                            : null;
+                    }
+                    if (array_key_exists('cross_wing_transit_max_minutes', $wp)) {
+                        $campusPatch['cross_wing_transit_max_minutes'] = $wp['cross_wing_transit_max_minutes'] !== null
                             ? (int) $wp['cross_wing_transit_max_minutes']
-                            : null,
-                        'lunch_break_late_alert_minutes' => array_key_exists('lunch_break_late_alert_minutes', $wp) && $wp['lunch_break_late_alert_minutes'] !== null
+                            : null;
+                    }
+                    if (array_key_exists('lunch_break_late_alert_minutes', $wp)) {
+                        $campusPatch['lunch_break_late_alert_minutes'] = $wp['lunch_break_late_alert_minutes'] !== null
                             ? (int) $wp['lunch_break_late_alert_minutes']
-                            : null,
-                        ...(Schema::hasColumn('campuses', 'default_period_minutes') && array_key_exists('default_period_minutes', $wp)
-                            ? ['default_period_minutes' => $wp['default_period_minutes'] !== null ? (int) $wp['default_period_minutes'] : null]
-                            : []),
-                    ]);
+                            : null;
+                    }
+                    if (Schema::hasColumn('campuses', 'default_period_minutes') && array_key_exists('default_period_minutes', $wp)) {
+                        $campusPatch['default_period_minutes'] = $wp['default_period_minutes'] !== null
+                            ? (int) $wp['default_period_minutes']
+                            : null;
+                    }
+                    if ($campusPatch !== []) {
+                        $campus->update($campusPatch);
+                    }
                 }
             }
 
@@ -859,25 +875,46 @@ final class SettingsAndGovernanceController extends Controller
             ? trim((string) $validated['label'])
             : null;
 
-        $attrs = [
-            'label' => $label,
-            'sort_order' => (int) ($validated['sort_order'] ?? 50),
-            'is_active' => true,
-        ];
-        if (Schema::hasColumn('wing_time_slots', 'effective_from')) {
-            $attrs['effective_from'] = $validated['effective_from'] ?? null;
-            $attrs['effective_to'] = null;
-            $attrs['replaced_by_id'] = null;
-        }
+        $hasEffCols = Schema::hasColumn('wing_time_slots', 'effective_from');
+        $existingSlot = WingTimeSlot::query()
+            ->where('campus_id', $campusId)
+            ->where('start_time', $validated['start_time'])
+            ->where('end_time', $validated['end_time'])
+            ->first();
 
-        $slot = WingTimeSlot::query()->updateOrCreate(
-            [
+        if ($existingSlot !== null) {
+            $updateAttrs = [
+                'label' => $label,
+                'sort_order' => (int) ($validated['sort_order'] ?? $existingSlot->sort_order ?? 50),
+                'is_active' => true,
+            ];
+            if ($hasEffCols && array_key_exists('effective_from', $validated) && ! empty($validated['effective_from'])) {
+                // Only update effective_from forward when re-activating a non-historical slot or explicit new effective_from.
+                $updateAttrs['effective_from'] = $validated['effective_from'];
+                $updateAttrs['effective_to'] = null;
+                $updateAttrs['replaced_by_id'] = null;
+            } elseif ($hasEffCols && $existingSlot->effective_to !== null) {
+                $updateAttrs['effective_to'] = null;
+                $updateAttrs['replaced_by_id'] = null;
+            }
+            $existingSlot->update($updateAttrs);
+            $slot = $existingSlot;
+        } else {
+            $createAttrs = [
                 'campus_id' => $campusId,
                 'start_time' => $validated['start_time'],
                 'end_time' => $validated['end_time'],
-            ],
-            $attrs,
-        );
+                'label' => $label,
+                'sort_order' => (int) ($validated['sort_order'] ?? 50),
+                'is_active' => true,
+            ];
+            if ($hasEffCols) {
+                $createAttrs['effective_from'] = $validated['effective_from'] ?? null;
+                $createAttrs['effective_to'] = null;
+                $createAttrs['replaced_by_id'] = null;
+            }
+            $slot = WingTimeSlot::query()->create($createAttrs);
+        }
 
         AuditTrail::query()->create([
             'actor_user_id' => $user->id,
@@ -1042,7 +1079,9 @@ final class SettingsAndGovernanceController extends Controller
             $affectedDates = [];
 
             if ($applyExisting) {
+                $holidaySvc = app(\App\Services\AcademicCalendarService::class);
                 $ocsQuery = OcsSlot::query()
+                    ->with('dprTask')
                     ->where('campus_id', $wingTimeSlot->campus_id)
                     ->whereIn('start_time', $oldStartVariants)
                     ->whereIn('end_time', $oldEndVariants)
@@ -1051,6 +1090,10 @@ final class SettingsAndGovernanceController extends Controller
 
                 foreach ($ocsSlots as $slot) {
                     $slotDate = $slot->schedule_date->toDateString();
+                    $calDay = $holidaySvc->activeDayOnDate($slotDate, (int) $slot->campus_id);
+                    if ($slot->hasStartedInIst() || ($slot->dprTask !== null && $slot->dprTask->hasHistoricalRecords()) || ($calDay !== null && $calDay->blocksSchedule())) {
+                        continue;
+                    }
                     $affectedDates[$slotDate] = true;
                     $slot->start_time = $newStart;
                     $slot->end_time = $newEnd;
@@ -1073,6 +1116,10 @@ final class SettingsAndGovernanceController extends Controller
 
                 foreach ($dprTasks as $task) {
                     $taskDate = $task->schedule_date->toDateString();
+                    $calDay = $holidaySvc->activeDayOnDate($taskDate, (int) $task->campus_id);
+                    if ($task->hasStartedInIst() || $task->hasHistoricalRecords() || ($calDay !== null && $calDay->blocksSchedule())) {
+                        continue;
+                    }
                     $affectedDates[$taskDate] = true;
                     $task->start_time = $newStart;
                     $task->end_time = $newEnd;

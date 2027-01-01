@@ -20,7 +20,6 @@ final class EodTeachingLog extends Model
         'dsp_completed_lecture_no',
         'dsp_progress_status',
         'test_name',
-        'students_count',
         'remarks',
         'is_auto_accepted',
         'is_late_submission',
@@ -31,7 +30,6 @@ final class EodTeachingLog extends Model
     protected function casts(): array
     {
         return [
-            'students_count' => 'integer',
             'dsp_target_lecture_no' => 'integer',
             'dsp_completed_lecture_no' => 'integer',
             'is_auto_accepted' => 'boolean',

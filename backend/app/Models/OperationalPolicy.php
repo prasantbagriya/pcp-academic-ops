@@ -557,12 +557,19 @@ final class OperationalPolicy extends Model
             ->get();
         $hasPenaltyCol = Schema::hasColumn('operational_policy_snapshots', 'penalty_rules_json');
         $hasTaskCol = Schema::hasColumn('operational_policy_snapshots', 'task_types_json');
+        $valuesEqual = static function (mixed $a, mixed $b): bool {
+            if (is_numeric($a) && is_numeric($b)) {
+                return abs((float) $a - (float) $b) < 0.00001;
+            }
+
+            return $a === $b;
+        };
         foreach ($futureRows as $future) {
             $dirty = false;
             $fPol = is_array($future->policy_json) ? $future->policy_json : [];
             foreach ($policyJson as $k => $newVal) {
                 $oldVal = $prevPolicyBase[$k] ?? null;
-                if ($oldVal !== $newVal && (! array_key_exists($k, $fPol) || $fPol[$k] === $oldVal)) {
+                if (! $valuesEqual($oldVal, $newVal) && (! array_key_exists($k, $fPol) || $valuesEqual($fPol[$k], $oldVal))) {
                     $fPol[$k] = $newVal;
                     $dirty = true;
                 }
@@ -574,7 +581,7 @@ final class OperationalPolicy extends Model
                 if (is_array($newWingCfg)) {
                     foreach ($newWingCfg as $wk => $nwv) {
                         $owv = $oldWingCfg[$wk] ?? null;
-                        if ($owv !== $nwv && (! array_key_exists($wk, $curWingCfg) || $curWingCfg[$wk] === $owv)) {
+                        if (! $valuesEqual($owv, $nwv) && (! array_key_exists($wk, $curWingCfg) || $valuesEqual($curWingCfg[$wk], $owv))) {
                             $curWingCfg[$wk] = $nwv;
                             $dirty = true;
                         }

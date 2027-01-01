@@ -559,7 +559,6 @@ final class WingIsolationAndProfileScopeTest extends TestCase
                     'eod_status' => 'COMPLETED',
                     'topic_name' => 'Rotational Dynamics Doubts',
                     'lecture_no' => 'DC-02',
-                    'students_count' => 18,
                 ],
             ],
         ])->assertOk();

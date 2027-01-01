@@ -228,7 +228,6 @@ final class LiveClassesController extends Controller
                 'teacher_on_leave' => $rowLeave !== null,
                 'leave_type' => $rowLeave?->leave_type,
                 'floor_status' => $log?->status?->value,
-                'student_count' => $log?->student_count,
                 'actual_in_time' => $log?->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : null,
                 'actual_out_time' => $log?->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null,
                 'dsp_lecture' => $dspByTask[(int) $t->id] ?? null,

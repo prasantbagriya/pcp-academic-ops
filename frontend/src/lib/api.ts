@@ -429,7 +429,27 @@ export async function downloadAuthorizedFile(
     throw new ApiError(errJson?.message || `Download failed (${res.status})`, res.status, errJson);
   }
 
-  triggerBlobDownload(await res.blob(), fallbackFilename);
+  const disposition = res.headers.get("content-disposition") || "";
+  let resolvedFilename = fallbackFilename;
+  const utf8Match = disposition.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i);
+  const asciiMatch = disposition.match(/filename\s*=\s*"?([^";\r\n]+)"?/i);
+  const rawCdName = utf8Match?.[1]
+    ? (() => {
+        try {
+          return decodeURIComponent(utf8Match[1].trim());
+        } catch {
+          return "";
+        }
+      })()
+    : asciiMatch?.[1]?.trim() || "";
+  if (rawCdName) {
+    const cleanName = rawCdName.replace(/^.*[\\/]/, "").replace(/[^\w.\- ()]/g, "_").trim();
+    if (cleanName) {
+      resolvedFilename = cleanName.slice(0, 140);
+    }
+  }
+
+  triggerBlobDownload(await res.blob(), resolvedFilename);
 }
 
 export async function downloadExcelExport(

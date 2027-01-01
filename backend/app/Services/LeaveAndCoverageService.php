@@ -431,11 +431,23 @@ final class LeaveAndCoverageService
         $dateStr = $slot->schedule_date->toDateString();
 
         if ($substituteFaculty === null) {
+            $oldSubUserId = $slot->substituteFaculty?->user_id;
             $oldSubName = $slot->substituteFaculty?->faculty_code ?: 'None';
             $slot->substitute_faculty_id = null;
             $slot->has_unpublished_changes = true;
             $slot->last_change_note = 'Cleared substitute teacher';
             $slot->save();
+
+            if ($slot->faculty_id !== null && $oldSubUserId !== null) {
+                FacultyLeave::query()
+                    ->where('faculty_id', $slot->faculty_id)
+                    ->where('status', 'APPROVED')
+                    ->where('replacement_user_id', $oldSubUserId)
+                    ->tap(fn ($q) => DateFilter::eq($q, 'leave_date', $dateStr))
+                    ->get()
+                    ->filter(fn (FacultyLeave $lv): bool => $lv->overlapsTimeWindow((string) $slot->start_time, (string) $slot->end_time))
+                    ->each(fn (FacultyLeave $lv) => $lv->update(['replacement_user_id' => null]));
+            }
 
             $dprTask = $this->syncService->syncSlot($slot);
 
@@ -520,7 +532,7 @@ final class LeaveAndCoverageService
                     ignoreDprTaskId: $lockedSlot->dprTask?->id,
                 );
 
-                if (! empty($clash['faculty_clashes']) && ! $allowClash) {
+                if (! empty($clash['faculty_clashes'])) {
                     return [
                         'ok' => false,
                         'status' => 409,
@@ -538,13 +550,17 @@ final class LeaveAndCoverageService
 
                 $dprTask = $this->syncService->syncSlot($lockedSlot);
 
-                // Link leave record's replacement_user_id if substitute has a linked user account
+                // Link leave record's replacement_user_id only for leaves overlapping this slot's time window.
                 if ($lockedSlot->faculty_id !== null && $substituteFaculty->user_id !== null) {
                     FacultyLeave::query()
                         ->where('faculty_id', $lockedSlot->faculty_id)
                         ->where('status', 'APPROVED')
                         ->tap(fn ($q) => DateFilter::eq($q, 'leave_date', $dateStr))
-                        ->update(['replacement_user_id' => $substituteFaculty->user_id]);
+                        ->get()
+                        ->filter(fn (FacultyLeave $lv): bool => $lv->overlapsTimeWindow((string) $lockedSlot->start_time, (string) $lockedSlot->end_time))
+                        ->each(function (FacultyLeave $lv) use ($substituteFaculty): void {
+                            $lv->update(['replacement_user_id' => $substituteFaculty->user_id]);
+                        });
                 }
 
                 AuditTrail::query()->create([
@@ -689,7 +705,7 @@ final class LeaveAndCoverageService
                     taskType: $lockedTask->task_type,
                     ignoreDprTaskId: $lockedTask->id,
                 );
-                if (! empty($clash['faculty_clashes']) && ! $allowClash) {
+                if (! empty($clash['faculty_clashes'])) {
                     return [
                         'ok' => false,
                         'status' => 409,
@@ -1294,6 +1310,10 @@ final class LeaveAndCoverageService
     {
         if ($user->isSuperAdmin() || $user->role === UserRole::ADMIN_HEAD) {
             return true;
+        }
+        $faculty->loadMissing('user');
+        if ($faculty->user !== null && ($faculty->user->isSuperAdmin() || $faculty->user->role === UserRole::ADMIN_HEAD)) {
+            return false;
         }
         $wingId = $user->wingRestrictedCampusId();
 

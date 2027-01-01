@@ -6,7 +6,6 @@ import {
   Clock,
   DoorOpen,
   Search,
-  Users,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
@@ -92,7 +91,6 @@ interface LiveSlotItem {
   teacher_on_leave: boolean;
   leave_type: string | null;
   floor_status: string | null;
-  student_count: number | null;
   actual_in_time: string | null;
   actual_out_time: string | null;
   dsp_lecture?: LiveDspLectureSummary | null;
@@ -887,12 +885,6 @@ export default function LiveClassesPage() {
                               }`}
                             >
                               {s.floor_status}
-                            </span>
-                          )}
-                          {typeof s.student_count === "number" && s.student_count > 0 && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#EEF2FF] text-[#3B4FBF] font-bold text-[10px] tabular-nums">
-                              <Users className="w-2.5 h-2.5" />
-                              {s.student_count}
                             </span>
                           )}
                         </div>

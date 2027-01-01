@@ -2,7 +2,7 @@
 
 ## 1. App Identity & URLs (Already Live & Verified)
 - **App Name:** PCP Academic Ops
-- **Package Name (Android) / Bundle ID (iOS):** `scheduler.app` (`versionName` / `MARKETING_VERSION`: `1.0.0`, `versionCode` / `CURRENT_PROJECT_VERSION`: `1`)
+- **Package Name (Android) / Bundle ID (iOS):** `scheduler.app` (`versionName`: `1.0.11` / `versionCode`: `15` on Android; `MARKETING_VERSION`: `1.0.0` / `CURRENT_PROJECT_VERSION`: `1` on iOS — sync before iOS release)
 - **Production URL:** `https://scheduler.coachingsinsikar.com` (HTTP → HTTPS `301` enforced)
 - **Privacy Policy URL:** `https://scheduler.coachingsinsikar.com/privacy-policy/`
 - **Terms of Service URL:** `https://scheduler.coachingsinsikar.com/terms-of-service/`
@@ -14,7 +14,7 @@
 ## 2. Policy Alignment Verified in Repo (Google Play & Apple App Store)
 - **Google Play Target API (Aug 2026 Mandate):** `compileSdkVersion = 36`, `targetSdkVersion = 36` (Android 16) in `mobile/android/variables.gradle`.
 - **Google Play 16 KB Page Size:** Zero native `.so` binaries inside the Android bundle (`NO_NATIVE_SO_FILES`).
-- **Android Security Hardening:** `allowBackup="false"`, `dataExtractionRules` (cloud backup & device transfer excluded), `usesCleartextTraffic="false"`, explicit `network_security_config.xml` (`cleartextTrafficPermitted="false"`), least-privilege permissions only (`INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`).
+- **Android Security Hardening:** `allowBackup="false"`, `dataExtractionRules` (cloud backup & device transfer excluded), `usesCleartextTraffic="false"`, explicit `network_security_config.xml` (`cleartextTrafficPermitted="false"`), least-privilege permissions only (`INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `USE_BIOMETRIC`).
 - **iOS Privacy Manifest (`PrivacyInfo.xcprivacy`):** Added and linked in `mobile/ios/App/App.xcodeproj/project.pbxproj` (`NSPrivacyTracking = false`, `NSPrivacyCollectedDataTypes` aligned with `/privacy-policy/`, `NSPrivacyAccessedAPITypes`: `UserDefaults` `CA92.1` + `FileTimestamp` `C617.1`).
 - **iOS Export & Push Compliance:** `ITSAppUsesNonExemptEncryption = false`, `UIBackgroundModes: ["remote-notification"]`, `IPHONEOS_DEPLOYMENT_TARGET = 15.0` (synced in `Podfile` & `project.pbxproj`), `ios.scheme = "App"` matching Xcode target, `MARKETING_VERSION = 1.0.0`.
 - **App Completeness (`offline.html`):** Retry button navigates back to `https://scheduler.coachingsinsikar.com/` instead of reloading the local error page.

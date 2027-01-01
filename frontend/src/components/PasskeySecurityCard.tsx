@@ -249,8 +249,12 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
         </div>
       )}
 
-      {/* WebAuthn Passkeys Registration */}
-      {!serverEnabled ? (
+      {/* WebAuthn Passkeys Registration (hidden in Capacitor native app, which uses App Lock above) */}
+      {nativeBioSupported ? (
+        <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600">
+          On the mobile app, use <strong>App Lock ({nativeBioLabel})</strong> above for quick fingerprint or face unlock. To register web passkeys, open the portal in Chrome, Edge, or Safari.
+        </div>
+      ) : !serverEnabled ? (
         <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600">
           Passkey sign-in is currently disabled by administrator.
         </div>

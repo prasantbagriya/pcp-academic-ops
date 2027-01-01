@@ -45,6 +45,7 @@ final class AuthController extends Controller
             'success' => true,
             'data' => [
                 'firebase' => $this->publicFirebaseConfig(),
+                'web_push_vapid_public_key' => $this->webPushService->getPublicKey() ?: null,
                 'phone_auth_ready' => $this->fcmService->isPhoneAuthConfigured(),
                 'fcm_v1_ready' => $this->fcmService->isFcmConfigured(),
                 'web_push_ready' => $this->webPushService->isConfigured(),
@@ -142,16 +143,16 @@ final class AuthController extends Controller
         $requiresOtp = ($hasSecurityCols && ((bool) ($user->two_factor_otp_enabled ?? false) || $adminRequiresMfa))
             || $distributedStepUp;
 
-        if ($requiresOtp) {
-            return $this->issueTwoFactorChallenge($user, $deviceName, $distributedStepUp);
-        }
-
         $rememberMe = (bool) ($request->validated('remember_me') ?? false);
+
+        if ($requiresOtp) {
+            return $this->issueTwoFactorChallenge($user, $deviceName, $distributedStepUp, $rememberMe);
+        }
 
         return $this->issueSessionOrTokenResponse($request, $user, $deviceName, $rememberMe);
     }
 
-    private function issueTwoFactorChallenge(User $user, string $deviceName, bool $distributedStepUp): JsonResponse
+    private function issueTwoFactorChallenge(User $user, string $deviceName, bool $distributedStepUp, bool $rememberMe = false): JsonResponse
     {
         if (trim((string) $user->email) === '') {
             return response()->json([
@@ -181,6 +182,7 @@ final class AuthController extends Controller
             'user_id' => $user->id,
             'otp_hash' => Hash::make($otp),
             'device_name' => $deviceName,
+            'remember_me' => $rememberMe,
             'attempts' => 0,
             'expires_at' => $expiresAt->getTimestamp(),
         ], $expiresAt);
@@ -220,6 +222,7 @@ final class AuthController extends Controller
             'challenge_token' => ['required', 'string', 'min:20', 'max:128'],
             'otp' => ['required', 'string', 'digits:6'],
             'device_name' => ['nullable', 'string', 'max:80'],
+            'remember_me' => ['nullable', 'boolean'],
         ]);
 
         $key = 'auth_2fa_challenge_'.trim((string) $validated['challenge_token']);
@@ -279,8 +282,11 @@ final class AuthController extends Controller
         $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
 
         $deviceName = (string) ($validated['device_name'] ?? $state['device_name'] ?? 'web-client');
+        $rememberMe = array_key_exists('remember_me', $validated) && $validated['remember_me'] !== null
+            ? (bool) $validated['remember_me']
+            : (bool) ($state['remember_me'] ?? false);
 
-        return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
+        return $this->issueSessionOrTokenResponse($request, $user, $deviceName, $rememberMe);
     }
 
     public function sendLoginOtp(Request $request): JsonResponse
@@ -821,7 +827,7 @@ final class AuthController extends Controller
         ]);
     }
 
-    public function completeLoginSession(Request $request, User $user, string $deviceName, bool $enforceMfa = true): JsonResponse
+    public function completeLoginSession(Request $request, User $user, string $deviceName, bool $enforceMfa = true, bool $rememberMe = false): JsonResponse
     {
         if ($enforceMfa) {
             $hasSecurityCols = Schema::hasColumn('users', 'locked_until');
@@ -832,18 +838,18 @@ final class AuthController extends Controller
                 || $distributedStepUp;
 
             if ($requiresOtp) {
-                return $this->issueTwoFactorChallenge($user, $deviceName, $distributedStepUp);
+                return $this->issueTwoFactorChallenge($user, $deviceName, $distributedStepUp, $rememberMe);
             }
         }
 
-        return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
+        return $this->issueSessionOrTokenResponse($request, $user, $deviceName, $rememberMe);
     }
 
     private function issueSessionOrTokenResponse(Request $request, User $user, string $deviceName, bool $rememberMe = false): JsonResponse
     {
         if ($request->hasSession()) {
-            // Only allow persistent remember-me sessions for field/teaching roles (never executive/CA/owner accounts).
-            $allowRemember = $rememberMe && in_array($user->role, [
+            // Only allow persistent remember-me sessions for field/teaching roles (never executive/CA/owner/super-admin accounts).
+            $allowRemember = $rememberMe && ! $user->isSuperAdmin() && in_array($user->role, [
                 UserRole::TEACHER,
                 UserRole::FLOOR_INCHARGE,
                 UserRole::BUILDING_INCHARGE,

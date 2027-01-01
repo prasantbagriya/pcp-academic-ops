@@ -5,8 +5,9 @@
 -renamesourcefileattribute SourceFile
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# App launch activity
+# App launch activity & native download bridge
 -keep class scheduler.app.MainActivity { *; }
+-keep class scheduler.app.MainActivity$NativeDownloader { *; }
 
 # Capacitor JS bridge & annotated plugins (invoked via reflection)
 -keep class com.getcapacitor.annotation.** { *; }

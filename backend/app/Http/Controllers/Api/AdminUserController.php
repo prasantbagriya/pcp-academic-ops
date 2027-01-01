@@ -35,6 +35,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 final class AdminUserController extends Controller
@@ -932,6 +933,7 @@ final class AdminUserController extends Controller
 
             if (! $nextActive || ! empty($validated['password']) || $securityScopeChanged) {
                 $targetUser->tokens()->delete();
+                $targetUser->forceFill(['remember_token' => Str::random(60)])->save();
                 if (! $nextActive) {
                     \App\Models\UserPasskey::revokeAllForUser($targetUser->id, 'ACCOUNT_DEACTIVATED');
                 } elseif (! empty($validated['password'])) {
@@ -1107,6 +1109,7 @@ final class AdminUserController extends Controller
 
             if (! $nextActive) {
                 $targetUser->tokens()->delete();
+                $targetUser->forceFill(['remember_token' => Str::random(60)])->save();
                 \App\Models\UserPasskey::revokeAllForUser($targetUser->id, 'ACCOUNT_DEACTIVATED');
                 if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
                     DB::table('sessions')->where('user_id', $targetUser->id)->delete();

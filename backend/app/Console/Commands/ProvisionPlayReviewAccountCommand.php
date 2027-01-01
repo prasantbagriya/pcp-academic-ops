@@ -60,7 +60,10 @@ final class ProvisionPlayReviewAccountCommand extends Command
 
                 return self::FAILURE;
             }
-            $demoFaculty->user->forceFill(['is_active' => false])->save();
+            $demoFaculty->user->forceFill([
+                'is_active' => false,
+                'remember_token' => Str::random(60),
+            ])->save();
             $demoFaculty->user->tokens()->delete();
             \App\Models\UserPasskey::revokeAllForUser($demoFaculty->user->id, 'ACCOUNT_DEACTIVATED');
             if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
@@ -232,6 +235,7 @@ final class ProvisionPlayReviewAccountCommand extends Command
             }
             $user->save();
             if ($passwordChanged) {
+                $user->forceFill(['remember_token' => Str::random(60)])->save();
                 $user->tokens()->delete();
                 \App\Models\UserPasskey::revokeAllForUser($user->id, 'PASSWORD_CHANGED');
                 if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {

@@ -46,18 +46,33 @@ final class RoomBreakSlotController extends Controller
             ], 422);
         }
 
+        $hasEffCols = Schema::hasColumn('room_break_slots', 'effective_from');
         $query = RoomBreakSlot::query()
             ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,floor_label'])
-            ->where('is_active', true)
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->when($buildingId !== null && $buildingId > 0, fn ($q) => $q->where('building_id', $buildingId))
             ->when($roomId !== null && $roomId > 0, fn ($q) => $q->where('room_id', $roomId));
 
         if ($date !== '') {
-            $query->where(function ($q) use ($date): void {
-                $q->whereNull('schedule_date')
-                    ->orWhere(fn ($sub) => DateFilter::eq($sub, 'schedule_date', $date));
+            $query->where(function ($q) use ($date, $hasEffCols): void {
+                $q->where(function ($rec) use ($date, $hasEffCols): void {
+                    $rec->whereNull('schedule_date');
+                    if ($hasEffCols) {
+                        $rec->where(function ($ef) use ($date): void {
+                            $ef->whereNull('effective_from')->orWhereDate('effective_from', '<=', $date);
+                        })->where(function ($et) use ($date): void {
+                            $et->whereNull('effective_to')->orWhereDate('effective_to', '>=', $date);
+                        });
+                    } else {
+                        $rec->where('is_active', true);
+                    }
+                })->orWhere(function ($sub) use ($date): void {
+                    $sub->where('is_active', true);
+                    DateFilter::eq($sub, 'schedule_date', $date);
+                });
             });
+        } else {
+            $query->where('is_active', true);
         }
 
         $items = $query
@@ -175,7 +190,28 @@ final class RoomBreakSlotController extends Controller
                     DateFilter::eq($matchQuery, 'schedule_date', $scheduleDate);
                 }
                 $existingSlot = $matchQuery->first();
-                if ($existingSlot !== null) {
+                if ($existingSlot !== null && $hasEffCols && $scheduleDate === null) {
+                    $oldEff = $existingSlot->effective_from?->toDateString();
+                    if ($oldEff !== null && $effectiveFrom !== null && $oldEff < $effectiveFrom) {
+                        $dayBefore = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $effectiveFrom, 'Asia/Kolkata')
+                            ->subDay()
+                            ->toDateString();
+                        $existingSlot->update([
+                            'effective_to' => $dayBefore,
+                            'is_active' => false,
+                        ]);
+                        $slot = RoomBreakSlot::query()->create(array_merge([
+                            'room_id' => $room->id,
+                            'schedule_date' => null,
+                            'break_kind' => $breakKind,
+                            'start_time' => $startTime,
+                            'end_time' => $endTime,
+                        ], $slotAttrs));
+                    } else {
+                        $existingSlot->update($slotAttrs);
+                        $slot = $existingSlot;
+                    }
+                } elseif ($existingSlot !== null) {
                     $existingSlot->update($slotAttrs);
                     $slot = $existingSlot;
                 } else {

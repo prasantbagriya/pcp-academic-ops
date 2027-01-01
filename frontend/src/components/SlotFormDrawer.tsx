@@ -1418,7 +1418,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         {isLunchBreak && (
           <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
             <strong>Custom Teacher Lunch Break:</strong> Select the teacher and break window below —
-            this overrides the global lunch break strictly for that teacher on {scheduleDate}.
+            this overrides the global lunch break strictly for that teacher on {activeTargetDate}.
           </div>
         )}
 

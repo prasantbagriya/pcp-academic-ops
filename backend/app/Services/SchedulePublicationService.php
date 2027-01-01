@@ -707,7 +707,7 @@ final class SchedulePublicationService
 
             $totalMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($tasks);
             $durationText = DurationFormatter::formatMinutes($totalMins);
-            $clashCount = $tasks->filter(fn ($t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+            $clashCount = $tasks->filter(fn ($t): bool => $t->has_fac_clash || $t->has_room_clash || (bool) $t->has_batch_clash)->count();
 
             $dateObj = Carbon::canBeCreatedFromFormat($scheduleDate, 'Y-m-d')
                 ? Carbon::createFromFormat('Y-m-d', $scheduleDate, 'Asia/Kolkata')

@@ -569,6 +569,8 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
 
     public function test_notice_templates_and_dispatched_notices_link_to_fault_points_and_sync_on_ah_decision(): void
     {
+        \Illuminate\Support\Carbon::setTestNow(\Illuminate\Support\Carbon::create(2026, 12, 20, 10, 0, 0, 'Asia/Kolkata'));
+        try {
         $today = now('Asia/Kolkata')->toDateString();
         $futureDue = now('Asia/Kolkata')->addDays(2)->toDateString();
         $pastDate = now('Asia/Kolkata')->subDays(4)->toDateString();
@@ -751,5 +753,8 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             ->assertHeader('content-type', 'application/pdf');
         $this->get("/api/v1/notices/{$paperNoticeId}/pdf")
             ->assertStatus(403);
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
     }
 }

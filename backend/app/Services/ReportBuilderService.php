@@ -316,7 +316,7 @@ final class ReportBuilderService
         $creditedMinutes = (int) $reportableTasks->sum(
             fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $facultyId)
         );
-        $clashCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+        $clashCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash || (bool) $t->has_batch_clash)->count();
         $uncoveredLeavesCount = count(array_filter($staffLeaveLedger, fn (array $r): bool => $r['coverage_status'] === 'UNCOVERED'));
 
         $headlineKpis = [
@@ -610,7 +610,7 @@ final class ReportBuilderService
 
             $heldCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
             $eodCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
-            $clashCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+            $clashCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash || (bool) $t->has_batch_clash)->count();
             $openRes = $fObjs->filter(fn (PunctualityObjection $o): bool => $o->status->value === 'PENDING_AH')->count();
             $substitutedOutCount = $reportableFacTasks->filter(
                 fn (FacultyDprTask $t): bool => ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id) !== null
@@ -715,7 +715,7 @@ final class ReportBuilderService
                     : ($t->monitoringLog?->status?->value ?? 'PENDING'),
                 'scheduled_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
                 'credited_minutes' => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerId),
-                'has_clash' => $t->has_fac_clash || $t->has_room_clash,
+                'has_clash' => $t->has_fac_clash || $t->has_room_clash || (bool) $t->has_batch_clash,
                 'faculty_on_leave' => $matchedLeave !== null,
                 'leave_type' => $matchedLeave?->leave_type,
                 'substitute_faculty_code' => $subFac?->faculty_code,
@@ -1039,7 +1039,6 @@ final class ReportBuilderService
                     'topic_name' => $eod?->topic_name,
                     'lecture_no' => $eod?->lecture_no,
                     'test_name' => $eod?->test_name,
-                    'students_count' => $eod?->students_count,
                     'remarks' => $eod?->remarks,
                     'daily_remark' => $dayReport?->remarks_by_faculty,
                     'is_late_submission' => $isLate,
@@ -1181,7 +1180,7 @@ final class ReportBuilderService
                     fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerFacultyId)
                 );
                 $held = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-                $clashes = $group->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+                $clashes = $group->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash || (bool) $t->has_batch_clash)->count();
 
                 return [
                     'campus_code' => $campus?->code ?? 'OTHER',

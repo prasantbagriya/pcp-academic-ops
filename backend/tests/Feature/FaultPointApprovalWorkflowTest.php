@@ -123,7 +123,7 @@ final class FaultPointApprovalWorkflowTest extends TestCase
 
         // 6. Teacher CANNOT see pending points & total is 0 before AH approval
         Sanctum::actingAs($teacherUserA);
-        $this->getJson('/api/v1/teacher/penalties?month=2026-12')
+        $this->getJson('/api/v1/teacher/penalties?billing_month=2026-12')
             ->assertOk()
             ->assertJsonPath('data.month_fault_points', 0)
             ->assertJsonCount(0, 'data.entries');
@@ -149,7 +149,7 @@ final class FaultPointApprovalWorkflowTest extends TestCase
 
         // 9. Teacher now sees ONLY the 2 approved entries totaling 8 pts (4 custom + 4 Tier B 11-30m auto-late; rejected entry hidden!)
         Sanctum::actingAs($teacherUserA);
-        $this->getJson('/api/v1/teacher/penalties?month=2026-12')
+        $this->getJson('/api/v1/teacher/penalties?billing_month=2026-12')
             ->assertOk()
             ->assertJsonPath('data.month_fault_points', 8)
             ->assertJsonCount(2, 'data.entries');

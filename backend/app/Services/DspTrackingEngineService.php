@@ -98,7 +98,8 @@ final class DspTrackingEngineService
             return $plan;
         }
 
-        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $startDateStr = $plan->start_date?->toDateString() ?? now('Asia/Kolkata')->toDateString();
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($startDateStr) : null;
         $shiftHolidays = (bool) ($policy?->dsp_auto_shift_holiday ?? true);
         $shiftLeaves = (bool) ($policy?->dsp_auto_shift_leave ?? true);
         $hasNewCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
@@ -1032,7 +1033,7 @@ final class DspTrackingEngineService
         $delayReasonCode = isset($checkin['delay_reason_code']) && trim((string) $checkin['delay_reason_code']) !== ''
             ? strtoupper(trim((string) $checkin['delay_reason_code']))
             : null;
-        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($taskDateStr) : null;
         $requireReason = (bool) ($policy?->dsp_require_delay_reason ?? true);
         if ($requireReason && $delayReasonCode === null && in_array($outcome, ['PARTIAL', 'CONTINUED', 'NOT_TAKEN'], true)) {
             $delayReasonCode = 'UNSPECIFIED_PENDING_REASON';
@@ -1433,7 +1434,8 @@ final class DspTrackingEngineService
             ];
         }
 
-        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $reportDateStr = $dateTo ?: ($dateFrom ?: now('Asia/Kolkata')->toDateString());
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($reportDateStr) : null;
         $slipAlertLecs = max(1, (int) ($policy?->dsp_slip_alert_lectures ?? 2));
         $slipAlertDays = max(1, (int) ($policy?->dsp_slip_alert_days ?? 2));
         $requireDelayReason = (bool) ($policy?->dsp_require_delay_reason ?? true);

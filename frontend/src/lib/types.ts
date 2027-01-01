@@ -258,6 +258,7 @@ export interface SupportCaptchaPublicConfig {
 
 export interface ClientConfigResponse {
   firebase: FirebasePublicConfig;
+  web_push_vapid_public_key?: string | null;
   phone_auth_ready: boolean;
   fcm_v1_ready: boolean;
   web_push_ready?: boolean;
@@ -544,7 +545,6 @@ export interface DprTaskItem {
     actual_out_time: string | null;
     substitute_faculty_code?: string | null;
     credit_minutes: number;
-    student_count?: number | null;
     remark: string | null;
     is_locked: boolean;
     lock_at: string | null;
@@ -559,7 +559,6 @@ export interface DprTaskItem {
     dsp_completed_lecture_no?: number | null;
     dsp_progress_status?: string | null;
     test_name?: string | null;
-    students_count?: number | null;
     remarks: string | null;
     is_auto_accepted: boolean;
     is_late_submission?: boolean;
@@ -1485,7 +1484,6 @@ export interface ReportsOverviewData {
       topic_name: string | null;
       lecture_no: string | null;
       test_name?: string | null;
-      students_count?: number | null;
       remarks?: string | null;
       daily_remark?: string | null;
       is_late_submission?: boolean;

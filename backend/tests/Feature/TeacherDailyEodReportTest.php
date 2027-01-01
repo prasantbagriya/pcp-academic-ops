@@ -134,7 +134,6 @@ final class TeacherDailyEodReportTest extends TestCase
                     'eod_status' => 'COMPLETED',
                     'topic_name' => 'Gauss Law & Electric Flux',
                     'lecture_no' => 'L-06',
-                    'students_count' => 118,
                 ],
                 [
                     'dpr_task_id' => $this->tasksA[1]->id,
@@ -165,7 +164,7 @@ final class TeacherDailyEodReportTest extends TestCase
         $this->assertDatabaseHas('eod_teaching_logs', [
             'dpr_task_id' => $this->tasksA[1]->id,
             'eod_status' => 'IN_PROCESS',
-            'students_count' => 24,
+            'students_count' => null,
             'is_auto_accepted' => 1,
         ]);
 

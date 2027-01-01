@@ -201,9 +201,15 @@ export default function LoginPage() {
           setAuthSession(res.data.user);
           navigateClientHref(defaultRouteForUser(res.data.user), router);
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           if (!cancelled) {
-            clearAuthSession();
+            const status =
+              typeof err === "object" && err !== null && "status" in err
+                ? Number((err as { status?: unknown }).status)
+                : 0;
+            if (status === 401 || status === 403) {
+              clearAuthSession();
+            }
             loadClientConfig();
           }
         });
@@ -362,9 +368,17 @@ export default function LoginPage() {
         body: JSON.stringify({
           challenge_token: twoFactorToken,
           otp: code,
-          device_name: "pcp-web-pwa",
+          device_name: isNativeApp ? "pcp-mobile-app" : "pcp-web-pwa",
+          remember_me: rememberMe,
         }),
       });
+      if (isNativeApp) {
+        try {
+          window.sessionStorage.setItem("pcp_offer_bio_lock", "1");
+        } catch {
+          // ignore storage errors
+        }
+      }
       setAuthSession(res.data.user);
       navigateClientHref(defaultRouteForUser(res.data.user), router);
     } catch (err) {

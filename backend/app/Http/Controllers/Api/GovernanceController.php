@@ -1185,7 +1185,7 @@ final class GovernanceController extends Controller
         }
 
         PenaltyRule::ensureDefaults();
-        $month = trim((string) $request->query('billing_month', now('Asia/Kolkata')->format('Y-m')));
+        $month = trim((string) ($request->query('billing_month') ?: $request->query('month', now('Asia/Kolkata')->format('Y-m'))));
         if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
             $month = now('Asia/Kolkata')->format('Y-m');
         }
@@ -1482,8 +1482,9 @@ final class GovernanceController extends Controller
         /** @var FacultyPenaltyEntry $fresh */
         $fresh = $txResult['entry'];
 
+        $entryDate = $fresh->entry_date?->toDateString() ?? now('Asia/Kolkata')->toDateString();
         $policyAutoNotice = Schema::hasColumn('operational_policies', 'auto_notice_on_late_approval')
-            && (bool) (OperationalPolicy::current()->auto_notice_on_late_approval ?? false);
+            && (bool) (OperationalPolicy::forDate($entryDate)->auto_notice_on_late_approval ?? false);
         $wantsNotice = array_key_exists('issue_notice', $data)
             ? (bool) $data['issue_notice']
             : ($policyAutoNotice && $fresh->source === 'AUTO_LATE');
@@ -1794,7 +1795,7 @@ final class GovernanceController extends Controller
     public function teacherPenalties(Request $request): JsonResponse
     {
         $user = $request->user()->loadMissing('faculty');
-        $month = trim((string) $request->query('billing_month', now('Asia/Kolkata')->format('Y-m')));
+        $month = trim((string) ($request->query('billing_month') ?: $request->query('month', now('Asia/Kolkata')->format('Y-m'))));
         if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
             $month = now('Asia/Kolkata')->format('Y-m');
         }
@@ -2017,7 +2018,16 @@ final class GovernanceController extends Controller
         }
 
         $faculty = ! empty($data['faculty_id']) ? Faculty::query()->with('user')->findOrFail((int) $data['faculty_id']) : null;
-        $targetUser = ! empty($data['user_id']) ? User::query()->findOrFail((int) $data['user_id']) : $faculty?->user;
+        $requestedUser = ! empty($data['user_id']) ? User::query()->findOrFail((int) $data['user_id']) : null;
+
+        if ($faculty !== null && $requestedUser !== null && (int) ($faculty->user_id ?? 0) !== (int) $requestedUser->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The selected faculty member does not match the provided user account.',
+            ], 422);
+        }
+
+        $targetUser = $requestedUser ?? $faculty?->user;
 
         if ($targetUser?->role === UserRole::PLATFORM_OWNER) {
             return response()->json(['success' => false, 'message' => 'Invalid target user.'], 422);
@@ -2027,8 +2037,22 @@ final class GovernanceController extends Controller
             $faculty = $targetUser->faculty;
         }
 
+        $leaveScope = strtoupper(trim((string) ($data['leave_scope'] ?? (($data['leave_type'] === 'HALF_CL') ? 'HALF_FIRST' : 'FULL_DAY'))));
+        if ($leaveScope === 'CUSTOM_WINDOW' && (empty($data['start_time']) || empty($data['end_time']))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Start time and end time are required for a custom time-window leave.',
+            ], 422);
+        }
+
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         if (! $isAdmin) {
+            if ($targetUser !== null && ($targetUser->isSuperAdmin() || $targetUser->role === UserRole::ADMIN_HEAD)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: only Super Admin or Admin Head can manage leave for executive accounts.',
+                ], 403);
+            }
             if ($faculty !== null && ! $this->leaveService->canMarkFacultyLeave($actor, $faculty)) {
                 return response()->json([
                     'success' => false,
@@ -2046,9 +2070,12 @@ final class GovernanceController extends Controller
         $fromDate = (string) ($data['from_date'] ?? $data['leave_date']);
         $toDate = (string) ($data['to_date'] ?? $fromDate);
 
-        $effectiveStatus = (! $isAdmin && $targetUser !== null && $targetUser->id === $actor->id)
+        $isSelfLeave = $targetUser !== null && $targetUser->id === $actor->id;
+        $effectiveStatus = (! $isAdmin && $isSelfLeave)
             ? 'PENDING'
             : ($data['status'] ?? 'APPROVED');
+
+        $serverSource = $isSelfLeave ? 'SELF_REQUEST' : 'MANUAL';
 
         $createdLeaves = $this->leaveService->createLeavesForRange(
             faculty: $faculty,
@@ -2058,11 +2085,11 @@ final class GovernanceController extends Controller
             actor: $actor,
             attrs: [
                 'leave_type' => $data['leave_type'],
-                'leave_scope' => $data['leave_scope'] ?? (($data['leave_type'] === 'HALF_CL') ? 'HALF_FIRST' : 'FULL_DAY'),
+                'leave_scope' => $leaveScope,
                 'start_time' => $data['start_time'] ?? null,
                 'end_time' => $data['end_time'] ?? null,
                 'status' => $effectiveStatus,
-                'source' => $data['source'] ?? 'MANUAL',
+                'source' => $serverSource,
                 'reason' => $data['reason'] ?? null,
             ],
         );

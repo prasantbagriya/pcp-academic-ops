@@ -196,7 +196,6 @@ final class UserActivationAndDataRetentionTest extends TestCase
                     'eod_status' => 'COMPLETED',
                     'topic_name' => 'Rotational Motion',
                     'lecture_no' => 'L-01',
-                    'students_count' => 110,
                 ],
             ],
         ])->assertOk();

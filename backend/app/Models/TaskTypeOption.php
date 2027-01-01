@@ -443,7 +443,17 @@ final class TaskTypeOption extends Model
             return (int) $entry['priority_rank'];
         }
 
-        return TaskType::tryFrom($code)?->priorityRank() ?? 70;
+        return match (TaskType::tryFrom($code)) {
+            TaskType::OFFLINE_CLASS => 100,
+            TaskType::VIDEO_RECORDING => 90,
+            TaskType::DOUBT_CLEARING => 80,
+            TaskType::SMDP => 75,
+            TaskType::OTHER_DUTY => 70,
+            TaskType::SELF_REPORTING => 60,
+            TaskType::TRANSIT => 50,
+            TaskType::LUNCH_BREAK => 0,
+            default => 70,
+        };
     }
 
     /**

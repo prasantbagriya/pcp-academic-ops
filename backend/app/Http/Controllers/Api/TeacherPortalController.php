@@ -326,9 +326,13 @@ final class TeacherPortalController extends Controller
                     );
                     $slotCompleted = $nowIst->greaterThanOrEqualTo($taskEndAt);
                     $isBreakTask = CrossWingBreakAnalysisService::isBreakSlot($t->task_type);
+                    $rawDayRule = strtoupper(trim((string) ($t->day_rule ?? '')));
+                    $freqLabel17 = $weeklyFreqByTask[(int) $t->id]['day_numbers_label'] ?? null;
                     $dayCode17 = $isBreakTask
                         ? null
-                        : \App\Services\WeeklySlotFrequencyService::formatDayRuleAsNumbers($t->day_rule, $date);
+                        : (($rawDayRule === '' || $rawDayRule === 'DAILY') && ! empty($freqLabel17)
+                            ? (string) $freqLabel17
+                            : \App\Services\WeeklySlotFrequencyService::formatDayRuleAsNumbers($t->day_rule, $date));
                     $isSubstituteDuty = $t->faculty_id !== $faculty->id
                         && ($t->substitute_faculty_id === $faculty->id || $t->monitoringLog?->substitute_faculty_id === $faculty->id);
                     $rowLeave = $t->faculty_id !== null && ! $isBreakTask
@@ -1035,7 +1039,9 @@ final class TeacherPortalController extends Controller
         }
         $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
 
-        if ($isTeacherViewer && ($date > $tomorrowIst || ($dateTo !== null && $dateTo > $tomorrowIst))) {
+        $currentWeekEnd = now('Asia/Kolkata')->endOfWeek(Carbon::SUNDAY)->toDateString();
+        $isAllowedWeeklyWindow = $layout === 'timetable_weekly' && $date <= $currentWeekEnd && ($dateTo === null || $dateTo <= $currentWeekEnd);
+        if ($isTeacherViewer && ! $isAllowedWeeklyWindow && ($date > $tomorrowIst || ($dateTo !== null && $dateTo > $tomorrowIst))) {
             $blockedDate = ($dateTo !== null && $dateTo > $tomorrowIst) ? $dateTo : $date;
 
             return response()->json([
@@ -1171,7 +1177,6 @@ final class TeacherPortalController extends Controller
             'dsp_completed_lecture_no' => $dspFields['dsp_completed_lecture_no'],
             'dsp_progress_status' => $dspFields['dsp_progress_status'],
             'test_name' => $data['test_name'] ?? null,
-            'students_count' => $data['students_count'] ?? null,
             'remarks' => $data['remarks'] ?? null,
             'is_auto_accepted' => true,
             'submitted_at' => $now,
@@ -1197,8 +1202,8 @@ final class TeacherPortalController extends Controller
             'entity_type' => 'EodTeachingLog',
             'entity_id' => $eodLog->id,
             'action' => $oldEod !== null ? 'EOD_SLOT_UPDATED' : 'EOD_SLOT_SUBMITTED',
-            'old_values' => $oldEod?->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks']),
-            'new_values' => $eodLog->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks', 'is_late_submission', 'late_by_minutes']),
+            'old_values' => $oldEod?->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'remarks']),
+            'new_values' => $eodLog->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'remarks', 'is_late_submission', 'late_by_minutes']),
             'reason' => $isLateSubmission
                 ? "Teacher submitted LATE EOD slot report for {$dateStr} (+{$lateByMinutes}m after {$eodWindow['eod_deadline_label']}, flagged in reports & linked to DPR_PENDING)."
                 : "Teacher EOD slot report saved for {$dateStr} (Auto-Accepted, on time before {$eodWindow['eod_deadline_label']}).",
@@ -1273,12 +1278,35 @@ final class TeacherPortalController extends Controller
             ], 422);
         }
 
-        $calHoliday = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($date, $faculty->home_campus_id ? (int) $faculty->home_campus_id : null);
-        if ($calHoliday !== null && $calHoliday->blocksOperations()) {
+        $calSvc = app(\App\Services\AcademicCalendarService::class);
+        $slotCampusIds = FacultyDprTask::query()
+            ->where('faculty_id', $faculty->id)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
+            ->pluck('campus_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        $checkCampusIds = $slotCampusIds !== []
+            ? $slotCampusIds
+            : ($faculty->home_campus_id ? [(int) $faculty->home_campus_id] : []);
+        $hasWorkingWing = $checkCampusIds === [];
+        $blockingHoliday = null;
+        foreach ($checkCampusIds as $cid) {
+            $calDay = $calSvc->activeDayOnDate($date, $cid);
+            if ($calDay !== null && $calDay->blocksOperations()) {
+                $blockingHoliday ??= $calDay;
+            } else {
+                $hasWorkingWing = true;
+            }
+        }
+        if (! $hasWorkingWing && $blockingHoliday !== null) {
             return response()->json([
                 'success' => false,
                 'code' => 'HOLIDAY_LOCKED',
-                'message' => "{$date} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Daily EOD report submission is paused during this holiday and resumes automatically next working day.",
+                'message' => "{$date} is marked as {$blockingHoliday->day_type} ({$blockingHoliday->title}). Daily EOD report submission is paused during this holiday and resumes automatically next working day.",
             ], 422);
         }
 
@@ -1377,7 +1405,6 @@ final class TeacherPortalController extends Controller
                     'dsp_completed_lecture_no' => $entryDspFields['dsp_completed_lecture_no'],
                     'dsp_progress_status' => $entryDspFields['dsp_progress_status'],
                     'test_name' => $entry['test_name'] ?? null,
-                    'students_count' => $entry['students_count'] ?? null,
                     'remarks' => $entry['remarks'] ?? null,
                     'is_auto_accepted' => true,
                     'submitted_at' => $now,

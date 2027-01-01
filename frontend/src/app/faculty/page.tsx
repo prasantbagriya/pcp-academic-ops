@@ -1851,9 +1851,6 @@ export default function FacultyDprPage() {
                                       {mLog.actual_in_time.slice(0, 5)}–{mLog.actual_out_time ? mLog.actual_out_time.slice(0, 5) : "…"}
                                     </span>
                                   )}
-                                  {typeof mLog?.student_count === "number" && (
-                                    <span className="text-slate-500">({mLog.student_count} st)</span>
-                                  )}
                                 </div>
                                 {(!t.dsp_sessions || t.dsp_sessions.length === 0) && t.dsp_target && (
                                   <div className="flex flex-wrap items-center gap-1">
@@ -2314,7 +2311,6 @@ export default function FacultyDprPage() {
                                         </div>
                                         <div className="text-[10px] text-slate-500">
                                           Credit: {formatDurationMinutes(mLog.credit_minutes)}
-                                          {typeof mLog.student_count === "number" ? ` · ${mLog.student_count} st` : ""}
                                         </div>
                                         {mLog.remark && <div className="text-[10px] text-slate-600 italic">{mLog.remark}</div>}
                                       </>

@@ -10,14 +10,17 @@ Artisan::command('inspire', function () {
 
 Schedule::command('ocs:dispatch-daily-publish')
     ->everyMinute()
+    ->timezone('Asia/Kolkata')
     ->withoutOverlapping();
 
 Schedule::command('penalties:dispatch-monthly-ca')
     ->everyFiveMinutes()
+    ->timezone('Asia/Kolkata')
     ->withoutOverlapping();
 
 Schedule::command('broadcasts:dispatch-scheduled')
     ->everyMinute()
+    ->timezone('Asia/Kolkata')
     ->withoutOverlapping();
 
 Schedule::command('floor:flag-uncovered-leaves')

@@ -204,8 +204,8 @@ function TeacherLeaveFormInner({
             className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
           >
             <option value="FULL_DAY">Full Day</option>
-            <option value="HALF_FIRST">1st Half (till 13:30)</option>
-            <option value="HALF_SECOND">2nd Half (from 13:30)</option>
+            <option value="HALF_FIRST">1st Half (till 13:00)</option>
+            <option value="HALF_SECOND">2nd Half (from 13:00)</option>
             <option value="CUSTOM_WINDOW">Custom Time Window</option>
           </select>
         </div>

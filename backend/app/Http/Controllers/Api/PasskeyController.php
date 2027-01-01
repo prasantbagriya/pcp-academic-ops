@@ -394,6 +394,7 @@ final class PasskeyController extends Controller
         $validated = $request->validate([
             'challenge_id' => ['required', 'string', 'min:20', 'max:128'],
             'device_name' => ['nullable', 'string', 'max:80'],
+            'remember_me' => ['nullable', 'boolean'],
             'credential' => ['required', 'array'],
             'credential.id' => ['required', 'string', 'max:2048'],
             'credential.rawId' => ['nullable', 'string', 'max:2048'],
@@ -534,7 +535,8 @@ final class PasskeyController extends Controller
         }
 
         $deviceName = (string) ($validated['device_name'] ?? 'pcp-passkey-client');
+        $rememberMe = (bool) ($validated['remember_me'] ?? false);
 
-        return app(AuthController::class)->completeLoginSession($request, $tx['user'], $deviceName, true);
+        return app(AuthController::class)->completeLoginSession($request, $tx['user'], $deviceName, true, $rememberMe);
     }
 }

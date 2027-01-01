@@ -343,7 +343,6 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
             'actual_in_time' => '08:02',
-            'student_count' => 112,
         ])->assertOk();
 
         Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 22, 0, 'Asia/Kolkata'));
@@ -358,6 +357,13 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             ->assertJsonPath('approval_mode', 'DIRECT_APPLIED')
             ->assertJsonPath('requires_admin_approval', false)
             ->assertJsonPath('data.credit_minutes', 78);
+        $this->assertDatabaseHas('monitoring_logs', [
+            'dpr_task_id' => $task->id,
+            'student_count' => null,
+        ]);
+        $this->getJson("/api/v1/floor/queue?date=2026-12-08&building_id={$this->b4->id}&time_window=08:00-09:20&search=RSZ")
+            ->assertOk()
+            ->assertJsonMissingPath('data.tasks.0.monitoring_log.student_count');
 
         // Floor Manager marks another completed slot NAHI_HUA directly within 30m start window; Teacher disputes within the week;
         // Academic Head approves HELD -> MonitoringLog (status, credit_minutes, credit_faculty_id) & Attendance Report update cleanly.

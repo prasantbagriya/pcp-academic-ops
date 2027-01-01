@@ -40,7 +40,6 @@ final class StoreEodLogRequest extends FormRequest
             'topic_progress' => ['nullable', 'array', 'max:200'],
             'delay_reason_code' => ['nullable', 'string', 'max:32'],
             'test_name' => ['nullable', 'string', 'max:180'],
-            'students_count' => ['nullable', 'integer', 'min:0', 'max:5000'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ];
     }

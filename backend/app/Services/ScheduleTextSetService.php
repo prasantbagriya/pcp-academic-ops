@@ -726,7 +726,10 @@ final class ScheduleTextSetService
                 || (int) $existing->building_id !== (int) $row['building_id']
                 || (int) ($existing->room_id ?? 0) !== (int) ($row['room_id'] ?? 0)
                 || (int) ($existing->faculty_id ?? 0) !== (int) ($row['faculty_id'] ?? 0)
+                || (int) ($existing->execution_campus_id ?? $existing->campus_id) !== (int) ($row['execution_campus_id'] ?? $row['campus_id'])
                 || trim((string) ($existing->batch_display ?? '')) !== trim((string) ($row['batch_display'] ?? ''))
+                || trim((string) ($existing->short_class_label ?? '')) !== trim((string) ($row['short_class_label'] ?? ''))
+                || trim((string) ($existing->subject ?? '')) !== trim((string) ($row['subject'] ?? ''))
                 || TaskTypeOption::normalizeCode($existing->task_type) !== TaskTypeOption::normalizeCode($row['task_type'])
                 || substr((string) $existing->start_time, 0, 5) !== substr((string) $row['start_time'], 0, 5)
                 || substr((string) $existing->end_time, 0, 5) !== substr((string) $row['end_time'], 0, 5);
@@ -735,6 +738,28 @@ final class ScheduleTextSetService
             }
         }
         $this->assertNoStartedSlots($modifiedStartedSlots, 'Update target date slots');
+
+        $todayIst = $nowIst->toDateString();
+        if (! $dryRun && $targetDate < $todayIst) {
+            throw ValidationException::withMessages([
+                'target_date' => ['Cannot bulk-apply schedule changes to a past date.'],
+            ]);
+        }
+
+        if ($targetDate === $todayIst) {
+            foreach ($rows as $row) {
+                $refId = $row['ref_id'];
+                if ($refId !== null && $existingSlots->has($refId)) {
+                    continue;
+                }
+                $rowStart = substr((string) $row['start_time'], 0, 5);
+                if (preg_match('/^\d{2}:\d{2}$/', $rowStart) === 1 && $rowStart <= $nowIst->format('H:i')) {
+                    throw ValidationException::withMessages([
+                        'raw_text' => ["Cannot add a new slot starting at {$rowStart} on today's date because that time has already passed (IST)."],
+                    ]);
+                }
+            }
+        }
 
         $unmatchedExisting = $mode === 'REPLACE_SCOPE'
             ? $existingSlots->reject(fn (OcsSlot $slot): bool => isset($matchedExistingIds[$slot->id]))
@@ -789,7 +814,7 @@ final class ScheduleTextSetService
         $targetCarbon = Carbon::createFromFormat('Y-m-d', $targetDate);
         $weekday = $targetCarbon ? $targetCarbon->dayOfWeekIso : 1;
 
-        $result = DB::transaction(function () use (
+        $result = \Illuminate\Support\Facades\Cache::lock("ocs_slot_write_{$targetDate}", 10)->block(5, fn (): array => DB::transaction(function () use (
             $rows,
             $existingSlots,
             $unmatchedExisting,
@@ -851,6 +876,10 @@ final class ScheduleTextSetService
                             $payload['subject'] = $row['faculty_subject'];
                         }
                     }
+                    if ((int) $slot->campus_id !== (int) $row['campus_id']) {
+                        $payload['planned_dsp_lecture_id'] = null;
+                        $payload['topic_name'] = null;
+                    }
                     $slot->update($payload);
                     $updated++;
                 } else {
@@ -906,7 +935,7 @@ final class ScheduleTextSetService
                 'removed_count' => $removed,
                 'clash_summary' => $clashSummary,
             ];
-        });
+        }));
 
         if ($publishStage !== null) {
             $pubCampusId = $campusId;

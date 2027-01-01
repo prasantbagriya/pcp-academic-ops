@@ -318,7 +318,13 @@ final class WeeklySlotFrequencyService
         }
         $isoDays = array_keys($isoSet);
         sort($isoDays);
-        if ($isoDays === [] || count($isoDays) >= 6) {
+        if ($isoDays === []) {
+            return 'DAILY';
+        }
+        if ($isoDays === [1, 2, 3, 4, 5, 6, 7]) {
+            return 'MON-SUN';
+        }
+        if ($isoDays === [1, 2, 3, 4, 5, 6]) {
             return 'DAILY';
         }
         $codes = array_map(static fn (int $iso): string => strtoupper(self::DAY_NAMES[$iso] ?? ''), $isoDays);

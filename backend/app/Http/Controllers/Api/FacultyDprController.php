@@ -347,6 +347,13 @@ final class FacultyDprController extends Controller
             ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
             : (int) $data['campus_id'];
 
+        if ($wingCampusId !== null && $creditCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can credit recording hours only to their assigned wing.',
+            ], 403);
+        }
+
         $faculty->loadMissing('campusAssignments');
         if (
             ! $faculty->isVisibleInCampus((int) $data['campus_id'])
@@ -589,6 +596,13 @@ final class FacultyDprController extends Controller
             ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
             : (int) $data['campus_id'];
 
+        if ($wingCampusId !== null && $creditCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can credit recording hours only to their assigned wing.',
+            ], 403);
+        }
+
         if (
             ! $faculty->isVisibleInCampus((int) $data['campus_id'])
             || ($creditCampusId !== (int) $data['campus_id'] && ! $faculty->isVisibleInCampus($creditCampusId))
@@ -753,6 +767,16 @@ final class FacultyDprController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'OCS-synced tasks must be modified or deleted from the OCS Matrix Grid.',
+            ], 422);
+        }
+
+        $taskDateStr = $task->schedule_date->toDateString();
+        $calHoliday = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($taskDateStr, (int) $task->campus_id);
+        if ($calHoliday !== null && $calHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$taskDateStr} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Deleting slots on a holiday is locked.",
             ], 422);
         }
 
@@ -1206,6 +1230,13 @@ final class FacultyDprController extends Controller
                 $skipped[] = $outcome['skip'];
             } else {
                 $created[] = $outcome['created'];
+            }
+        }
+
+        if ($created !== []) {
+            $actualDayRule = \App\Services\WeeklySlotFrequencyService::dayRuleFromDates(array_column($created, 'date'));
+            if ($actualDayRule !== $derivedDayRule) {
+                FacultyDprTask::query()->whereIn('id', array_column($created, 'task_id'))->update(['day_rule' => $actualDayRule]);
             }
         }
 

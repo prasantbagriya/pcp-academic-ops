@@ -46,7 +46,6 @@ final class StoreDailyEodReportRequest extends FormRequest
             'entries.*.topic_progress' => ['nullable', 'array', 'max:200'],
             'entries.*.delay_reason_code' => ['nullable', 'string', 'max:32'],
             'entries.*.test_name' => ['nullable', 'string', 'max:180'],
-            'entries.*.students_count' => ['nullable', 'integer', 'min:0', 'max:5000'],
             'entries.*.remarks' => ['nullable', 'string', 'max:1000'],
         ];
     }

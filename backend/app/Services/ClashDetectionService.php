@@ -556,7 +556,7 @@ final class ClashDetectionService
         $items = [];
 
         $existingQuery = FacultyDprTask::query()
-            ->with(['campus:id,code', 'room:id,room_no,room_type', 'faculty:id,faculty_code', 'monitoringLog.substituteFaculty:id,faculty_code'])
+            ->with(['campus:id,code', 'room:id,room_no,room_type', 'faculty:id,faculty_code', 'substituteFaculty:id,faculty_code', 'monitoringLog.substituteFaculty:id,faculty_code'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value);
         DateFilter::eq($existingQuery, 'schedule_date', $scheduleDate);
         foreach ($existingQuery->get() as $t) {
@@ -571,8 +571,8 @@ final class ClashDetectionService
                 'kind' => 'dpr',
                 'id' => $t->id,
                 'ocs_slot_id' => $t->ocs_slot_id,
-                'faculty_id' => $t->monitoringLog?->substitute_faculty_id ?? $t->faculty_id,
-                'faculty_code' => $t->monitoringLog?->substituteFaculty?->faculty_code ?? $t->faculty?->faculty_code,
+                'faculty_id' => $t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id ?? $t->faculty_id,
+                'faculty_code' => $t->monitoringLog?->substituteFaculty?->faculty_code ?? $t->substituteFaculty?->faculty_code ?? $t->faculty?->faculty_code,
                 'campus_id' => $t->campus_id,
                 'campus_code' => $t->campus?->code,
                 'building_id' => $t->building_id,
@@ -735,6 +735,7 @@ final class ClashDetectionService
                     if ($mins > 0) {
                         $facAlerts[$a['key']][] = [
                             'with_task_id' => $b['id'],
+                            'with_kind' => $b['kind'] ?? 'dpr',
                             'campus_code' => $b['campus_code'],
                             'task_type' => TaskTypeOption::normalizeCode($b['task_type']),
                             'time' => $this->shortTime($b['start_time']).'-'.$this->shortTime($b['end_time']),
@@ -743,6 +744,7 @@ final class ClashDetectionService
                         ];
                         $facAlerts[$b['key']][] = [
                             'with_task_id' => $a['id'],
+                            'with_kind' => $a['kind'] ?? 'dpr',
                             'campus_code' => $a['campus_code'],
                             'task_type' => TaskTypeOption::normalizeCode($a['task_type']),
                             'time' => $this->shortTime($a['start_time']).'-'.$this->shortTime($a['end_time']),
@@ -772,12 +774,14 @@ final class ClashDetectionService
                     if ($mins > 0) {
                         $roomAlerts[$a['key']][] = [
                             'with_task_id' => $b['id'],
+                            'with_kind' => $b['kind'] ?? 'dpr',
                             'with_faculty' => $b['faculty_code'],
                             'time' => $this->shortTime($b['start_time']).'-'.$this->shortTime($b['end_time']),
                             'overlap_minutes' => $mins,
                         ];
                         $roomAlerts[$b['key']][] = [
                             'with_task_id' => $a['id'],
+                            'with_kind' => $a['kind'] ?? 'dpr',
                             'with_faculty' => $a['faculty_code'],
                             'time' => $this->shortTime($a['start_time']).'-'.$this->shortTime($a['end_time']),
                             'overlap_minutes' => $mins,
@@ -802,6 +806,7 @@ final class ClashDetectionService
                     if ($mins > 0) {
                         $batchAlerts[$a['key']][] = [
                             'with_task_id' => $b['id'],
+                            'with_kind' => $b['kind'] ?? 'dpr',
                             'with_faculty' => $b['faculty_code'],
                             'batch_display' => $b['batch_display'],
                             'time' => $this->shortTime($b['start_time']).'-'.$this->shortTime($b['end_time']),
@@ -809,6 +814,7 @@ final class ClashDetectionService
                         ];
                         $batchAlerts[$b['key']][] = [
                             'with_task_id' => $a['id'],
+                            'with_kind' => $a['kind'] ?? 'dpr',
                             'with_faculty' => $a['faculty_code'],
                             'batch_display' => $a['batch_display'],
                             'time' => $this->shortTime($a['start_time']).'-'.$this->shortTime($a['end_time']),

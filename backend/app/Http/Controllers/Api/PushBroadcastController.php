@@ -209,8 +209,18 @@ final class PushBroadcastController extends Controller
         ]);
 
         if ($data['dispatch_mode'] === 'NOW' || ($scheduledFor !== null && $scheduledFor->lessThanOrEqualTo(now()))) {
-            $broadcast = $this->service->dispatchBroadcast($broadcast->load('createdBy:id,name'));
-            $msg = "Sent to {$broadcast->recipients_count} user(s) ({$broadcast->push_delivered_count} push device(s) delivered).";
+            $claimed = CustomPushBroadcast::query()
+                ->whereKey($broadcast->id)
+                ->where('status', 'SCHEDULED')
+                ->update(['status' => 'PROCESSING']);
+            if ($claimed === 1) {
+                $broadcast->status = 'PROCESSING';
+                $broadcast = $this->service->dispatchBroadcast($broadcast->load('createdBy:id,name'));
+                $msg = "Sent to {$broadcast->recipients_count} user(s) ({$broadcast->push_delivered_count} push device(s) delivered).";
+            } else {
+                $broadcast->refresh()->load(['campus:id,code,name', 'createdBy:id,name']);
+                $msg = 'Notification dispatch is already in progress or completed.';
+            }
         } else {
             $broadcast->load(['campus:id,code,name', 'createdBy:id,name']);
             $msg = 'Notification scheduled for '.$broadcast->scheduled_for?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST.';
@@ -236,6 +246,15 @@ final class PushBroadcastController extends Controller
             return response()->json(['success' => false, 'message' => 'Cancelled broadcasts cannot be dispatched.'], 422);
         }
 
+        $claimed = CustomPushBroadcast::query()
+            ->whereKey($broadcast->id)
+            ->whereIn('status', ['SCHEDULED', 'FAILED'])
+            ->update(['status' => 'PROCESSING']);
+        if ($claimed !== 1) {
+            return response()->json(['success' => false, 'message' => 'This broadcast is already being sent or was completed.'], 409);
+        }
+
+        $broadcast->status = 'PROCESSING';
         $broadcast = $this->service->dispatchBroadcast($broadcast->load('createdBy:id,name'));
 
         return response()->json([
