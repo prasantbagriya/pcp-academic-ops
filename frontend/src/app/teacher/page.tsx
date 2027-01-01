@@ -1596,72 +1596,89 @@ export default function TeacherPortalPage() {
                       })}
                     </div>
 
-                    {schedule.daily_pattern.lunch_break_tracking && (
-                      <div
-                        className={`p-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                          !schedule.daily_pattern.lunch_break_tracking.enabled
-                            ? "bg-slate-50 border-slate-200 text-slate-600"
-                            : schedule.daily_pattern.lunch_break_tracking.status === "SHORT_LUNCH" ||
-                              schedule.daily_pattern.lunch_break_tracking.status === "MISSED"
-                            ? "bg-rose-50 border-rose-200 text-rose-900"
-                            : schedule.daily_pattern.lunch_break_tracking.status === "OVERRUN"
-                            ? "bg-amber-50 border-amber-300 text-amber-950"
-                            : "bg-[#99A637]/12 border-[#99A637]/50 text-[#010440]"
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                          <span className="font-bold">Lunch Break Received:</span>
-                          {!schedule.daily_pattern.lunch_break_tracking.enabled ? (
-                            <span>Automatic wing lunch banner OFF (no LUNCH_BREAK slot assigned).</span>
-                          ) : (
-                            <>
-                              <span className="px-1.5 py-0.5 rounded bg-white/80 border border-slate-200 tabular-nums text-[10px] font-bold">
-                                {schedule.daily_pattern.lunch_break_tracking.mode === "SLOT"
-                                  ? "Explicit Slot"
-                                  : "Wing Policy"}
-                              </span>
-                              <span className="tabular-nums">
-                                Scheduled:{" "}
-                                <strong>
-                                  {schedule.daily_pattern.lunch_break_tracking.scheduled_window} (
-                                  {schedule.daily_pattern.lunch_break_tracking.scheduled_minutes}m)
-                                </strong>
-                              </span>
-                              {schedule.daily_pattern.lunch_break_tracking.actual_received_minutes !== null && (
-                                <span className="tabular-nums">
-                                  · Received:{" "}
-                                  <strong>
-                                    {schedule.daily_pattern.lunch_break_tracking.actual_start}–
-                                    {schedule.daily_pattern.lunch_break_tracking.actual_end} (
-                                    {schedule.daily_pattern.lunch_break_tracking.actual_received_minutes}m)
-                                  </strong>
-                                  {schedule.daily_pattern.lunch_break_tracking.is_estimated
-                                    ? " (est.)"
-                                    : ""}
+                    {schedule.daily_pattern.lunch_break_tracking && (() => {
+                      const lb = schedule.daily_pattern.lunch_break_tracking;
+                      const actualRange =
+                        lb.actual_start && lb.actual_end
+                          ? `${lb.actual_start}–${lb.actual_end}`
+                          : null;
+                      const hasActualScan =
+                        lb.actual_received_minutes !== null &&
+                        actualRange !== null &&
+                        !lb.is_estimated;
+                      const showDifferentActual =
+                        lb.actual_received_minutes !== null &&
+                        actualRange !== null &&
+                        (hasActualScan ||
+                          actualRange !== lb.scheduled_window ||
+                          lb.shortfall_minutes > 0 ||
+                          lb.overrun_minutes > 0);
+                      const statusLabel =
+                        lb.status === "RECEIVED_FULL"
+                          ? "Full Break"
+                          : lb.status === "SHORT_LUNCH"
+                          ? "Short Break"
+                          : lb.status === "OVERRUN"
+                          ? "Extra Break"
+                          : lb.status === "MISSED"
+                          ? "Missed"
+                          : lb.status === "SCHEDULED"
+                          ? "Scheduled"
+                          : lb.status.replaceAll("_", " ");
+                      return (
+                        <div
+                          className={`p-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                            !lb.enabled
+                              ? "bg-slate-50 border-slate-200 text-slate-600"
+                              : lb.status === "SHORT_LUNCH" || lb.status === "MISSED"
+                              ? "bg-rose-50 border-rose-200 text-rose-900"
+                              : lb.status === "OVERRUN"
+                              ? "bg-amber-50 border-amber-300 text-amber-950"
+                              : "bg-[#99A637]/12 border-[#99A637]/50 text-[#010440]"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="font-bold">Lunch Break:</span>
+                            {!lb.enabled ? (
+                              <span>Off</span>
+                            ) : (
+                              <>
+                                <span className="tabular-nums font-semibold">
+                                  {lb.scheduled_window} ({lb.scheduled_minutes}m)
+                                </span>
+                                {showDifferentActual ? (
+                                  <span className="tabular-nums text-slate-700">
+                                    · Actual:{" "}
+                                    <strong>
+                                      {actualRange} ({lb.actual_received_minutes}m)
+                                    </strong>
+                                  </span>
+                                ) : lb.is_estimated ? (
+                                  <span className="text-slate-600">· As per timetable</span>
+                                ) : null}
+                              </>
+                            )}
+                          </div>
+                          {lb.enabled && (
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold shrink-0">
+                              {lb.shortfall_minutes > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-rose-100 border border-rose-300 text-rose-800">
+                                  -{lb.shortfall_minutes}m short
                                 </span>
                               )}
-                            </>
+                              {lb.overrun_minutes > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900">
+                                  +{lb.overrun_minutes}m extra
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[#010440]">
+                                {statusLabel}
+                              </span>
+                            </div>
                           )}
                         </div>
-                        {schedule.daily_pattern.lunch_break_tracking.enabled && (
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold shrink-0">
-                            {schedule.daily_pattern.lunch_break_tracking.shortfall_minutes > 0 && (
-                              <span className="px-2 py-0.5 rounded bg-rose-100 border border-rose-300 text-rose-800">
-                                -{schedule.daily_pattern.lunch_break_tracking.shortfall_minutes}m short
-                              </span>
-                            )}
-                            {schedule.daily_pattern.lunch_break_tracking.overrun_minutes > 0 && (
-                              <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900">
-                                +{schedule.daily_pattern.lunch_break_tracking.overrun_minutes}m extra
-                              </span>
-                            )}
-                            <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[#010440]">
-                              {schedule.daily_pattern.lunch_break_tracking.status.replaceAll("_", " ")}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 )}
 
