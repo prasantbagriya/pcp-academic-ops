@@ -194,7 +194,7 @@ final class SecurityAuditFixesRegressionTest extends TestCase
             'home_campus_id' => $this->campus->id,
         ]);
 
-        $date = now('Asia/Kolkata')->toDateString();
+        $date = now('Asia/Kolkata')->addDay()->toDateString();
         $approved = FacultyLeave::query()->create([
             'faculty_id' => $faculty->id,
             'user_id' => $teacherUser->id,
@@ -500,7 +500,7 @@ final class SecurityAuditFixesRegressionTest extends TestCase
             'home_campus_id' => $this->campus->id,
         ]);
 
-        $date = now('Asia/Kolkata')->toDateString();
+        $date = now('Asia/Kolkata')->addDay()->toDateString();
         $targetTask = \App\Models\FacultyDprTask::query()->create([
             'campus_id' => $this->campus->id,
             'credit_campus_id' => $this->campus->id,

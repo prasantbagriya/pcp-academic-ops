@@ -957,9 +957,22 @@ final class FloorMonitoringController extends Controller
             ], 422);
         }
 
-        $substituteId = ($existingNeedsExit && $isFloorManagerOnly)
-            ? $existing->substitute_faculty_id
-            : (isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null);
+        $canAssignSubstitute = $user->isSuperAdmin() || $user->role === UserRole::ADMIN_HEAD || $user->isAcademicHead();
+        $baselineSubstituteId = $existing?->substitute_faculty_id ?? $task->substitute_faculty_id;
+        $requestedSubstituteId = array_key_exists('substitute_faculty_id', $data) && $data['substitute_faculty_id'] !== null && $data['substitute_faculty_id'] !== ''
+            ? (int) $data['substitute_faculty_id']
+            : null;
+        if (! $canAssignSubstitute && $requestedSubstituteId !== null && $requestedSubstituteId !== ($baselineSubstituteId !== null ? (int) $baselineSubstituteId : null)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'SHIFT_ACADEMIC_HEAD_ONLY',
+                'message' => 'Only Academic Head or Super Admin can assign or shift a substitute teacher. Floor Monitoring records physical class IN/OUT times only.',
+            ], 403);
+        }
+
+        $substituteId = ! $canAssignSubstitute
+            ? $baselineSubstituteId
+            : (($existingNeedsExit && $isFloorManagerOnly) ? $existing->substitute_faculty_id : $requestedSubstituteId);
 
         $noCredit = in_array($status, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)
             || $activity === HuiActivity::SELF_STUDY;

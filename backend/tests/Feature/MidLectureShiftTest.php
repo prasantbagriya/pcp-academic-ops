@@ -487,6 +487,7 @@ final class MidLectureShiftTest extends TestCase
 
     public function test_adjust_forward_creates_makeup_slot_shows_coteachers_and_reverses_safely(): void
     {
+        Carbon::setTestNow(Carbon::create(2027, 1, 1, 13, 35, 0, 'Asia/Kolkata'));
         // Primary class 13:30-15:00 shifted from A to B at 13:30.
         $tPrimary = $this->makeTask($this->facA, $this->parc, $this->b1, $this->r101, '13:30', '15:00', 'NEET-P1');
         // B already has shared Doubt Clearing 14:40-16:40 in R102 (20m overlap: 14:40-15:00).
@@ -567,10 +568,26 @@ final class MidLectureShiftTest extends TestCase
         $this->assertSame('17:00:00', substr((string) $extTask->end_time, 0, 8));
         $this->assertSame($this->facB->id, (int) $extTask->faculty_id);
         $this->assertSame(20, (int) $extTask->duration_minutes);
+        $this->assertFalse((bool) $tPrimary->fresh()->has_fac_clash);
+        $this->assertFalse((bool) $tDcB->fresh()->has_fac_clash);
+        $this->assertFalse((bool) $extTask->fresh()->has_fac_clash);
 
         // Reversal cancels (archives) the extension task without deleting it!
         $this->postJson("/api/v1/shifts/{$eventId}/reverse", ['reason' => 'Reverted arrangement'])
             ->assertOk();
         $this->assertSame(ScheduleStatus::CANCELLED, $extTask->fresh()->status);
+
+        // Once the class has ended (15:00 IST), shifting MUST be blocked even for Super Admin.
+        Carbon::setTestNow(Carbon::create(2027, 1, 1, 15, 0, 0, 'Asia/Kolkata'));
+        $this->postJson('/api/v1/shifts/preview', [
+            'primary_dpr_task_id' => $tPrimary->id,
+            'effective_time' => '14:00',
+            'incoming_faculty_id' => $this->facB->id,
+        ])->assertStatus(422);
+        $this->postJson('/api/v1/shifts/execute', [
+            'primary_dpr_task_id' => $tPrimary->id,
+            'effective_time' => '14:00',
+            'incoming_faculty_id' => $this->facB->id,
+        ])->assertStatus(422);
     }
 }

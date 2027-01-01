@@ -114,6 +114,9 @@ final class RoleAccessAndLockTest extends TestCase
             'hui_activity' => HuiActivity::AS_SCHEDULED->value,
         ])->assertStatus(403);
 
+        // Pre-assign substitute via Academic Head / Task setup (Floor Incharge records IN/OUT only).
+        $this->parcTask->update(['substitute_faculty_id' => $this->facB->id]);
+
         // Entry logged within 30m window (at 08:10 for 08:00 start), then Exit logged within 30m after 09:20
         Carbon::setTestNow(Carbon::now('Asia/Kolkata')->setTime(8, 10, 0));
         $this->postJson("/api/v1/floor/dpr-tasks/{$this->parcTask->id}/log", [

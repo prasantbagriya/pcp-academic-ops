@@ -323,6 +323,15 @@ class ComprehensiveOpsAuditAndExportTest extends TestCase
         ]);
 
         Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+        $this->postJson("/api/v1/floor/dpr-tasks/{$facATask->id}/log", [
+            'status' => MonitoringStatus::HELD->value,
+            'hui_activity' => HuiActivity::ARRANGEMENT->value,
+            'substitute_faculty_id' => $this->facB->id,
+            'actual_in_time' => '15:00',
+        ])->assertStatus(403)->assertJsonPath('code', 'SHIFT_ACADEMIC_HEAD_ONLY');
+
+        // Academic Head / Admin Head override still flags overlap if assigned
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
         $floorLogRes = $this->postJson("/api/v1/floor/dpr-tasks/{$facATask->id}/log", [
             'status' => MonitoringStatus::HELD->value,
             'hui_activity' => HuiActivity::ARRANGEMENT->value,

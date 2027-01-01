@@ -356,8 +356,7 @@ final class ClashDetectionService
             ->orderBy('start_time');
         DateFilter::eq($tasksQuery, 'schedule_date', $scheduleDate);
 
-        /** @var Collection<int, FacultyDprTask> $tasks */
-        $tasks = $tasksQuery->get([
+        $taskSelectCols = [
             'id',
             'ocs_slot_id',
             'schedule_date',
@@ -375,7 +374,13 @@ final class ClashDetectionService
             'has_room_clash',
             'has_batch_clash',
             'clash_details',
-        ]);
+        ];
+        if (EffectiveSegmentResolver::hasSchema()) {
+            $taskSelectCols[] = 'has_mid_lecture_shift';
+        }
+
+        /** @var Collection<int, FacultyDprTask> $tasks */
+        $tasks = $tasksQuery->get($taskSelectCols);
 
         $unassignedQuery = OcsSlot::query()
             ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,room_type'])

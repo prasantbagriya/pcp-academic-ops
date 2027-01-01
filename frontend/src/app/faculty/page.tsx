@@ -32,7 +32,7 @@ import {
 } from "@/components/DspTeacherPlansDrawer";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
-import { MidLectureShiftDrawer, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
+import { MidLectureShiftDrawer, isSlotShiftWindowOpen, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import {
   PromptConfirmDialog,
@@ -2000,7 +2000,8 @@ export default function FacultyDprPage() {
                                       <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
                                         Started
                                       </span>
-                                      {(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") && (
+                                      {(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") &&
+                                        isSlotShiftWindowOpen(dpr.schedule_date, t.end_time) && (
                                         <button
                                           type="button"
                                           onClick={() =>

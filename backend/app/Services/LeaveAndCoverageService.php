@@ -479,6 +479,16 @@ final class LeaveAndCoverageService
             ];
         }
 
+        if ($slot->hasStartedInIst()) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'code' => 'SLOT_ALREADY_STARTED',
+                'message' => 'Class has already started. Use Mid-Lecture Teacher Shift while the class is running (not allowed after class ends).',
+            ];
+        }
+
+        $allowClash = false;
         $substituteFaculty->loadMissing(['user.pushSubscriptions', 'campusAssignments']);
         if ($substituteFaculty->user !== null && ! $substituteFaculty->user->is_active) {
             return [
@@ -660,6 +670,16 @@ final class LeaveAndCoverageService
             ];
         }
 
+        if ($task->hasStartedInIst()) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'code' => 'SLOT_ALREADY_STARTED',
+                'message' => 'Class has already started. Use Mid-Lecture Teacher Shift while the class is running (not allowed after class ends).',
+            ];
+        }
+
+        $allowClash = false;
         $substituteFaculty->loadMissing(['user.pushSubscriptions', 'campusAssignments']);
         if ($substituteFaculty->user !== null && ! $substituteFaculty->user->is_active) {
             return [

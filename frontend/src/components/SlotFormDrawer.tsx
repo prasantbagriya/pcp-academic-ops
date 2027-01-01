@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeftRight, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
+import { isSlotShiftWindowOpen } from "@/components/MidLectureShiftDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { getTodayIstYmd, isSlotStartedIst, shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
@@ -2182,6 +2183,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 </span>
                 {editingSlot?.dpr_task_id &&
                   props.onShiftTeacher &&
+                  isSlotShiftWindowOpen(editingTargetDate, editingSlot.end_time) &&
                   (user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") && (
                   <button
                     type="button"

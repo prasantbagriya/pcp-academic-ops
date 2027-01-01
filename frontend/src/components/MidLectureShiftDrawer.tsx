@@ -4,7 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, Clock, RefreshCw } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
+import { getCurrentIstHhmm, getTodayIstYmd } from "@/lib/dateIst";
 import type { ShiftSegmentItem } from "@/lib/types";
+
+export function isSlotShiftWindowOpen(scheduleDate: string, endTime: string): boolean {
+  const today = getTodayIstYmd();
+  if (scheduleDate < today) return false;
+  if (scheduleDate === today && getCurrentIstHhmm() >= endTime.slice(0, 5)) return false;
+  return true;
+}
 
 export interface ShiftTargetSlot {
   dpr_task_id: number;

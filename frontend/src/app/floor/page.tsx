@@ -2325,7 +2325,9 @@ export default function FloorQueuePage() {
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="AS_SCHEDULED">As Scheduled</option>
-                  <option value="ARRANGEMENT">Arrangement (Substitute)</option>
+                  {(canShiftTeacher || Boolean(substituteId)) && (
+                    <option value="ARRANGEMENT">Arrangement (Set by Academic Head)</option>
+                  )}
                   <option value="TEST">Test Duty</option>
                   <option value="SELF_STUDY">Self Study (0 credit)</option>
                   <option value="OTHER">Other Activity</option>
@@ -2333,22 +2335,42 @@ export default function FloorQueuePage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#010440] mb-1">
-                  Substitute (Optional)
+                  {canShiftTeacher ? "Substitute (AH/Admin)" : "Substitute / Shift (Read-Only)"}
                 </label>
-                <select
-                  value={substituteId}
-                  onChange={(e) => setSubstituteId(e.target.value)}
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                >
-                  <option value="">-- None --</option>
-                  {(meta?.faculty || []).map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.faculty_code} — {f.name}
-                    </option>
-                  ))}
-                </select>
+                {canShiftTeacher ? (
+                  <select
+                    value={substituteId}
+                    onChange={(e) => setSubstituteId(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="">-- None --</option>
+                    {(meta?.faculty || []).map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.faculty_code} — {f.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] text-slate-600">
+                    {selectedTask.has_mid_lecture_shift && selectedTask.shift_segments?.length
+                      ? `Shifted: ${selectedTask.shift_segments.map((sg) => `${sg.assigned_faculty_code || "Trim"} ${sg.start_time}–${sg.end_time}`).join(" → ")}`
+                      : substituteId
+                        ? `Assigned: ${(meta?.faculty || []).find((f) => String(f.id) === substituteId)?.faculty_code || selectedTask.scheduled_substitute_code || "Set by AH"}`
+                        : "Handled by Academic Head (Shift)"}
+                  </div>
+                )}
               </div>
             </div>
+            {selectedTask.has_mid_lecture_shift && selectedTask.shift_segments && selectedTask.shift_segments.length > 0 && (
+              <div className="p-2.5 rounded-lg bg-indigo-50 border border-[#3B4FBF]/30 text-[11px] text-[#010440] space-y-0.5">
+                <div className="font-bold text-[#3B4FBF]">Shift Handover Flag (Verify Start & End Time)</div>
+                <div>
+                  {selectedTask.shift_segments
+                    .map((sg) => `${sg.assigned_faculty_code || "Trim/Off"} ${sg.start_time}–${sg.end_time} (${sg.duration_minutes}m)`)
+                    .join(" → ")}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>

@@ -176,7 +176,9 @@ final class MidLectureShiftService
         }
 
         $dateStr = $primaryTask->schedule_date->toDateString();
-        $todayIst = now('Asia/Kolkata')->toDateString();
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $nowMin = EffectiveSegmentResolver::toMinutes($nowIst->format('H:i'));
         $isSuperAdmin = $actor->isSuperAdmin();
 
         if ($primaryTask->status === ScheduleStatus::CANCELLED) {
@@ -185,16 +187,22 @@ final class MidLectureShiftService
         if (in_array(strtoupper((string) $primaryTask->task_type), self::NON_TEACHING_TYPES, true)) {
             return $this->blockedPreview('Break / Self-Reporting slots cannot use Mid-Lecture Teacher Shift.');
         }
-        if ($dateStr < $todayIst && ! $isSuperAdmin) {
-            return $this->blockedPreview('Past closed-day shifts can only be corrected by Super Admin.');
+        $primaryStartMin = EffectiveSegmentResolver::toMinutes((string) $primaryTask->start_time);
+        $primaryEndMin = EffectiveSegmentResolver::toMinutes((string) $primaryTask->end_time);
+        if ($dateStr < $todayIst) {
+            return $this->blockedPreview('Shift allowed only while the class is running. Past ended classes cannot be shifted.');
+        }
+        if ($dateStr === $todayIst && $nowMin >= $primaryEndMin) {
+            return $this->blockedPreview(sprintf(
+                'Shift allowed only while the class is running. This class ended at %s IST.',
+                EffectiveSegmentResolver::toHm((string) $primaryTask->end_time),
+            ));
         }
         $holiday = app(AcademicCalendarService::class)->activeDayOnDate($dateStr, (int) $primaryTask->campus_id);
         if ($holiday !== null && $holiday->blocksOperations() && ! $isSuperAdmin) {
             return $this->blockedPreview("{$dateStr} is marked as {$holiday->day_type} ({$holiday->title}). Shifting is paused on holidays.");
         }
 
-        $primaryStartMin = EffectiveSegmentResolver::toMinutes((string) $primaryTask->start_time);
-        $primaryEndMin = EffectiveSegmentResolver::toMinutes((string) $primaryTask->end_time);
         $rawEff = trim((string) ($input['effective_time'] ?? ''));
         $effMin = preg_match('/^\d{2}:\d{2}/', $rawEff) === 1
             ? EffectiveSegmentResolver::toMinutes($rawEff)

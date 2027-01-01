@@ -229,10 +229,22 @@ final class EccSecurityAuditRegressionTest extends TestCase
             'status' => ScheduleStatus::PUBLISHED->value,
         ]);
 
+        // Pre-assign substitute via Academic Head / Task setup (Floor Incharge cannot freely assign substitutes).
+        $overlapPrior->update(['substitute_faculty_id' => $this->facPirc->id]);
+
         Sanctum::actingAs($this->floorParc, [UserRole::FLOOR_INCHARGE->value]);
 
         // Prior task (08:00-10:00) Entry must be submitted within 30m window (e.g. 08:05)
         Carbon::setTestNow(Carbon::create(2026, 12, 9, 8, 5, 0, 'Asia/Kolkata'));
+
+        // Floor Incharge trying to assign a DIFFERENT substitute must be blocked (403)
+        $this->postJson("/api/v1/floor/dpr-tasks/{$overlapPrior->id}/log", [
+            'status' => MonitoringStatus::HELD->value,
+            'hui_activity' => HuiActivity::ARRANGEMENT->value,
+            'substitute_faculty_id' => $this->facParc->id,
+            'actual_in_time' => '08:00',
+        ])->assertStatus(403);
+
         $this->postJson("/api/v1/floor/dpr-tasks/{$overlapPrior->id}/log", [
             'status' => MonitoringStatus::HELD->value,
             'hui_activity' => HuiActivity::ARRANGEMENT->value,
