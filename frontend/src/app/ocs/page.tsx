@@ -44,6 +44,7 @@ import {
   apiRequest,
   downloadOcsMasterExcel,
   downloadOcsMasterPdf,
+  triggerBlobDownload,
 } from "@/lib/api";
 import {
   getMsUntilNextIstMidnight,
@@ -1007,14 +1008,10 @@ export default function OcsMatrixPage() {
 
   function handleDownloadTextFile() {
     const blob = new Blob([textEditorValue], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = textEditorFilename || `pcp-ocs-set-${textTargetDate || scheduleDate}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    triggerBlobDownload(
+      blob,
+      textEditorFilename || `pcp-ocs-set-${textTargetDate || scheduleDate}.txt`
+    );
   }
 
   async function handleApplyTextSet(options: { dryRun?: boolean; publishAfterSave?: boolean }) {

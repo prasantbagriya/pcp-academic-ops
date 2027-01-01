@@ -1,6 +1,32 @@
 import type { AuthUser } from "./types";
 import { reportRuntimeBug } from "@/support-desk/bugBus";
 
+interface NativeDownloaderBridge {
+  saveBase64File?: (base64Data: string, filename: string, mimeType: string) => void;
+}
+
+function getNativeDownloaderBridge(): NativeDownloaderBridge | null {
+  if (typeof window === "undefined") return null;
+  const bridge = (window as unknown as { PCPNativeDownloader?: NativeDownloaderBridge })
+    .PCPNativeDownloader;
+  return bridge && typeof bridge.saveBase64File === "function" ? bridge : null;
+}
+
+function inferDownloadMimeType(blob: Blob, filename: string): string {
+  const rawType = (blob.type || "").split(";", 1)[0].trim().toLowerCase();
+  if (rawType && rawType !== "application/octet-stream") {
+    return rawType;
+  }
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".xlsx")) {
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  }
+  if (lower.endsWith(".csv")) return "text/csv";
+  if (lower.endsWith(".txt")) return "text/plain";
+  return rawType || "application/octet-stream";
+}
+
 const ENV_API_BASE = process.env.NEXT_PUBLIC_API_URL;
 export const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
 
@@ -167,7 +193,49 @@ export function clearAuthSession(): void {
   window.localStorage.removeItem("pcp_mobile_bio_lock_user_id");
 }
 
-function triggerBlobDownload(blob: Blob, filename: string, revokeMs = 1500): void {
+export function triggerBlobDownload(blob: Blob, filename: string, revokeMs = 1500): void {
+  if (typeof window === "undefined") return;
+  const mimeType = inferDownloadMimeType(blob, filename);
+  const nativeDownloader = getNativeDownloaderBridge();
+  if (nativeDownloader?.saveBase64File) {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      try {
+        const result = typeof reader.result === "string" ? reader.result : "";
+        const commaIdx = result.indexOf(",");
+        const base64Data = commaIdx >= 0 ? result.slice(commaIdx + 1) : "";
+        if (!base64Data) {
+          throw new Error("Empty file payload");
+        }
+        nativeDownloader.saveBase64File?.(base64Data, filename, mimeType);
+      } catch {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), revokeMs);
+      }
+    };
+    reader.readAsDataURL(blob);
+    return;
+  }
+
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (cap?.isNativePlatform?.() && typeof File !== "undefined" && typeof navigator !== "undefined") {
+    try {
+      const file = new File([blob], filename, { type: mimeType });
+      if (navigator.canShare?.({ files: [file] }) && typeof navigator.share === "function") {
+        void navigator.share({ files: [file], title: filename }).catch(() => {});
+        return;
+      }
+    } catch {
+      // fall through to anchor download
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
