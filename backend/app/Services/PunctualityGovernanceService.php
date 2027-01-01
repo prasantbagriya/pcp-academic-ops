@@ -351,7 +351,13 @@ final class PunctualityGovernanceService
 
     public function computeGenuineLateMinutes(FacultyDprTask $task, MonitoringLog $log): int
     {
-        if ($log->teacher_arrived_on_time || $log->status !== MonitoringStatus::HELD || $log->actual_in_time === null) {
+        if (
+            $log->teacher_arrived_on_time
+            || $log->status !== MonitoringStatus::HELD
+            || $log->actual_in_time === null
+            || (bool) ($task->has_mid_lecture_shift ?? false)
+            || (string) $task->source === 'SHIFT_EXTENSION'
+        ) {
             return 0;
         }
 

@@ -572,6 +572,28 @@ final class MidLectureShiftTest extends TestCase
         $this->assertFalse((bool) $tDcB->fresh()->has_fac_clash);
         $this->assertFalse((bool) $extTask->fresh()->has_fac_clash);
 
+        // Shifted & forward make-up tasks must NEVER raise false late flags or auto-late penalties
+        // when Floor Manager logs the shifted teacher's actual entry time (e.g. 15:00 on 14:40-16:40).
+        $govSvc = app(\App\Services\PunctualityGovernanceService::class);
+        $shiftedLog = MonitoringLog::query()->create([
+            'dpr_task_id' => $tDcB->id,
+            'logged_by_user_id' => $this->admin->id,
+            'status' => MonitoringStatus::HELD->value,
+            'actual_in_time' => '15:00:00',
+            'actual_out_time' => '16:40:00',
+            'credit_minutes' => 100,
+        ]);
+        $extLog = MonitoringLog::query()->create([
+            'dpr_task_id' => $extTask->id,
+            'logged_by_user_id' => $this->admin->id,
+            'status' => MonitoringStatus::HELD->value,
+            'actual_in_time' => '16:48:00',
+            'actual_out_time' => '17:00:00',
+            'credit_minutes' => 12,
+        ]);
+        $this->assertSame(0, $govSvc->computeGenuineLateMinutes($tDcB->fresh(), $shiftedLog));
+        $this->assertSame(0, $govSvc->computeGenuineLateMinutes($extTask->fresh(), $extLog));
+
         // Reversal cancels (archives) the extension task without deleting it!
         $this->postJson("/api/v1/shifts/{$eventId}/reverse", ['reason' => 'Reverted arrangement'])
             ->assertOk();

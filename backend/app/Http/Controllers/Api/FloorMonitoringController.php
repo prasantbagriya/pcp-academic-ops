@@ -910,7 +910,8 @@ final class FloorMonitoringController extends Controller
                 : ($task->waiting_arrived_at !== null || (bool) ($existing?->teacher_arrived_on_time ?? false));
         }
 
-        $lateRoomJoinMinutes = ($inTime !== null && $inTime > $schedStartHis)
+        $isShiftedOrExtension = (bool) ($task->has_mid_lecture_shift ?? false) || (string) $task->source === 'SHIFT_EXTENSION';
+        $lateRoomJoinMinutes = (! $isShiftedOrExtension && $inTime !== null && $inTime > $schedStartHis)
             ? max(0, $this->clashService->toMinutes($inTime) - $this->clashService->toMinutes($schedStartHis))
             : 0;
 
