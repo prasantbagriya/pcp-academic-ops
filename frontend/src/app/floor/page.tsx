@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Building2,
   CalendarDays,
   CalendarOff,
@@ -27,6 +28,7 @@ const FloorBuildingOversightView = dynamic(
 );
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import { MidLectureShiftDrawer, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
 import { StaffNoticeInbox } from "@/components/StaffNoticeInbox";
@@ -45,6 +47,7 @@ import type {
   FloorBuildingOversightPayload,
   FloorInchargeWarningItem,
   LeaveScopeType,
+  ShiftSegmentItem,
 } from "@/lib/types";
 
 interface FloorBuilding {
@@ -67,6 +70,7 @@ interface FloorTaskItem {
   faculty_id: number;
   faculty_code: string;
   faculty_name: string;
+  campus_id?: number;
   campus_code: string;
   building_id: number | null;
   building_code: string | null;
@@ -101,6 +105,8 @@ interface FloorTaskItem {
   scheduled_substitute_faculty_id?: number | null;
   scheduled_substitute_code?: string | null;
   scheduled_substitute_name?: string | null;
+  has_mid_lecture_shift?: boolean;
+  shift_segments?: ShiftSegmentItem[];
   missed_escalation?: {
     id: number;
     status: string;
@@ -345,7 +351,9 @@ export default function FloorQueuePage() {
   const [savingLog, setSavingLog] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [shiftTarget, setShiftTarget] = useState<ShiftTargetSlot | null>(null);
   const isSuperHead = Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD");
+  const canShiftTeacher = Boolean(isSuperHead || user?.role === "ACADEMIC_HEAD");
 
   // Weekly Accountability Report state
   const [reportDate, setReportDate] = useState<string>(() => getTodayIstYmd());
@@ -1764,6 +1772,35 @@ export default function FloorQueuePage() {
                             <td className="px-3 py-2 text-right whitespace-nowrap">
                               <div className="inline-flex items-center justify-end gap-1.5">
                                 {renderWaitingChip(t, true)}
+                                {!isHolidayPaused && !t.has_ended && canShiftTeacher && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setShiftTarget({
+                                        dpr_task_id: t.id,
+                                        schedule_date: date,
+                                        campus_id: t.campus_id ?? campusId,
+                                        campus_code: t.campus_code,
+                                        building_code: t.building_code,
+                                        room_no: t.room_no,
+                                        batch_display: t.batch_display,
+                                        subject: t.subject,
+                                        task_type: t.task_type,
+                                        start_time: t.start_time,
+                                        end_time: t.end_time,
+                                        faculty_id: t.faculty_id,
+                                        faculty_code: t.faculty_code,
+                                        faculty_name: t.faculty_name,
+                                        shift_segments: t.shift_segments,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#3B4FBF]/40 text-[#3B4FBF] hover:bg-[#EEF2FF] text-[10px] font-semibold btn-tactile"
+                                    title="Shift teacher mid-lecture and resolve overlapping duties"
+                                  >
+                                    <ArrowLeftRight className="w-3 h-3" />
+                                    Shift
+                                  </button>
+                                )}
                                 {renderTaskActionButton(t, "xs")}
                               </div>
                             </td>
@@ -1857,6 +1894,34 @@ export default function FloorQueuePage() {
 
                         <div className="flex items-center gap-1.5 ml-auto">
                           {renderWaitingChip(t, true)}
+                          {!isHolidayPaused && !t.has_ended && canShiftTeacher && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShiftTarget({
+                                  dpr_task_id: t.id,
+                                  schedule_date: date,
+                                  campus_id: t.campus_id ?? campusId,
+                                  campus_code: t.campus_code,
+                                  building_code: t.building_code,
+                                  room_no: t.room_no,
+                                  batch_display: t.batch_display,
+                                  subject: t.subject,
+                                  task_type: t.task_type,
+                                  start_time: t.start_time,
+                                  end_time: t.end_time,
+                                  faculty_id: t.faculty_id,
+                                  faculty_code: t.faculty_code,
+                                  faculty_name: t.faculty_name,
+                                  shift_segments: t.shift_segments,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/40 text-[#3B4FBF] hover:bg-[#EEF2FF] text-[11px] font-semibold btn-tactile"
+                            >
+                              <ArrowLeftRight className="w-3 h-3" />
+                              Shift
+                            </button>
+                          )}
                           {renderTaskActionButton(t, "sm")}
                         </div>
                       </div>
@@ -2574,6 +2639,15 @@ export default function FloorQueuePage() {
           </div>
         </form>
       </SideDrawer>
+      <MidLectureShiftDrawer
+        open={Boolean(shiftTarget)}
+        target={shiftTarget}
+        onClose={() => setShiftTarget(null)}
+        onShifted={async (msg) => {
+          setBannerMsg(msg);
+          await loadQueue();
+        }}
+      />
     </AppShell>
   );
 }

@@ -40,7 +40,14 @@ final class DutyHoursCalculatorService
         $tasksQuery = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'campus', 'creditCampus'])
             ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
-            ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
+            ->when($facultyId !== null, function ($q) use ($facultyId): void {
+                $q->where(function ($sub) use ($facultyId): void {
+                    $sub->where('faculty_id', $facultyId);
+                    if (EffectiveSegmentResolver::hasSchema()) {
+                        $sub->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $facultyId));
+                    }
+                });
+            })
             ->when(
                 $publishedOnly,
                 fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value),
@@ -48,6 +55,7 @@ final class DutyHoursCalculatorService
             )
             ->orderBy('start_time');
         $allTasks = DateFilter::eq($tasksQuery, 'schedule_date', $scheduleDate)->get();
+        EffectiveSegmentResolver::preloadActiveSegments($allTasks);
 
         /** @var Collection<int, Campus> $campuses */
         $campuses = Campus::query()
@@ -56,7 +64,43 @@ final class DutyHoursCalculatorService
             ->get()
             ->keyBy('id');
 
-        $tasksByFaculty = $allTasks->groupBy('faculty_id');
+        // Also include shifted-in faculty (when task.faculty_id != assigned segment faculty_id).
+        $tasksByFaculty = collect();
+        $hasShiftSchema = EffectiveSegmentResolver::hasSchema();
+        foreach ($allTasks as $t) {
+            if ((bool) ($t->has_mid_lecture_shift ?? false) && $hasShiftSchema) {
+                $segFacIds = [];
+                foreach (EffectiveSegmentResolver::activeSegmentsForTask($t) as $seg) {
+                    if ($seg['assigned_faculty_id'] !== null && ! in_array($seg['segment_kind'], [
+                        \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                        \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                    ], true)) {
+                        $segFacIds[(int) $seg['assigned_faculty_id']] = true;
+                    }
+                }
+                if ($facultyId !== null) {
+                    if (isset($segFacIds[$facultyId])) {
+                        $bucket = $tasksByFaculty->get($facultyId, collect());
+                        $bucket->push($t);
+                        $tasksByFaculty->put($facultyId, $bucket);
+                    }
+                } else {
+                    foreach (array_keys($segFacIds) as $sfid) {
+                        $bucket = $tasksByFaculty->get($sfid, collect());
+                        $bucket->push($t);
+                        $tasksByFaculty->put($sfid, $bucket);
+                    }
+                }
+                continue;
+            }
+            $ownerFid = (int) $t->faculty_id;
+            if ($ownerFid <= 0) {
+                continue;
+            }
+            $bucket = $tasksByFaculty->get($ownerFid, collect());
+            $bucket->push($t);
+            $tasksByFaculty->put($ownerFid, $bucket);
+        }
         $facultyAudits = [];
         $lowDutyList = [];
 
@@ -85,7 +129,7 @@ final class DutyHoursCalculatorService
             }
 
             $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $scheduleDate));
-            $effective = $this->breakService->analyzeDayTasks($tasks, $policy, $scheduleDate);
+            $effective = $this->breakService->analyzeDayTasks($tasks, $policy, $scheduleDate, (int) $facId);
 
             $campusCodes = $tasks->pluck('campus.code')->filter()->unique()->values()->all();
             $creditCampusCodes = $tasks->pluck('creditCampus.code')->filter()->unique()->values()->all();

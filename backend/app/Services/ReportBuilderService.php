@@ -87,6 +87,9 @@ final class ReportBuilderService
                 $fq->where('faculty_id', $facultyId)
                     ->orWhere('substitute_faculty_id', $facultyId)
                     ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $facultyId));
+                if (EffectiveSegmentResolver::hasSchema()) {
+                    $fq->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $facultyId));
+                }
             });
         }
         if ($campusId !== null) {
@@ -94,6 +97,22 @@ final class ReportBuilderService
         }
 
         $tasks = $tasksQuery->get();
+        EffectiveSegmentResolver::preloadActiveSegments($tasks);
+
+        $segmentEodsByTask = collect();
+        if (EffectiveSegmentResolver::hasSchema() && Schema::hasTable('segment_eod_submissions') && $tasks->isNotEmpty()) {
+            $shiftedTaskIds = $tasks
+                ->filter(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false))
+                ->pluck('id')
+                ->all();
+            if ($shiftedTaskIds !== []) {
+                $segmentEodsByTask = \App\Models\SegmentEodSubmission::query()
+                    ->with('faculty:id,faculty_code,name')
+                    ->whereIn('dpr_task_id', $shiftedTaskIds)
+                    ->get()
+                    ->groupBy('dpr_task_id');
+            }
+        }
 
         $taskFacultyIds = $tasks->pluck('faculty_id')->filter()->unique()->values()->all();
         $facultyQuery = Faculty::query()
@@ -202,6 +221,7 @@ final class ReportBuilderService
             objections: $objections,
             notices: $notices,
             approvedLeaves: $approvedLeaves,
+            segmentEodsByTask: $segmentEodsByTask,
         );
 
         $dailyRows = $this->buildDailyAttendanceRows($reportableTasks, $approvedLeavesForDaily, $faculties, $facultyId);
@@ -230,7 +250,7 @@ final class ReportBuilderService
                 )->get()->keyBy(static fn (TeacherDailyEodReport $r): string => "{$r->faculty_id}|{$r->schedule_date->toDateString()}");
             }
         }
-        $eodRows = $this->buildEodCoverageRows($reportableTasks, $eodDailyReportsMap);
+        $eodRows = $this->buildEodCoverageRows($reportableTasks, $eodDailyReportsMap, $segmentEodsByTask);
         $eodLateCount = count(array_filter($eodRows, static fn (array $r): bool => ! empty($r['is_late_submission'])));
         $governanceRows = $this->buildGovernanceRows($objections, $notices);
         $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
@@ -541,22 +561,42 @@ final class ReportBuilderService
         Collection $objections,
         Collection $notices,
         ?Collection $approvedLeaves = null,
+        ?Collection $segmentEodsByTask = null,
     ): array {
-        $tasksByFac = $tasks->groupBy('faculty_id');
+        $tasksByFac = [];
+        $coveredInBySub = [];
+        foreach ($tasks as $t) {
+            if ($t->faculty_id !== null) {
+                $tasksByFac[(int) $t->faculty_id][$t->id] = $t;
+            }
+            $isShifted = (bool) ($t->has_mid_lecture_shift ?? false);
+            if ($isShifted && EffectiveSegmentResolver::hasSchema() && ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)) {
+                foreach (EffectiveSegmentResolver::activeSegmentsForTask($t) as $seg) {
+                    $sfid = $seg['assigned_faculty_id'];
+                    if ($sfid === null || in_array($seg['segment_kind'], [
+                        \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                        \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                    ], true)) {
+                        continue;
+                    }
+                    $tasksByFac[$sfid][$t->id] = $t;
+                    if ($sfid !== (int) $t->faculty_id) {
+                        $coveredInBySub[$sfid][$t->id] = $t;
+                    }
+                }
+            } else {
+                $subFacId = $t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id;
+                if ($subFacId !== null && (int) $subFacId !== (int) $t->faculty_id && ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)) {
+                    $coveredInBySub[(int) $subFacId][$t->id] = $t;
+                }
+            }
+        }
         $objByFac = $objections->groupBy('faculty_id');
         $noticesByFac = $notices->groupBy('faculty_id');
         $leavesByFac = ($approvedLeaves ?? collect())->whereNotNull('faculty_id')->groupBy('faculty_id');
 
-        $coveredInBySub = [];
-        foreach ($tasks as $t) {
-            $subFacId = $t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id;
-            if ($subFacId !== null && (int) $subFacId !== (int) $t->faculty_id && ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)) {
-                $coveredInBySub[(int) $subFacId][] = $t;
-            }
-        }
-
-        return $faculties->map(function (Faculty $f) use ($tasksByFac, $objByFac, $noticesByFac, $leavesByFac, $coveredInBySub): array {
-            $fTasks = $tasksByFac->get($f->id, collect());
+        return $faculties->map(function (Faculty $f) use ($tasksByFac, $objByFac, $noticesByFac, $leavesByFac, $coveredInBySub, $segmentEodsByTask): array {
+            $fTasks = collect(array_values($tasksByFac[$f->id] ?? []));
             $fObjs = $objByFac->get($f->id, collect());
             $fNotices = $noticesByFac->get($f->id, collect());
             /** @var Collection<int, FacultyLeave> $fLeaves */
@@ -565,16 +605,22 @@ final class ReportBuilderService
             $reportableFacTasks = $fTasks->filter(
                 fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
             );
-            $schedMin = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableFacTasks);
+            $hasShiftedForFac = $reportableFacTasks->contains(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false));
+            $schedMin = $hasShiftedForFac
+                ? EffectiveSegmentResolver::scheduledMinutesForTasks($reportableFacTasks, (int) $f->id)
+                : CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableFacTasks);
             $credMin = (int) $reportableFacTasks->sum(
                 fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $f->id)
             );
 
-            $coveredTasks = collect($coveredInBySub[$f->id] ?? []);
+            $coveredTasks = collect(array_values($coveredInBySub[$f->id] ?? []));
             $coveredInCredMin = (int) $coveredTasks->sum(
                 fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $f->id)
             );
-            $credMin += $coveredInCredMin;
+            $unshiftedCoveredCredMin = (int) $coveredTasks
+                ->filter(static fn (FacultyDprTask $t): bool => ! (bool) ($t->has_mid_lecture_shift ?? false))
+                ->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $f->id));
+            $credMin += $unshiftedCoveredCredMin;
 
             $leaveWeightByDate = [];
             $leaveLabels = [];
@@ -609,7 +655,16 @@ final class ReportBuilderService
             }
 
             $heldCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-            $eodCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+            $eodCount = $reportableFacTasks->filter(function (FacultyDprTask $t) use ($f, $segmentEodsByTask): bool {
+                if ((bool) ($t->has_mid_lecture_shift ?? false)) {
+                    $segSubs = $segmentEodsByTask?->get($t->id, collect()) ?? collect();
+
+                    return $segSubs->contains(static fn ($s): bool => (int) $s->faculty_id === (int) $f->id)
+                        || ($t->eodTeachingLog !== null && (int) $t->eodTeachingLog->faculty_id === (int) $f->id);
+                }
+
+                return $t->eodTeachingLog !== null;
+            })->count();
             $clashCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash || (bool) $t->has_batch_clash)->count();
             $openRes = $fObjs->filter(fn (PunctualityObjection $o): bool => $o->status->value === 'PENDING_AH')->count();
             $substitutedOutCount = $reportableFacTasks->filter(
@@ -713,8 +768,12 @@ final class ReportBuilderService
                 'log_status' => $matchedLeave !== null && $t->monitoringLog === null
                     ? 'CHHUTTI'
                     : ($t->monitoringLog?->status?->value ?? 'PENDING'),
-                'scheduled_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                'scheduled_minutes' => ($focusFacultyId !== null && (bool) ($t->has_mid_lecture_shift ?? false))
+                    ? EffectiveSegmentResolver::scheduledMinutesForTasks(collect([$t]), $focusFacultyId)
+                    : CrossWingBreakAnalysisService::taskDurationMinutes($t),
                 'credited_minutes' => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerId),
+                'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
+                'shift_segments' => EffectiveSegmentResolver::serializeSegmentsForTask($t),
                 'has_clash' => $t->has_fac_clash || $t->has_room_clash || (bool) $t->has_batch_clash,
                 'faculty_on_leave' => $matchedLeave !== null,
                 'leave_type' => $matchedLeave?->leave_type,
@@ -971,7 +1030,7 @@ final class ReportBuilderService
         }
 
         foreach ($buckets as $wk => $b) {
-            $buckets[$wk]['scheduled_minutes'] = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks(collect($b['tasks']));
+            $buckets[$wk]['scheduled_minutes'] = EffectiveSegmentResolver::scheduledMinutesForTasks(collect($b['tasks']), $creditOwnerFacultyId);
         }
 
         foreach ($objections as $o) {
@@ -1012,11 +1071,11 @@ final class ReportBuilderService
      * @param  Collection<int, FacultyDprTask>  $tasks
      * @return list<array<string, mixed>>
      */
-    private function buildEodCoverageRows(Collection $tasks, ?Collection $dailyReportsMap = null): array
+    private function buildEodCoverageRows(Collection $tasks, ?Collection $dailyReportsMap = null, ?Collection $segmentEodsByTask = null): array
     {
         return $tasks
             ->filter(fn (FacultyDprTask $t): bool => $t->task_type === 'OFFLINE_CLASS' || $t->eodTeachingLog !== null)
-            ->map(function (FacultyDprTask $t) use ($dailyReportsMap): array {
+            ->map(function (FacultyDprTask $t) use ($dailyReportsMap, $segmentEodsByTask): array {
                 /** @var EodTeachingLog|null $eod */
                 $eod = $t->eodTeachingLog;
                 $dateStr = $t->schedule_date->toDateString();
@@ -1024,6 +1083,9 @@ final class ReportBuilderService
                 $dayReport = $dailyReportsMap?->get("{$t->faculty_id}|{$dateStr}");
                 $isLate = (bool) ($eod?->is_late_submission ?? false) || (bool) ($dayReport?->is_late_submission ?? false);
                 $lateMins = max((int) ($eod?->late_by_minutes ?? 0), (int) ($dayReport?->late_by_minutes ?? 0));
+                $segSubs = (bool) ($t->has_mid_lecture_shift ?? false)
+                    ? ($segmentEodsByTask?->get($t->id, collect()) ?? collect())
+                    : collect();
 
                 return [
                     'task_id' => $t->id,
@@ -1035,7 +1097,7 @@ final class ReportBuilderService
                     'subject' => $t->subject ?? $t->faculty?->subject ?? '—',
                     'task_type' => TaskTypeOption::labelFor($t->task_type),
                     'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
-                    'eod_status' => $eod !== null ? ($eod->eod_status ?: 'COMPLETED') : 'NOT_SUBMITTED',
+                    'eod_status' => $eod !== null ? ($eod->eod_status ?: 'COMPLETED') : ($segSubs->isNotEmpty() ? 'COMPLETED' : 'NOT_SUBMITTED'),
                     'topic_name' => $eod?->topic_name,
                     'lecture_no' => $eod?->lecture_no,
                     'test_name' => $eod?->test_name,
@@ -1047,6 +1109,17 @@ final class ReportBuilderService
                     'submitted_at_label' => $eod?->submitted_at
                         ? $eod->submitted_at->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST'
                         : null,
+                    'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
+                    'shift_segments' => EffectiveSegmentResolver::serializeSegmentsForTask($t),
+                    'segment_eod_submissions' => $segSubs->map(static fn ($s): array => [
+                        'faculty_id' => (int) $s->faculty_id,
+                        'faculty_code' => $s->faculty?->faculty_code,
+                        'faculty_name' => $s->faculty?->name,
+                        'eod_status' => $s->eod_status,
+                        'topic_taught' => $s->topic_taught,
+                        'remarks' => $s->remarks,
+                        'submitted_at' => $s->submitted_at?->toIso8601String(),
+                    ])->values()->all(),
                 ];
             })
             ->values()
@@ -1285,7 +1358,7 @@ final class ReportBuilderService
         }
 
         foreach ($buckets as $pk => $b) {
-            $buckets[$pk]['scheduled_minutes'] = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks(collect($b['tasks']));
+            $buckets[$pk]['scheduled_minutes'] = EffectiveSegmentResolver::scheduledMinutesForTasks(collect($b['tasks']), $creditOwnerFacultyId);
         }
 
         foreach ($objections as $o) {

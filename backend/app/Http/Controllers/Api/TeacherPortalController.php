@@ -153,11 +153,15 @@ final class TeacherPortalController extends Controller
                 $q->where('faculty_id', $faculty->id)
                     ->orWhere('substitute_faculty_id', $faculty->id)
                     ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
+                if (\App\Services\EffectiveSegmentResolver::hasSchema()) {
+                    $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
+                }
             })
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($isTeacherViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
         $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        \App\Services\EffectiveSegmentResolver::preloadActiveSegments($allFetchedTasks);
         $ownTasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
         $tasks = $allFetchedTasks->values();
         $weeklyFreqByTask = \App\Services\WeeklySlotFrequencyService::buildMapForTasks(
@@ -177,12 +181,30 @@ final class TeacherPortalController extends Controller
                 ->groupBy('dpr_task_id');
         }
 
-        $dayAnalysis = $this->breakService->analyzeDayTasks($ownTasks, null, $date);
+        $segmentEodsByTask = collect();
+        if (\App\Services\EffectiveSegmentResolver::hasSchema() && Schema::hasTable('segment_eod_submissions') && $tasks->isNotEmpty()) {
+            $shiftedIds = $tasks
+                ->filter(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false))
+                ->pluck('id')
+                ->all();
+            if ($shiftedIds !== []) {
+                $segmentEodsByTask = \App\Models\SegmentEodSubmission::query()
+                    ->whereIn('dpr_task_id', $shiftedIds)
+                    ->where('faculty_id', $faculty->id)
+                    ->orderByDesc('submitted_at')
+                    ->orderByDesc('id')
+                    ->get()
+                    ->groupBy('dpr_task_id');
+            }
+        }
+
+        $dayAnalysis = $this->breakService->analyzeDayTasks($tasks, null, $date, (int) $faculty->id);
         $analytics = $this->dutyService->buildDailyAnalytics($date, null, $faculty->id, $isTeacherViewer);
         $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
-            $pureMins = $isTeacherViewer
+            $hasAnyShifted = $tasks->contains(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false));
+            $pureMins = ($isTeacherViewer && ! $hasAnyShifted)
                 ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($ownTasks)
                 : (int) ($rawSummary['pure_class_minutes'] ?? $dayAnalysis['active_unique_minutes'] ?? 0);
             $lunchTravelMins = (int) ($dayAnalysis['lunch_travel_minutes'] ?? $rawSummary['lunch_travel_minutes'] ?? 0);
@@ -190,8 +212,16 @@ final class TeacherPortalController extends Controller
             $transitMins = (int) ($dayAnalysis['cross_wing_transit_minutes'] ?? $rawSummary['cross_wing_transit_minutes'] ?? 0);
             $totalDutyMins = $pureMins + $transitMins;
             if ($isTeacherViewer) {
-                $summary['task_count'] = $ownTasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $date))->count();
-                $summary['raw_scheduled_minutes'] = (int) $ownTasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
+                if ($hasAnyShifted) {
+                    $summary['task_count'] = $tasks->filter(
+                        fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $date)
+                            && \App\Services\EffectiveSegmentResolver::taskHasActiveFaculty($t, (int) $faculty->id)
+                    )->count();
+                    $summary['raw_scheduled_minutes'] = $pureMins;
+                } else {
+                    $summary['task_count'] = $ownTasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type, $date))->count();
+                    $summary['raw_scheduled_minutes'] = (int) $ownTasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
+                }
             }
             $summary['pure_class_minutes'] = $pureMins;
             $summary['lunch_travel_minutes'] = $lunchTravelMins;
@@ -314,7 +344,7 @@ final class TeacherPortalController extends Controller
                 'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                 'notices_count' => $noticesCount,
                 'open_notices_count' => $openNoticesCount,
-                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap, $dspSessionsByTask, $weeklyFreqByTask): array {
+                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap, $dspSessionsByTask, $segmentEodsByTask, $weeklyFreqByTask): array {
                     $nowIst = now('Asia/Kolkata');
                     $taskEndAt = Carbon::createFromFormat(
                         'Y-m-d H:i:s',
@@ -405,12 +435,42 @@ final class TeacherPortalController extends Controller
                             'hui_activity' => $t->monitoringLog->hui_activity->value,
                             'actual_in_time' => $t->monitoringLog->effectiveTeacherInTime((string) $t->start_time),
                             'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
-                            'credit_minutes' => $t->monitoringLog->credit_minutes,
+                            'credit_minutes' => (bool) ($t->has_mid_lecture_shift ?? false)
+                                ? \App\Services\EffectiveSegmentResolver::creditMinutesForFacultyTask($t, (int) $faculty->id)
+                                : $t->monitoringLog->credit_minutes,
                             'substitute_faculty_code' => $t->monitoringLog->substituteFaculty?->faculty_code,
                             'substitute_faculty_name' => $t->monitoringLog->substituteFaculty?->name,
                             'remark' => $t->monitoringLog->remark,
                         ] : null,
-                        'eod_teaching_log' => $t->eodTeachingLog,
+                        'eod_teaching_log' => (function () use ($t, $faculty, $segmentEodsByTask): mixed {
+                            $isShiftedTask = (bool) ($t->has_mid_lecture_shift ?? false);
+                            if (! $isShiftedTask) {
+                                return $t->eodTeachingLog;
+                            }
+                            $viewerSegEod = $segmentEodsByTask->get($t->id, collect())->first();
+                            if ($viewerSegEod !== null) {
+                                $isPrimaryOwner = $t->eodTeachingLog !== null && (int) $t->eodTeachingLog->faculty_id === (int) $faculty->id;
+
+                                return [
+                                    'id' => $viewerSegEod->id,
+                                    'dpr_task_id' => $t->id,
+                                    'faculty_id' => (int) $faculty->id,
+                                    'eod_status' => $viewerSegEod->eod_status,
+                                    'topic_name' => $viewerSegEod->topic_taught,
+                                    'lecture_no' => $isPrimaryOwner ? $t->eodTeachingLog->lecture_no : null,
+                                    'test_name' => $isPrimaryOwner ? $t->eodTeachingLog->test_name : null,
+                                    'remarks' => $viewerSegEod->remarks,
+                                    'is_auto_accepted' => true,
+                                    'submitted_at' => $viewerSegEod->submitted_at?->toIso8601String(),
+                                    'saved_as_segment' => true,
+                                ];
+                            }
+                            if ($t->eodTeachingLog !== null && (int) $t->eodTeachingLog->faculty_id !== (int) $faculty->id) {
+                                return null;
+                            }
+
+                            return $t->eodTeachingLog;
+                        })(),
                         'eod_dsp_selection' => (function () use ($dspSessionsByTask, $t): ?array {
                             $rows = $dspSessionsByTask->get($t->id, collect());
                             if ($rows->isEmpty()) {
@@ -452,6 +512,8 @@ final class TeacherPortalController extends Controller
                             ];
                         })(),
                         'dsp_progress' => $isBreakTask ? null : $this->dspService->resolveTargetForTask($t),
+                        'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
+                        'shift_segments' => \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($t),
                         'objections' => $t->objections->map(fn (PunctualityObjection $o): array => $this->serializeObjection($o))->values()->all(),
                     ];
                 })->values()->all(),
@@ -477,7 +539,14 @@ final class TeacherPortalController extends Controller
 
         $tasksQuery = FacultyDprTask::query()
             ->with(['monitoringLog', 'eodTeachingLog'])
-            ->where('faculty_id', $faculty->id)
+            ->where(function ($q) use ($faculty): void {
+                $q->where('faculty_id', $faculty->id)
+                    ->orWhere('substitute_faculty_id', $faculty->id)
+                    ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
+                if (\App\Services\EffectiveSegmentResolver::hasSchema()) {
+                    $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
+                }
+            })
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($isTeacherViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderByDesc('schedule_date')
@@ -486,6 +555,22 @@ final class TeacherPortalController extends Controller
             DateFilter::lte($tasksQuery, 'schedule_date', $todayIst);
         }
         $tasks = $tasksQuery->get();
+        \App\Services\EffectiveSegmentResolver::preloadActiveSegments($tasks);
+
+        $historySegEodsByTask = collect();
+        if (\App\Services\EffectiveSegmentResolver::hasSchema() && Schema::hasTable('segment_eod_submissions') && $tasks->isNotEmpty()) {
+            $shiftedTaskIds = $tasks
+                ->filter(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false))
+                ->pluck('id')
+                ->all();
+            if ($shiftedTaskIds !== []) {
+                $historySegEodsByTask = \App\Models\SegmentEodSubmission::query()
+                    ->whereIn('dpr_task_id', $shiftedTaskIds)
+                    ->where('faculty_id', $faculty->id)
+                    ->get()
+                    ->groupBy('dpr_task_id');
+            }
+        }
 
         $objectionsByDate = PunctualityObjection::query()
             ->where('faculty_id', $faculty->id)
@@ -519,8 +604,46 @@ final class TeacherPortalController extends Controller
             $window = $this->windowService->windowForDate($dateStr);
 
             $heldCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-            $eodDoneCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
-            $scheduledMinutes = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableDayTasks);
+            $eodDoneCount = $reportableDayTasks->filter(function (FacultyDprTask $t) use ($faculty, $historySegEodsByTask): bool {
+                if ((bool) ($t->has_mid_lecture_shift ?? false)) {
+                    return $historySegEodsByTask->has($t->id)
+                        || ($t->eodTeachingLog !== null && (int) $t->eodTeachingLog->faculty_id === (int) $faculty->id);
+                }
+
+                return $t->eodTeachingLog !== null;
+            })->count();
+            $dayHasShifted = $reportableDayTasks->contains(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false));
+            if ($dayHasShifted) {
+                $intervals = [];
+                foreach ($reportableDayTasks as $dt) {
+                    foreach (\App\Services\EffectiveSegmentResolver::activeSegmentsForTask($dt) as $seg) {
+                        if ($seg['assigned_faculty_id'] === null || (int) $seg['assigned_faculty_id'] !== (int) $faculty->id) {
+                            continue;
+                        }
+                        if (in_array($seg['segment_kind'], [
+                            \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                            \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                        ], true)) {
+                            continue;
+                        }
+                        if ($seg['end_min'] > $seg['start_min']) {
+                            $intervals[] = [$seg['start_min'], $seg['end_min']];
+                        }
+                    }
+                }
+                usort($intervals, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+                $merged = [];
+                foreach ($intervals as $iv) {
+                    if ($merged === [] || $iv[0] > $merged[count($merged) - 1][1]) {
+                        $merged[] = $iv;
+                    } else {
+                        $merged[count($merged) - 1][1] = max($merged[count($merged) - 1][1], $iv[1]);
+                    }
+                }
+                $scheduledMinutes = array_reduce($merged, static fn (int $sum, array $iv): int => $sum + ($iv[1] - $iv[0]), 0);
+            } else {
+                $scheduledMinutes = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableDayTasks);
+            }
             $creditMinutes = (int) $reportableDayTasks->sum(
                 fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $faculty->id)
             );
@@ -1116,7 +1239,7 @@ final class TeacherPortalController extends Controller
             $task->loadMissing('monitoringLog');
             $facId = $user->faculty?->id;
             $subFacId = $task->monitoringLog?->substitute_faculty_id ?? $task->substitute_faculty_id;
-            if ($facId === null || ($facId !== $task->faculty_id && $facId !== $subFacId)) {
+            if ($facId === null || ($facId !== $task->faculty_id && $facId !== $subFacId && ! \App\Services\EffectiveSegmentResolver::taskHasActiveFaculty($task, $facId))) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: you can submit EOD topic logs only for your own or assigned coverage classes.',
@@ -1184,6 +1307,36 @@ final class TeacherPortalController extends Controller
         if (Schema::hasColumn('eod_teaching_logs', 'is_late_submission')) {
             $eodPayload['is_late_submission'] = $isLateSubmission || (bool) ($oldEod?->is_late_submission ?? false);
             $eodPayload['late_by_minutes'] = $isLateSubmission ? $lateByMinutes : (int) ($oldEod?->late_by_minutes ?? 0);
+        }
+
+        if ((bool) ($task->has_mid_lecture_shift ?? false) && \App\Services\EffectiveSegmentResolver::hasSchema() && Schema::hasTable('segment_eod_submissions')) {
+            $submitterFacId = $user->faculty?->id ?? $task->faculty_id;
+            $ownSegs = $submitterFacId !== null
+                ? $task->activeSegments()->where('assigned_faculty_id', $submitterFacId)->get()
+                : collect();
+            foreach ($ownSegs as $ownSeg) {
+                \App\Models\SegmentEodSubmission::query()->updateOrCreate(
+                    [
+                        'segment_id' => $ownSeg->id,
+                        'faculty_id' => $submitterFacId,
+                    ],
+                    [
+                        'dpr_task_id' => $task->id,
+                        'eod_status' => $eodStatus,
+                        'topic_taught' => $data['topic_name'] ?? null,
+                        'remarks' => $data['remarks'] ?? null,
+                        'submitted_at' => $now,
+                        'submitted_by_user_id' => $user->id,
+                    ],
+                );
+            }
+            if ($submitterFacId !== null && (int) $submitterFacId !== (int) $task->faculty_id) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Your segment EOD progress was saved separately without overwriting the other teacher\'s entry.',
+                    'data' => ['dpr_task_id' => $task->id, 'eod_status' => $eodStatus, 'saved_as_segment' => true],
+                ]);
+            }
         }
 
         $eodLog = EodTeachingLog::query()->updateOrCreate(
@@ -1340,6 +1493,7 @@ final class TeacherPortalController extends Controller
             $isAssignedFaculty = $task !== null && (
                 $task->faculty_id === $faculty->id
                 || ($subFacId !== null && (int) $subFacId === (int) $faculty->id)
+                || \App\Services\EffectiveSegmentResolver::taskHasActiveFaculty($task, (int) $faculty->id)
             );
             if (! $isAssignedFaculty) {
                 return response()->json([
@@ -1412,6 +1566,30 @@ final class TeacherPortalController extends Controller
                 if ($hasLateEodCol) {
                     $entryPayload['is_late_submission'] = $isLateSubmission || (bool) ($oldEntryLog?->is_late_submission ?? false);
                     $entryPayload['late_by_minutes'] = $isLateSubmission ? $lateByMinutes : (int) ($oldEntryLog?->late_by_minutes ?? 0);
+                }
+                if ((bool) ($entryTask?->has_mid_lecture_shift ?? false) && \App\Services\EffectiveSegmentResolver::hasSchema() && Schema::hasTable('segment_eod_submissions')) {
+                    $ownSegs = $entryTask->activeSegments()->where('assigned_faculty_id', $faculty->id)->get();
+                    foreach ($ownSegs as $ownSeg) {
+                        \App\Models\SegmentEodSubmission::query()->updateOrCreate(
+                            [
+                                'segment_id' => $ownSeg->id,
+                                'faculty_id' => $faculty->id,
+                            ],
+                            [
+                                'dpr_task_id' => $entryTask->id,
+                                'eod_status' => (string) $entry['eod_status'],
+                                'topic_taught' => $entry['topic_name'] ?? null,
+                                'remarks' => $entry['remarks'] ?? null,
+                                'submitted_at' => $now,
+                                'submitted_by_user_id' => $user->id,
+                            ],
+                        );
+                    }
+                    // Preserve primary eod_teaching_logs for the original task owner even if the shifted-in teacher submits first.
+                    $shouldWritePrimaryLog = $entryTask !== null && (int) $entryTask->faculty_id === (int) $faculty->id;
+                    if (! $shouldWritePrimaryLog) {
+                        continue;
+                    }
                 }
                 $savedEntryLog = EodTeachingLog::query()->updateOrCreate(
                     ['dpr_task_id' => (int) $entry['dpr_task_id']],

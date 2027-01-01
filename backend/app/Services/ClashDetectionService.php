@@ -400,10 +400,68 @@ final class ClashDetectionService
         ]);
 
         $items = [];
+        $segKeysByTaskId = [];
+        EffectiveSegmentResolver::preloadActiveSegments($tasks);
         foreach ($tasks as $t) {
             if ($this->monitoringCancelsTask($t)) {
                 continue;
             }
+            if ((bool) ($t->has_mid_lecture_shift ?? false) && EffectiveSegmentResolver::hasSchema()) {
+                // Keep room/batch check whole on the original task (never self-clash between its own segments).
+                $items[] = [
+                    'key' => "dpr:{$t->id}",
+                    'kind' => 'dpr',
+                    'id' => $t->id,
+                    'ocs_slot_id' => $t->ocs_slot_id,
+                    'faculty_id' => null,
+                    'faculty_code' => $t->faculty?->faculty_code,
+                    'campus_id' => $t->campus_id,
+                    'campus_code' => $t->campus?->code,
+                    'building_id' => $t->building_id,
+                    'room_id' => $t->room_id,
+                    'room' => $t->room,
+                    'batch_id' => $t->batch_id,
+                    'batch_display' => $t->batch_display,
+                    'task_type' => $t->task_type,
+                    'start_time' => $this->normalizeHis((string) $t->start_time),
+                    'end_time' => $this->normalizeHis((string) $t->end_time),
+                ];
+
+                foreach (EffectiveSegmentResolver::activeSegmentsForTask($t) as $seg) {
+                    if (
+                        $seg['assigned_faculty_id'] === null
+                        || in_array($seg['segment_kind'], [
+                            \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                            \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                        ], true)
+                    ) {
+                        continue;
+                    }
+                    $segKey = "dpr_seg:{$t->id}:{$seg['segment_order']}";
+                    $segKeysByTaskId[$t->id][] = $segKey;
+                    $items[] = [
+                        'key' => $segKey,
+                        'kind' => 'dpr',
+                        'id' => $t->id,
+                        'ocs_slot_id' => $t->ocs_slot_id,
+                        'faculty_id' => $seg['assigned_faculty_id'],
+                        'faculty_code' => $seg['assigned_faculty_code'] ?? $t->faculty?->faculty_code,
+                        'campus_id' => $t->campus_id,
+                        'campus_code' => $t->campus?->code,
+                        'building_id' => $t->building_id,
+                        'room_id' => null,
+                        'room' => null,
+                        'batch_id' => null,
+                        'batch_display' => null,
+                        'task_type' => $t->task_type,
+                        'start_time' => $seg['start_time'],
+                        'end_time' => $seg['end_time'],
+                    ];
+                }
+
+                continue;
+            }
+
             $effFacultyId = $t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id ?? $t->faculty_id;
             $effFacultyCode = $t->monitoringLog?->substituteFaculty?->faculty_code
                 ?? $t->substituteFaculty?->faculty_code
@@ -458,6 +516,11 @@ final class ClashDetectionService
         foreach ($tasks as $task) {
             $k = "dpr:{$task->id}";
             $fList = $swept['fac'][$k] ?? [];
+            foreach ($segKeysByTaskId[$task->id] ?? [] as $segKey) {
+                if (! empty($swept['fac'][$segKey])) {
+                    $fList = array_merge($fList, $swept['fac'][$segKey]);
+                }
+            }
             $rList = $swept['room'][$k] ?? [];
             $bList = $swept['batch'][$k] ?? [];
             $hasFac = $fList !== [];

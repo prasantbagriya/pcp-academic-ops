@@ -64,14 +64,24 @@ final class TeacherReportPdfService
                 $q->where('faculty_id', $faculty->id)
                     ->orWhere('substitute_faculty_id', $faculty->id)
                     ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
+                if (EffectiveSegmentResolver::hasSchema()) {
+                    $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
+                }
             })
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($teacherSelfView, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
         $allDailyTasks = DateFilter::eq($dailyQuery, 'schedule_date', $resolvedTo)->get();
-        $dailyTasks = $allDailyTasks->where('faculty_id', $faculty->id)->values();
-        $dailyCoveredTasks = $allDailyTasks->where('faculty_id', '!=', $faculty->id)->values();
+        EffectiveSegmentResolver::preloadActiveSegments($allDailyTasks);
+        $dailyTasks = $allDailyTasks->filter(
+            static fn (FacultyDprTask $t): bool => (int) $t->faculty_id === (int) $faculty->id
+                || ((bool) ($t->has_mid_lecture_shift ?? false) && EffectiveSegmentResolver::taskHasActiveFaculty($t, (int) $faculty->id))
+        )->values();
+        $dailyCoveredTasks = $allDailyTasks->reject(
+            static fn (FacultyDprTask $t): bool => (int) $t->faculty_id === (int) $faculty->id
+                || ((bool) ($t->has_mid_lecture_shift ?? false) && EffectiveSegmentResolver::taskHasActiveFaculty($t, (int) $faculty->id))
+        )->values();
         $dailyWeeklyFrequency = WeeklySlotFrequencyService::buildMapForTasks(
             $dailyTasks,
             (int) $faculty->id,
@@ -86,6 +96,9 @@ final class TeacherReportPdfService
                 $q->where('faculty_id', $faculty->id)
                     ->orWhere('substitute_faculty_id', $faculty->id)
                     ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
+                if (EffectiveSegmentResolver::hasSchema()) {
+                    $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
+                }
             })
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -105,7 +118,25 @@ final class TeacherReportPdfService
                 return $t->status === ScheduleStatus::PUBLISHED;
             })
             ->values();
-        $periodTasks = $allPeriodTasks->where('faculty_id', $faculty->id)->values();
+        EffectiveSegmentResolver::preloadActiveSegments($allPeriodTasks);
+        $periodTasks = $allPeriodTasks->filter(
+            static fn (FacultyDprTask $t): bool => (int) $t->faculty_id === (int) $faculty->id
+                || ((bool) ($t->has_mid_lecture_shift ?? false) && EffectiveSegmentResolver::taskHasActiveFaculty($t, (int) $faculty->id))
+        )->values();
+        $periodSegEodsByTask = collect();
+        if (EffectiveSegmentResolver::hasSchema() && Schema::hasTable('segment_eod_submissions') && $periodTasks->isNotEmpty()) {
+            $shiftedPIds = $periodTasks
+                ->filter(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false))
+                ->pluck('id')
+                ->all();
+            if ($shiftedPIds !== []) {
+                $periodSegEodsByTask = \App\Models\SegmentEodSubmission::query()
+                    ->whereIn('dpr_task_id', $shiftedPIds)
+                    ->where('faculty_id', $faculty->id)
+                    ->get()
+                    ->groupBy('dpr_task_id');
+            }
+        }
 
         $leavesMinDate = min($resolvedFrom, $window['week_start'], $resolvedTo);
         $leavesMaxDate = max($resolvedTo, $window['week_end']);
@@ -136,8 +167,15 @@ final class TeacherReportPdfService
         $periodSummary = [
             'tasks_count' => $reportablePeriodTasks->count(),
             'held_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count(),
-            'eod_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count(),
-            'scheduled_hours' => round(CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportablePeriodTasks) / 60, 2),
+            'eod_count' => $reportablePeriodTasks->filter(function (FacultyDprTask $t) use ($faculty, $periodSegEodsByTask): bool {
+                if ((bool) ($t->has_mid_lecture_shift ?? false)) {
+                    return $periodSegEodsByTask->has($t->id)
+                        || ($t->eodTeachingLog !== null && (int) $t->eodTeachingLog->faculty_id === (int) $faculty->id);
+                }
+
+                return $t->eodTeachingLog !== null;
+            })->count(),
+            'scheduled_hours' => round(EffectiveSegmentResolver::scheduledMinutesForTasks($reportablePeriodTasks, (int) $faculty->id) / 60, 2),
             'credited_hours' => round(((int) $reportablePeriodTasks->sum(
                 fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $faculty->id)
             )) / 60, 2),
@@ -149,7 +187,7 @@ final class TeacherReportPdfService
         if (is_array($dailySummary)) {
             // Live Class + tagged Cross-Wing Transfer = Total Duty Time (consistent with Teacher Portal & Admin DPR).
             $pureMins = $resolvedTo > $todayIst
-                ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dailyTasks)
+                ? EffectiveSegmentResolver::scheduledMinutesForTasks($dailyTasks, (int) $faculty->id)
                 : (int) ($dailySummary['pure_class_minutes'] ?? 0);
             $transitMins = (int) ($dailySummary['cross_wing_transit_minutes'] ?? 0);
             $totalDutyMins = $pureMins + $transitMins;
@@ -181,7 +219,12 @@ final class TeacherReportPdfService
 
         $weekTasksQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
-            ->where('faculty_id', $faculty->id)
+            ->where(function ($q) use ($faculty): void {
+                $q->where('faculty_id', $faculty->id);
+                if (EffectiveSegmentResolver::hasSchema()) {
+                    $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
+                }
+            })
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
@@ -200,6 +243,7 @@ final class TeacherReportPdfService
                 return $t->status === ScheduleStatus::PUBLISHED;
             })
             ->values();
+        EffectiveSegmentResolver::preloadActiveSegments($weekTasks);
 
         $weeklyDays = [];
         $cursor = Carbon::createFromFormat('Y-m-d', $window['week_start'], 'Asia/Kolkata');
@@ -212,7 +256,7 @@ final class TeacherReportPdfService
             $creditMins = $dayTasks->sum(
                 fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $faculty->id)
             );
-            $scheduledMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dayTasks);
+            $scheduledMins = EffectiveSegmentResolver::scheduledMinutesForTasks($dayTasks, (int) $faculty->id);
             /** @var FacultyLeave|null $dayLeave */
             $dayLeave = $facultyLeavesByDate->get($dayStr);
 
@@ -239,11 +283,11 @@ final class TeacherReportPdfService
         }
 
         $policy = OperationalPolicy::forDate($resolvedTo);
-        $dayAnalysis = $this->breakService->analyzeDayTasks($dailyTasks, $policy, $resolvedTo);
+        $dayAnalysis = $this->breakService->analyzeDayTasks($dailyTasks, $policy, $resolvedTo, (int) $faculty->id);
         $reportableDailyTasks = $dailyTasks->filter(
             fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
         )->values();
-        $pureDailyMinutes = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableDailyTasks);
+        $pureDailyMinutes = EffectiveSegmentResolver::scheduledMinutesForTasks($reportableDailyTasks, (int) $faculty->id);
         $teacherPattern = [
             'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
             'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,

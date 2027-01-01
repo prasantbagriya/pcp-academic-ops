@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { getTodayIstYmd, isSlotStartedIst, shiftDateYmd } from "@/lib/dateIst";
@@ -44,6 +44,7 @@ export interface SlotFormDrawerProps {
   onRoomBreaksChanged?: () => Promise<void> | void;
   onSaved: (message: string) => Promise<void> | void;
   onRequestDelete?: (slot: OcsSlotItem) => void;
+  onShiftTeacher?: (slot: OcsSlotItem) => void;
 }
 
 const FALLBACK_TASK_TYPES = [
@@ -2175,8 +2176,25 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
           <div className="flex flex-col items-end gap-2">
             {isEditingSlotStarted && (
-              <div className="w-full p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
-                Class already started ({editingTargetDate} · {editingTargetStart.slice(0, 5)} IST). Editing and deleting are locked.
+              <div className="w-full p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Class already started ({editingTargetDate} · {editingTargetStart.slice(0, 5)} IST). Editing and deleting are locked.
+                </span>
+                {editingSlot?.dpr_task_id &&
+                  props.onShiftTeacher &&
+                  (user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      props.onShiftTeacher?.(editingSlot);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+                  >
+                    <ArrowLeftRight className="w-3 h-3" />
+                    Shift Teacher
+                  </button>
+                )}
               </div>
             )}
             {slotFormErr && (

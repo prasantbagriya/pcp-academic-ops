@@ -97,6 +97,23 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/ocs/live-classes', [LiveClassesController::class, 'index'])
             ->middleware('perm:ocs_scheduler,floor_manager,building_incharge,faculty_dpr,reports_all_faculty');
 
+        // Post-Start / Mid-Lecture Teacher Shift & Overlap Displacement Workflow
+        // Viewing shifts is allowed for ops roles; executing/previewing/reversing is strictly Academic Head / Admin Head / Super Admin.
+        Route::prefix('shifts')->group(function (): void {
+            Route::get('/', [\App\Http\Controllers\Api\MidLectureShiftController::class, 'index'])
+                ->middleware('perm:ocs_scheduler,floor_manager,building_incharge,faculty_dpr,reports_all_faculty');
+            Route::get('/available-teachers', [\App\Http\Controllers\Api\MidLectureShiftController::class, 'availableTeachers'])
+                ->middleware('role:ADMIN_HEAD,ACADEMIC_HEAD');
+            Route::post('/preview', [\App\Http\Controllers\Api\MidLectureShiftController::class, 'preview'])
+                ->middleware('role:ADMIN_HEAD,ACADEMIC_HEAD');
+            Route::post('/execute', [\App\Http\Controllers\Api\MidLectureShiftController::class, 'execute'])
+                ->middleware('role:ADMIN_HEAD,ACADEMIC_HEAD');
+            Route::post('/{shiftEvent}/reverse', [\App\Http\Controllers\Api\MidLectureShiftController::class, 'reverse'])
+                ->middleware('role:ADMIN_HEAD,ACADEMIC_HEAD');
+            Route::post('/tasks/{task}/segment-eod', [\App\Http\Controllers\Api\MidLectureShiftController::class, 'submitSegmentEod'])
+                ->middleware('perm:teacher_portal,ocs_scheduler,faculty_dpr');
+        });
+
         // OCS Timetable Scheduler
         Route::middleware('perm:ocs_scheduler,reports_all_faculty,audit_alerts')->group(function (): void {
             Route::get('/ocs/master-pdf', [OcsMatrixController::class, 'masterPdf']);

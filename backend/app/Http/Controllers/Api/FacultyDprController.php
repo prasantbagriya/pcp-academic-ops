@@ -84,12 +84,16 @@ final class FacultyDprController extends Controller
             ->where(function ($q) use ($faculty): void {
                 $q->where('faculty_id', $faculty->id)
                     ->orWhere('substitute_faculty_id', $faculty->id);
+                if (\App\Services\EffectiveSegmentResolver::hasSchema()) {
+                    $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
+                }
             })
             ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->when($isTeacherViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time');
         $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        \App\Services\EffectiveSegmentResolver::preloadActiveSegments($allFetchedTasks);
         $dspTargetByTask = \App\Services\DspTrackingEngineService::resolveActiveLectureMapForTasks($allFetchedTasks);
         $weeklyFreqByTask = \App\Services\WeeklySlotFrequencyService::buildMapForTasks(
             $allFetchedTasks,
@@ -115,7 +119,8 @@ final class FacultyDprController extends Controller
 
         if (is_array($facultyAudit)) {
             $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true))->values();
-            $pureMins = $isTeacherViewer
+            $hasAnyShifted = $allFetchedTasks->contains(static fn (FacultyDprTask $t): bool => (bool) ($t->has_mid_lecture_shift ?? false));
+            $pureMins = ($isTeacherViewer && ! $hasAnyShifted)
                 ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dutyTasks)
                 : (int) ($facultyAudit['pure_class_minutes'] ?? $facultyAudit['effective_duty_minutes'] ?? 0);
             $transitMins = (int) ($facultyAudit['cross_wing_transit_minutes'] ?? 0);
@@ -152,7 +157,8 @@ final class FacultyDprController extends Controller
             $hasHistorical = $t->monitoringLog !== null
                 || $t->eodTeachingLog !== null
                 || (bool) ($t->objections_exists ?? false)
-                || (bool) ($t->dsp_sessions_exists ?? false);
+                || (bool) ($t->dsp_sessions_exists ?? false)
+                || (bool) ($t->has_mid_lecture_shift ?? false);
             $rowLeave = $t->faculty_id !== null && ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
                 ? $this->leaveService->matchLeaveFromMap($leaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
                 : null;
@@ -222,6 +228,8 @@ final class FacultyDprController extends Controller
                 'clash_details' => $t->clash_details,
                 'has_started' => $t->hasStartedInIst($nowIst),
                 'has_historical_records' => $hasHistorical,
+                'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
+                'shift_segments' => \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($t),
                 'monitoring_log' => $t->monitoringLog,
                 'eod_teaching_log' => $t->eodTeachingLog,
                 'dsp_sessions' => $dspSessRows,
@@ -1312,7 +1320,8 @@ final class FacultyDprController extends Controller
             $hasHistorical = $t->monitoringLog !== null
                 || $t->eodTeachingLog !== null
                 || (bool) ($t->objections_exists ?? false)
-                || (bool) ($t->dsp_sessions_exists ?? false);
+                || (bool) ($t->dsp_sessions_exists ?? false)
+                || (bool) ($t->has_mid_lecture_shift ?? false);
             $grouped[$d][] = [
                 'id' => $t->id,
                 'schedule_date' => $d,
@@ -1354,6 +1363,8 @@ final class FacultyDprController extends Controller
                 'clash_details' => $t->clash_details,
                 'has_started' => $t->hasStartedInIst($nowIst),
                 'has_historical_records' => $hasHistorical,
+                'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
+                'shift_segments' => \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($t),
                 'monitoring_log' => $t->monitoringLog,
                 'eod_teaching_log' => $t->eodTeachingLog,
                 'dsp_target' => $dspTargetByTask[(int) $t->id] ?? null,

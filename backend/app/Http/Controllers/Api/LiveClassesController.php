@@ -143,6 +143,7 @@ final class LiveClassesController extends Controller
             ->orderBy('start_time')
             ->orderBy('room_id');
         $allDayTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        \App\Services\EffectiveSegmentResolver::preloadActiveSegments($allDayTasks);
 
         $leaveMap = $this->leaveService->activeLeavesMapForDate($date);
         $dspByTask = DspTrackingEngineService::resolveActiveLectureMapForTasks($allDayTasks);
@@ -231,6 +232,9 @@ final class LiveClassesController extends Controller
                 'actual_in_time' => $log?->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : null,
                 'actual_out_time' => $log?->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null,
                 'dsp_lecture' => $dspByTask[(int) $t->id] ?? null,
+                'dpr_task_id' => (int) $t->id,
+                'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
+                'shift_segments' => \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($t),
             ];
 
             if (isset($wingStats[$cid])) {

@@ -215,7 +215,7 @@ final class CrossWingBreakAnalysisService
      * @param  Collection<int, FacultyDprTask>  $dayTasks
      * @return array<string, mixed>
      */
-    public function analyzeDayTasks(Collection $dayTasks, ?OperationalPolicy $policy = null, ?string $dateYmd = null): array
+    public function analyzeDayTasks(Collection $dayTasks, ?OperationalPolicy $policy = null, ?string $dateYmd = null, ?int $viewerFacultyId = null): array
     {
         $resolvedDate = $dateYmd ?? $dayTasks->first()?->schedule_date?->toDateString();
         $policy ??= ($resolvedDate !== null ? OperationalPolicy::forDate($resolvedDate) : OperationalPolicy::current());
@@ -278,6 +278,34 @@ final class CrossWingBreakAnalysisService
         $wingsOrdered = [];
 
         foreach ($dutyTasks as $task) {
+            if ((bool) ($task->has_mid_lecture_shift ?? false) && EffectiveSegmentResolver::hasSchema()) {
+                $wingCode = $task->campus?->code ?? 'MAIN';
+                foreach (EffectiveSegmentResolver::activeSegmentsForTask($task) as $seg) {
+                    if ($seg['assigned_faculty_id'] === null || in_array($seg['segment_kind'], [
+                        \App\Models\FacultyDprTaskSegment::KIND_SELF_STUDY_REMAINDER,
+                        \App\Models\FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                    ], true)) {
+                        continue;
+                    }
+                    if ($viewerFacultyId !== null && (int) $seg['assigned_faculty_id'] !== $viewerFacultyId) {
+                        continue;
+                    }
+                    if ($seg['end_min'] <= $seg['start_min']) {
+                        continue;
+                    }
+                    $rawMinutes += ($seg['end_min'] - $seg['start_min']);
+                    $segments[] = [
+                        'start' => $seg['start_min'],
+                        'end' => $seg['end_min'],
+                        'type' => $task->task_type,
+                        'priority' => TaskTypeOption::priorityRankFor($task->task_type, $resolvedDate),
+                        'wing' => $wingCode,
+                    ];
+                    $wingsOrdered[] = $wingCode;
+                }
+
+                continue;
+            }
             $s = $this->clashService->toMinutes((string) $task->start_time);
             $e = $this->clashService->toMinutes((string) $task->end_time);
             if ($e <= $s) {
@@ -937,6 +965,10 @@ final class CrossWingBreakAnalysisService
      */
     public static function creditMinutesForFacultyTask(FacultyDprTask $task, ?int $facultyId = null): int
     {
+        if ((bool) ($task->has_mid_lecture_shift ?? false)) {
+            return EffectiveSegmentResolver::creditMinutesForFacultyTask($task, $facultyId);
+        }
+
         $log = $task->monitoringLog;
         if ($log === null) {
             return 0;

@@ -1952,6 +1952,14 @@ export default function TeacherPortalPage() {
                               {t.faculty_on_leave ? ` (On Leave${t.leave_type ? `: ${t.leave_type}` : ""})` : ""}
                             </span>
                           )}
+                          {t.has_mid_lecture_shift && t.shift_segments && t.shift_segments.length > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-indigo-50 border border-[#3B4FBF]/40 text-[10px] font-bold text-[#3B4FBF] tabular-nums">
+                              Shifted:{" "}
+                              {t.shift_segments
+                                .map((sg) => `${sg.assigned_faculty_code || "SS"} ${sg.start_time}–${sg.end_time} (${sg.duration_minutes}m)`)
+                                .join(" → ")}
+                            </span>
+                          )}
                           {t.batch_display || t.short_class_label ? (
                             <span className="text-slate-600">
                               {t.batch_display || t.short_class_label}
@@ -2525,6 +2533,14 @@ export default function TeacherPortalPage() {
                               <span className="px-1.5 py-0.5 rounded bg-[#99A637]/25 border border-[#99A637] text-[10px] font-bold text-[#010440]">
                                 Sub for {t.covering_for_code || t.covering_for_name || "Colleague"}
                                 {t.faculty_on_leave ? " (Leave)" : ""}
+                              </span>
+                            )}
+                            {t.has_mid_lecture_shift && t.shift_segments && t.shift_segments.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-[#3B4FBF]/40 text-[10px] font-bold text-[#3B4FBF] tabular-nums">
+                                Shifted:{" "}
+                                {t.shift_segments
+                                  .map((sg) => `${sg.assigned_faculty_code || "SS"} ${sg.start_time}–${sg.end_time} (${sg.duration_minutes}m)`)
+                                  .join(" → ")}
                               </span>
                             )}
                           </div>

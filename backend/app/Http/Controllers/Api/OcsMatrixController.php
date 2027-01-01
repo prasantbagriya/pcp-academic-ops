@@ -430,6 +430,9 @@ final class OcsMatrixController extends Controller
 
             return [
                 'id' => $s->id,
+                'dpr_task_id' => $linkedDpr?->id,
+                'has_mid_lecture_shift' => (bool) ($linkedDpr?->has_mid_lecture_shift ?? false),
+                'shift_segments' => $linkedDpr ? \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($linkedDpr) : [],
                 'has_started' => $hasStarted,
                 'has_historical_records' => $hasHistorical,
                 'ocs_division_id' => $s->ocs_division_id,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeftRight,
   Building2,
   Clock,
   DoorOpen,
@@ -9,9 +10,11 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
+import { MidLectureShiftDrawer, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard } from "@/lib/useAuthGuard";
+import type { ShiftSegmentItem } from "@/lib/types";
 
 interface LiveWingSummary {
   campus_id: number;
@@ -94,6 +97,9 @@ interface LiveSlotItem {
   actual_in_time: string | null;
   actual_out_time: string | null;
   dsp_lecture?: LiveDspLectureSummary | null;
+  dpr_task_id?: number;
+  has_mid_lecture_shift?: boolean;
+  shift_segments?: ShiftSegmentItem[];
 }
 
 interface FreeRoomItem {
@@ -165,6 +171,11 @@ export default function LiveClassesPage() {
   const [data, setData] = useState<LiveClassesPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [shiftTarget, setShiftTarget] = useState<ShiftTargetSlot | null>(null);
+  const [shiftNotice, setShiftNotice] = useState<string | null>(null);
+  const canShiftTeacher = Boolean(
+    user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD"
+  );
 
   const loadLive = useCallback(async () => {
     if (!user) return;
@@ -866,6 +877,39 @@ export default function LiveClassesPage() {
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">
+                          {s.has_mid_lecture_shift && s.shift_segments && s.shift_segments.length > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 border border-[#3B4FBF]/40 text-[#3B4FBF] font-bold text-[10px]">
+                              Shifted ({s.shift_segments.map((sg) => `${sg.assigned_faculty_code || "SS"} ${sg.duration_minutes}m`).join(" → ")})
+                            </span>
+                          )}
+                          {canShiftTeacher && !s.is_completed_time && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShiftTarget({
+                                  dpr_task_id: s.dpr_task_id ?? s.id,
+                                  schedule_date: data?.date || date,
+                                  campus_id: s.campus_id,
+                                  campus_code: s.campus_code,
+                                  building_code: s.building_code,
+                                  room_no: s.room_no,
+                                  batch_display: s.batch_display,
+                                  subject: s.subject,
+                                  task_type: s.task_type,
+                                  start_time: s.start_time,
+                                  end_time: s.end_time,
+                                  faculty_id: s.faculty_id,
+                                  faculty_code: s.faculty_code,
+                                  faculty_name: s.faculty_name,
+                                  shift_segments: s.shift_segments,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold btn-tactile"
+                            >
+                              <ArrowLeftRight className="w-3 h-3" />
+                              Shift
+                            </button>
+                          )}
                           {s.substitute_faculty_code && (
                             <span className="px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[10px]">
                               Sub: {s.substitute_faculty_code}
@@ -896,7 +940,22 @@ export default function LiveClassesPage() {
             ))}
           </div>
         )}
+        {shiftNotice && (
+          <div className="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#010440] text-white text-xs font-semibold shadow-lg">
+            {shiftNotice}
+          </div>
+        )}
       </div>
+      <MidLectureShiftDrawer
+        open={Boolean(shiftTarget)}
+        target={shiftTarget}
+        onClose={() => setShiftTarget(null)}
+        onShifted={async (msg) => {
+          setShiftNotice(msg);
+          setTimeout(() => setShiftNotice(null), 5000);
+          await loadLive();
+        }}
+      />
     </AppShell>
   );
 }

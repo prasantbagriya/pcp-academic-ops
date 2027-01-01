@@ -46,6 +46,8 @@ final class FacultyDprTask extends Model
         'has_fac_clash',
         'has_room_clash',
         'has_batch_clash',
+        'has_mid_lecture_shift',
+        'active_shift_event_id',
         'clash_details',
         'waiting_arrived_at',
         'waiting_reason',
@@ -67,6 +69,8 @@ final class FacultyDprTask extends Model
             'has_fac_clash' => 'boolean',
             'has_room_clash' => 'boolean',
             'has_batch_clash' => 'boolean',
+            'has_mid_lecture_shift' => 'boolean',
+            'active_shift_event_id' => 'integer',
             'clash_details' => 'array',
         ];
     }
@@ -136,6 +140,33 @@ final class FacultyDprTask extends Model
         return $this->hasMany(DspLectureSession::class, 'dpr_task_id');
     }
 
+    public function segments(): HasMany
+    {
+        return $this->hasMany(FacultyDprTaskSegment::class, 'dpr_task_id')->orderBy('segment_order');
+    }
+
+    public function activeSegments(): HasMany
+    {
+        return $this->hasMany(FacultyDprTaskSegment::class, 'dpr_task_id')
+            ->where('is_active', true)
+            ->orderBy('segment_order');
+    }
+
+    public function activeShiftEvent(): BelongsTo
+    {
+        return $this->belongsTo(SlotShiftEvent::class, 'active_shift_event_id');
+    }
+
+    public function shiftEvents(): HasMany
+    {
+        return $this->hasMany(SlotShiftEvent::class, 'primary_dpr_task_id')->orderByDesc('id');
+    }
+
+    public function segmentEodSubmissions(): HasMany
+    {
+        return $this->hasMany(SegmentEodSubmission::class, 'dpr_task_id');
+    }
+
     public function startAtIst(): ?Carbon
     {
         if ($this->schedule_date === null || empty($this->start_time)) {
@@ -167,14 +198,18 @@ final class FacultyDprTask extends Model
     }
 
     /**
-     * Returns true when the task is referenced by monitoring, EOD, resolution, or syllabus session logs.
+     * Returns true when the task is referenced by monitoring, EOD, resolution, syllabus session, or shift logs.
      */
     public function hasHistoricalRecords(): bool
     {
         return $this->monitoringLog()->exists()
             || $this->eodTeachingLog()->exists()
             || $this->objections()->exists()
-            || (Schema::hasTable('dsp_lecture_sessions') && $this->dspSessions()->exists());
+            || (Schema::hasTable('dsp_lecture_sessions') && $this->dspSessions()->exists())
+            || (bool) ($this->has_mid_lecture_shift ?? false)
+            || (Schema::hasTable('slot_shift_events') && $this->shiftEvents()->exists())
+            || (Schema::hasTable('faculty_dpr_task_segments') && $this->segments()->exists())
+            || (Schema::hasTable('segment_eod_submissions') && $this->segmentEodSubmissions()->exists());
     }
 
     protected function taskType(): Attribute

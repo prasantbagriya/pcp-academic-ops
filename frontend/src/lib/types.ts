@@ -402,6 +402,9 @@ export interface RoomBreakSlotItem {
 
 export interface OcsSlotItem {
   id: number;
+  dpr_task_id?: number | null;
+  has_mid_lecture_shift?: boolean;
+  shift_segments?: ShiftSegmentItem[];
   ocs_division_id: number | null;
   ocs_division_code?: string | null;
   ocs_division_name?: string | null;
@@ -466,6 +469,24 @@ export interface WeeklySlotFrequency {
   week_end: string;
 }
 
+export interface ShiftSegmentItem {
+  id: number | null;
+  segment_order: number;
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  assigned_faculty_id: number | null;
+  assigned_faculty_code: string | null;
+  assigned_faculty_name: string | null;
+  original_faculty_id: number | null;
+  segment_kind: string;
+  outgoing_disposition: string | null;
+  target_dpr_task_id: number | null;
+  source_dpr_task_id: number | null;
+  handover_note: string | null;
+  dsp_subject_mismatch?: boolean;
+}
+
 export interface DprTaskItem {
   id: number;
   ocs_slot_id?: number | null;
@@ -515,6 +536,8 @@ export interface DprTaskItem {
   clash_details: ClashDetails | null;
   has_started?: boolean;
   has_historical_records?: boolean;
+  has_mid_lecture_shift?: boolean;
+  shift_segments?: ShiftSegmentItem[];
   dsp_sessions?: DprTaskDspSession[];
   dsp_target?: {
     plan_id: number;

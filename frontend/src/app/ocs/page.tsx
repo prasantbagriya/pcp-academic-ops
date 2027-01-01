@@ -30,6 +30,7 @@ import { AppShell } from "@/components/AppShell";
 import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import { MidLectureShiftDrawer, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import {
   PromptConfirmDialog,
   type PromptConfirmDialogConfig,
@@ -358,6 +359,7 @@ export default function OcsMatrixPage() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState<OcsSlotItem | null>(null);
+  const [shiftTarget, setShiftTarget] = useState<ShiftTargetSlot | null>(null);
   const [drawerPreset, setDrawerPreset] = useState<{
     divisionId?: number | null;
     campusId?: number | null;
@@ -2962,6 +2964,26 @@ export default function OcsMatrixPage() {
             setQuickDeleteSlot(null);
             setDeleteConfirmOpen(true);
           }}
+          onShiftTeacher={(slot) => {
+            if (!slot.dpr_task_id) return;
+            setShiftTarget({
+              dpr_task_id: slot.dpr_task_id,
+              schedule_date: slot.schedule_date,
+              campus_id: slot.campus_id,
+              campus_code: slot.campus_code,
+              building_code: slot.building_code,
+              room_no: slot.room_no,
+              batch_display: slot.batch_display,
+              subject: slot.subject,
+              task_type: slot.task_type,
+              start_time: slot.start_time,
+              end_time: slot.end_time,
+              faculty_id: slot.faculty_id,
+              faculty_code: slot.faculty_code,
+              faculty_name: slot.faculty_name,
+              shift_segments: slot.shift_segments,
+            });
+          }}
         />
       )}
 
@@ -3878,6 +3900,15 @@ export default function OcsMatrixPage() {
         }}
       />
       <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
+      <MidLectureShiftDrawer
+        open={Boolean(shiftTarget)}
+        target={shiftTarget}
+        onClose={() => setShiftTarget(null)}
+        onShifted={async (msg) => {
+          setStatusBanner({ type: "ok", text: msg });
+          await loadMatrix();
+        }}
+      />
     </AppShell>
   );
 }

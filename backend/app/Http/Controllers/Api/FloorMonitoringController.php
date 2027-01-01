@@ -408,6 +408,7 @@ final class FloorMonitoringController extends Controller
                 ?? RoomFloorResolver::resolve($st->building?->code, $st->room?->room_no)['floor_label'];
             $tasksByBuildingFloor[((int) ($st->building_id ?? 0)).'|'.$stFloor][] = $st;
         }
+        \App\Services\EffectiveSegmentResolver::preloadActiveSegments($filteredTasks);
 
         return response()->json([
             'success' => true,
@@ -558,6 +559,8 @@ final class FloorMonitoringController extends Controller
                             'floor_user_name' => $escalation->floorUser?->name,
                             'created_at' => $escalation->created_at?->toIso8601String(),
                         ] : null,
+                        'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
+                        'shift_segments' => \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($t),
                         'monitoring_log' => $log ? [
                             'id' => $log->id,
                             'status' => $log->status->value,
@@ -567,6 +570,7 @@ final class FloorMonitoringController extends Controller
                             'substitute_faculty_id' => $log->substitute_faculty_id,
                             'substitute_faculty_code' => $log->substituteFaculty?->faculty_code,
                             'credit_minutes' => $log->credit_minutes,
+                            'segment_credits' => \App\Services\EffectiveSegmentResolver::segmentCreditsForTask($t),
                             'remark' => $log->remark,
                             'entry_submitted_at' => $log->entry_submitted_at?->toIso8601String(),
                             'exit_submitted_at' => $log->exit_submitted_at?->toIso8601String(),

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BellRing,
   BookOpenCheck,
   Building2,
@@ -31,6 +32,7 @@ import {
 } from "@/components/DspTeacherPlansDrawer";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import { MidLectureShiftDrawer, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import {
   PromptConfirmDialog,
@@ -166,6 +168,7 @@ export default function FacultyDprPage() {
   const [subBusyId, setSubBusyId] = useState<number | null>(null);
   const [promptDialog, setPromptDialog] = useState<PromptConfirmDialogConfig | null>(null);
   const [applyLeaveOpen, setApplyLeaveOpen] = useState(false);
+  const [shiftTarget, setShiftTarget] = useState<ShiftTargetSlot | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -1993,9 +1996,40 @@ export default function FacultyDprPage() {
                                     </button>
                                   )}
                                   {hasRoleForSlot && slotStarted && (
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
-                                      Started
-                                    </span>
+                                    <div className="inline-flex items-center gap-1">
+                                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                                        Started
+                                      </span>
+                                      {(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setShiftTarget({
+                                              dpr_task_id: t.id,
+                                              schedule_date: dpr.schedule_date,
+                                              campus_id: t.campus_id ?? dpr.faculty.home_campus_id ?? 0,
+                                              campus_code: t.campus_code,
+                                              building_code: t.building_code,
+                                              room_no: t.room_no,
+                                              batch_display: t.batch_display,
+                                              subject: t.subject,
+                                              task_type: t.task_type,
+                                              start_time: t.start_time,
+                                              end_time: t.end_time,
+                                              faculty_id: t.faculty_id ?? dpr.faculty.id,
+                                              faculty_code: t.faculty_code ?? dpr.faculty.faculty_code,
+                                              faculty_name: t.faculty_name ?? dpr.faculty.name,
+                                              shift_segments: t.shift_segments,
+                                            })
+                                          }
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold btn-tactile"
+                                          title="Shift teacher mid-lecture and recalculate duty timings (Academic Head / Super Admin only)"
+                                        >
+                                          <ArrowLeftRight className="w-3 h-3" />
+                                          Shift Teacher
+                                        </button>
+                                      )}
+                                    </div>
                                   )}
                                 </div>
                               </td>
@@ -2718,6 +2752,15 @@ export default function FacultyDprPage() {
         }}
       />
       <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
+      <MidLectureShiftDrawer
+        open={Boolean(shiftTarget)}
+        target={shiftTarget}
+        onClose={() => setShiftTarget(null)}
+        onShifted={async (msg) => {
+          setFormMsg(msg);
+          await loadDpr();
+        }}
+      />
     </AppShell>
   );
 }
