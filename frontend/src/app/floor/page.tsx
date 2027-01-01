@@ -28,7 +28,7 @@ const FloorBuildingOversightView = dynamic(
 );
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
-import { MidLectureShiftDrawer, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
+import { MidLectureShiftDrawer, isSlotShiftWindowOpen, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
 import { StaffNoticeInbox } from "@/components/StaffNoticeInbox";
@@ -1772,7 +1772,7 @@ export default function FloorQueuePage() {
                             <td className="px-3 py-2 text-right whitespace-nowrap">
                               <div className="inline-flex items-center justify-end gap-1.5">
                                 {renderWaitingChip(t, true)}
-                                {!isHolidayPaused && !t.has_ended && canShiftTeacher && (
+                                {!isHolidayPaused && !t.has_ended && canShiftTeacher && isSlotShiftWindowOpen(date, t.end_time, t.start_time) && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1894,7 +1894,7 @@ export default function FloorQueuePage() {
 
                         <div className="flex items-center gap-1.5 ml-auto">
                           {renderWaitingChip(t, true)}
-                          {!isHolidayPaused && !t.has_ended && canShiftTeacher && (
+                          {!isHolidayPaused && !t.has_ended && canShiftTeacher && isSlotShiftWindowOpen(date, t.end_time, t.start_time) && (
                             <button
                               type="button"
                               onClick={() =>
@@ -2325,8 +2325,8 @@ export default function FloorQueuePage() {
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="AS_SCHEDULED">As Scheduled</option>
-                  {(canShiftTeacher || Boolean(substituteId)) && (
-                    <option value="ARRANGEMENT">Arrangement (Set by Academic Head)</option>
+                  {Boolean(substituteId) && (
+                    <option value="ARRANGEMENT">Arrangement (Set via Shift / Pre-Class)</option>
                   )}
                   <option value="TEST">Test Duty</option>
                   <option value="SELF_STUDY">Self Study (0 credit)</option>
@@ -2335,30 +2335,15 @@ export default function FloorQueuePage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#010440] mb-1">
-                  {canShiftTeacher ? "Substitute (AH/Admin)" : "Substitute / Shift (Read-Only)"}
+                  Substitute / Shift (Read-Only)
                 </label>
-                {canShiftTeacher ? (
-                  <select
-                    value={substituteId}
-                    onChange={(e) => setSubstituteId(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    <option value="">-- None --</option>
-                    {(meta?.faculty || []).map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.faculty_code} — {f.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] text-slate-600">
-                    {selectedTask.has_mid_lecture_shift && selectedTask.shift_segments?.length
-                      ? `Shifted: ${selectedTask.shift_segments.map((sg) => `${sg.assigned_faculty_code || "Trim"} ${sg.start_time}–${sg.end_time}`).join(" → ")}`
-                      : substituteId
-                        ? `Assigned: ${(meta?.faculty || []).find((f) => String(f.id) === substituteId)?.faculty_code || selectedTask.scheduled_substitute_code || "Set by AH"}`
-                        : "Handled by Academic Head (Shift)"}
-                  </div>
-                )}
+                <div className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] text-slate-600">
+                  {selectedTask.has_mid_lecture_shift && selectedTask.shift_segments?.length
+                    ? `Shifted: ${selectedTask.shift_segments.map((sg) => `${sg.assigned_faculty_code || "Trim"} ${sg.start_time}–${sg.end_time}`).join(" → ")}`
+                    : substituteId
+                      ? `Assigned: ${(meta?.faculty || []).find((f) => String(f.id) === substituteId)?.faculty_code || selectedTask.scheduled_substitute_code || "Pre-assigned"}`
+                      : "Use Shift button while class runs"}
+                </div>
               </div>
             </div>
             {selectedTask.has_mid_lecture_shift && selectedTask.shift_segments && selectedTask.shift_segments.length > 0 && (

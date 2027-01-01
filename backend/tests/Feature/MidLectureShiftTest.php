@@ -577,6 +577,14 @@ final class MidLectureShiftTest extends TestCase
             ->assertOk();
         $this->assertSame(ScheduleStatus::CANCELLED, $extTask->fresh()->status);
 
+        // Before the class starts (13:29 IST), shifting MUST be blocked (use Edit / Pre-Class Substitute).
+        Carbon::setTestNow(Carbon::create(2027, 1, 1, 13, 29, 0, 'Asia/Kolkata'));
+        $this->postJson('/api/v1/shifts/preview', [
+            'primary_dpr_task_id' => $tPrimary->id,
+            'effective_time' => '13:30',
+            'incoming_faculty_id' => $this->facB->id,
+        ])->assertStatus(422);
+
         // Once the class has ended (15:00 IST), shifting MUST be blocked even for Super Admin.
         Carbon::setTestNow(Carbon::create(2027, 1, 1, 15, 0, 0, 'Asia/Kolkata'));
         $this->postJson('/api/v1/shifts/preview', [

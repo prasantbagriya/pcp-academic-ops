@@ -2001,7 +2001,7 @@ export default function FacultyDprPage() {
                                         Started
                                       </span>
                                       {(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") &&
-                                        isSlotShiftWindowOpen(dpr.schedule_date, t.end_time) && (
+                                        isSlotShiftWindowOpen(dpr.schedule_date, t.end_time, t.start_time) && (
                                         <button
                                           type="button"
                                           onClick={() =>

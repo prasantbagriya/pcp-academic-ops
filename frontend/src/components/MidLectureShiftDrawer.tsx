@@ -7,10 +7,12 @@ import { ApiError, apiRequest } from "@/lib/api";
 import { getCurrentIstHhmm, getTodayIstYmd } from "@/lib/dateIst";
 import type { ShiftSegmentItem } from "@/lib/types";
 
-export function isSlotShiftWindowOpen(scheduleDate: string, endTime: string): boolean {
+export function isSlotShiftWindowOpen(scheduleDate: string, endTime: string, startTime?: string): boolean {
   const today = getTodayIstYmd();
-  if (scheduleDate < today) return false;
-  if (scheduleDate === today && getCurrentIstHhmm() >= endTime.slice(0, 5)) return false;
+  if (scheduleDate !== today) return false;
+  const nowHm = getCurrentIstHhmm();
+  if (startTime && nowHm < startTime.slice(0, 5)) return false;
+  if (nowHm >= endTime.slice(0, 5)) return false;
   return true;
 }
 

@@ -2183,7 +2183,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 </span>
                 {editingSlot?.dpr_task_id &&
                   props.onShiftTeacher &&
-                  isSlotShiftWindowOpen(editingTargetDate, editingSlot.end_time) &&
+                  isSlotShiftWindowOpen(editingTargetDate, editingSlot.end_time, editingSlot.start_time) &&
                   (user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") && (
                   <button
                     type="button"

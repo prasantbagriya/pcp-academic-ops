@@ -192,7 +192,16 @@ final class MidLectureShiftService
         if ($dateStr < $todayIst) {
             return $this->blockedPreview('Shift allowed only while the class is running. Past ended classes cannot be shifted.');
         }
-        if ($dateStr === $todayIst && $nowMin >= $primaryEndMin) {
+        if ($dateStr > $todayIst) {
+            return $this->blockedPreview('Shift allowed only while the class is running. Use Edit or Pre-Class Substitute before the class starts.');
+        }
+        if ($nowMin < $primaryStartMin) {
+            return $this->blockedPreview(sprintf(
+                'Shift allowed only while the class is running. This class starts at %s IST — use Edit or Pre-Class Substitute before start.',
+                EffectiveSegmentResolver::toHm((string) $primaryTask->start_time),
+            ));
+        }
+        if ($nowMin >= $primaryEndMin) {
             return $this->blockedPreview(sprintf(
                 'Shift allowed only while the class is running. This class ended at %s IST.',
                 EffectiveSegmentResolver::toHm((string) $primaryTask->end_time),

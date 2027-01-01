@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
-import { MidLectureShiftDrawer, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
+import { MidLectureShiftDrawer, isSlotShiftWindowOpen, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard } from "@/lib/useAuthGuard";
@@ -882,7 +882,7 @@ export default function LiveClassesPage() {
                               Shifted ({s.shift_segments.map((sg) => `${sg.assigned_faculty_code || "SS"} ${sg.duration_minutes}m`).join(" → ")})
                             </span>
                           )}
-                          {canShiftTeacher && !s.is_completed_time && (
+                          {canShiftTeacher && !s.is_completed_time && isSlotShiftWindowOpen(data?.date || date, s.end_time, s.start_time) && (
                             <button
                               type="button"
                               onClick={() =>
