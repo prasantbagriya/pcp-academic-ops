@@ -58,7 +58,15 @@ final class AnalyticsController extends Controller
         $analytics = $this->dutyService->buildDailyAnalytics($date, $effectiveCampusId);
 
         $clashesQuery = FacultyDprTask::query()
-            ->with(['faculty', 'campus', 'building', 'room'])
+            ->with([
+                'faculty',
+                'substituteFaculty:id,faculty_code,name',
+                'campus',
+                'building',
+                'room',
+                'monitoringLog.substituteFaculty:id,faculty_code,name',
+                'monitoringLog.logger:id,name',
+            ])
             ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->where(function ($q): void {
                 $q->where('has_fac_clash', true)
@@ -66,24 +74,112 @@ final class AnalyticsController extends Controller
                     ->orWhere('has_batch_clash', true);
             })
             ->orderBy('start_time');
-        $clashes = DateFilter::eq($clashesQuery, 'schedule_date', $date)
-            ->get()
-            ->map(fn (FacultyDprTask $t): array => [
-                'task_id' => $t->id,
-                'faculty_code' => $t->faculty?->faculty_code,
-                'faculty_name' => $t->faculty?->name,
-                'emp_code' => $t->faculty?->emp_code,
-                'campus_code' => $t->campus?->code,
-                'building_code' => $t->building?->code,
-                'room_no' => $t->room?->room_no,
-                'batch_display' => $t->batch_display,
-                'task_type' => $t->task_type,
-                'time' => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5),
-                'has_fac_clash' => $t->has_fac_clash,
-                'has_room_clash' => $t->has_room_clash,
-                'has_batch_clash' => (bool) $t->has_batch_clash,
-                'clash_details' => $t->clash_details,
-            ])
+        $clashTasks = DateFilter::eq($clashesQuery, 'schedule_date', $date)->get();
+
+        $peerTaskIds = [];
+        foreach ($clashTasks as $ct) {
+            $details = is_array($ct->clash_details) ? $ct->clash_details : [];
+            foreach (['faculty_clashes', 'room_clashes', 'batch_clashes'] as $bucket) {
+                foreach (($details[$bucket] ?? []) as $item) {
+                    $pid = isset($item['with_task_id']) ? (int) $item['with_task_id'] : 0;
+                    if ($pid > 0) {
+                        $peerTaskIds[$pid] = $pid;
+                    }
+                }
+            }
+        }
+
+        $peerTasks = $peerTaskIds !== []
+            ? FacultyDprTask::query()
+                ->with([
+                    'faculty:id,faculty_code,name',
+                    'substituteFaculty:id,faculty_code,name',
+                    'campus:id,code',
+                    'room:id,room_no',
+                    'monitoringLog.substituteFaculty:id,faculty_code,name',
+                    'monitoringLog.logger:id,name',
+                ])
+                ->whereIn('id', array_values($peerTaskIds))
+                ->get()
+                ->keyBy('id')
+            : collect();
+
+        $clashes = $clashTasks
+            ->map(function (FacultyDprTask $t) use ($peerTasks, $wingCampusId): array {
+                $details = is_array($t->clash_details) ? $t->clash_details : [];
+                $reasons = [];
+                $ownCode = $t->faculty?->faculty_code ?: 'Faculty';
+                $ownSub = $t->monitoringLog?->substituteFaculty ?? $t->substituteFaculty;
+                $ownLoggedBy = $t->monitoringLog?->logger?->name;
+
+                foreach (($details['faculty_clashes'] ?? []) as $item) {
+                    $peer = isset($item['with_task_id']) ? $peerTasks->get((int) $item['with_task_id']) : null;
+                    $ov = (int) ($item['overlap_minutes'] ?? 0);
+                    $ovText = $ov > 0 ? " ({$ov}m overlap)" : '';
+                    $peerTime = (string) ($item['time'] ?? ($peer ? substr((string) $peer->start_time, 0, 5).'-'.substr((string) $peer->end_time, 0, 5) : ''));
+                    $peerType = (string) ($item['task_type'] ?? $peer?->task_type ?? 'slot');
+                    $isCrossWing = $wingCampusId !== null && $peer !== null && (int) $peer->campus_id !== $wingCampusId;
+                    $peerLoc = $isCrossWing
+                        ? 'other wing'
+                        : collect([$peer?->campus?->code ?? ($item['campus_code'] ?? null), $peer?->room?->room_no])->filter()->implode(' ');
+                    $locText = $peerLoc !== '' ? " @ {$peerLoc}" : '';
+
+                    if ($peer !== null && $ownSub !== null && (int) $peer->faculty_id === (int) $ownSub->id) {
+                        $byText = $ownLoggedBy ? " (logged by {$ownLoggedBy})" : '';
+                        $reasons[] = "Substitute {$ownSub->faculty_code} ({$ownSub->name}){$byText} already has {$peerType} {$peerTime}{$locText}{$ovText}";
+                    } elseif ($peer !== null && ((int) ($peer->monitoringLog?->substitute_faculty_id ?? $peer->substitute_faculty_id) === (int) $t->faculty_id)) {
+                        $peerSubBy = $peer->monitoringLog?->logger?->name;
+                        $byText = $peerSubBy ? " by {$peerSubBy}" : '';
+                        $peerFac = $peer->faculty?->faculty_code ?: 'another teacher';
+                        $reasons[] = "{$ownCode} marked as substitute for {$peerFac}'s {$peerType} {$peerTime}{$locText}{$byText}{$ovText}";
+                    } else {
+                        $reasons[] = "{$ownCode} overlaps with {$peerType} {$peerTime}{$locText}{$ovText}";
+                    }
+                }
+
+                foreach (($details['room_clashes'] ?? []) as $item) {
+                    $peer = isset($item['with_task_id']) ? $peerTasks->get((int) $item['with_task_id']) : null;
+                    $ov = (int) ($item['overlap_minutes'] ?? 0);
+                    $ovText = $ov > 0 ? " ({$ov}m overlap)" : '';
+                    $peerTime = (string) ($item['time'] ?? ($peer ? substr((string) $peer->start_time, 0, 5).'-'.substr((string) $peer->end_time, 0, 5) : ''));
+                    $peerFac = $peer?->faculty?->faculty_code ?: 'another teacher';
+                    $peerType = (string) ($item['task_type'] ?? $peer?->task_type ?? 'slot');
+                    $roomLbl = $t->room?->room_no ?: 'Room';
+                    $reasons[] = "{$roomLbl} overlaps with {$peerFac} ({$peerType}, {$peerTime}){$ovText}";
+                }
+
+                foreach (($details['batch_clashes'] ?? []) as $item) {
+                    $peer = isset($item['with_task_id']) ? $peerTasks->get((int) $item['with_task_id']) : null;
+                    $ov = (int) ($item['overlap_minutes'] ?? 0);
+                    $ovText = $ov > 0 ? " ({$ov}m overlap)" : '';
+                    $peerTime = (string) ($item['time'] ?? ($peer ? substr((string) $peer->start_time, 0, 5).'-'.substr((string) $peer->end_time, 0, 5) : ''));
+                    $peerFac = $peer?->faculty?->faculty_code ?: 'another teacher';
+                    $batchLbl = $t->batch_display ?: 'Batch';
+                    $reasons[] = "{$batchLbl} overlaps with {$peerFac} ({$peerTime}){$ovText}";
+                }
+
+                $reasons = array_values(array_unique(array_filter($reasons)));
+                $reasonText = $reasons !== [] ? implode(' · ', $reasons) : 'Time overlap detected';
+
+                return [
+                    'task_id' => $t->id,
+                    'faculty_code' => $t->faculty?->faculty_code,
+                    'faculty_name' => $t->faculty?->name,
+                    'emp_code' => $t->faculty?->emp_code,
+                    'campus_code' => $t->campus?->code,
+                    'building_code' => $t->building?->code,
+                    'room_no' => $t->room?->room_no,
+                    'batch_display' => $t->batch_display,
+                    'task_type' => $t->task_type,
+                    'time' => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5),
+                    'has_fac_clash' => $t->has_fac_clash,
+                    'has_room_clash' => $t->has_room_clash,
+                    'has_batch_clash' => (bool) $t->has_batch_clash,
+                    'clash_details' => $t->clash_details,
+                    'clash_reason' => $reasonText,
+                    'clash_reasons' => $reasons,
+                ];
+            })
             ->values()
             ->all();
 

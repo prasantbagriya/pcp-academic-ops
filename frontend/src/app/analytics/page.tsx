@@ -67,6 +67,9 @@ interface DailyAnalytics {
     time: string;
     has_fac_clash: boolean;
     has_room_clash: boolean;
+    has_batch_clash?: boolean;
+    clash_reason?: string;
+    clash_reasons?: string[];
   }>;
 }
 
@@ -467,6 +470,7 @@ export default function AnalyticsPage() {
                     <th className="px-3 py-2 whitespace-nowrap">Task Type</th>
                     <th className="px-3 py-2 whitespace-nowrap">Time</th>
                     <th className="px-3 py-2 whitespace-nowrap">Clash</th>
+                    <th className="px-3 py-2">Reason</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/45">
@@ -500,20 +504,23 @@ export default function AnalyticsPage() {
                       <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap">{c.time}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[11px] whitespace-nowrap">
-                          {c.has_fac_clash && c.has_room_clash
-                            ? "FAC + ROOM"
-                            : c.has_fac_clash
-                            ? "FAC CLASH"
-                            : c.has_room_clash
-                            ? "ROOM CLASH"
-                            : "BATCH CLASH"}
+                          {[
+                            c.has_fac_clash ? "FAC" : null,
+                            c.has_room_clash ? "ROOM" : null,
+                            c.has_batch_clash ? "BATCH" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" + ") || "CLASH"}
                         </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-[11px] text-slate-700 leading-snug max-w-[340px]">
+                        {c.clash_reason || "Time overlap detected"}
                       </td>
                     </tr>
                   ))}
                   {analytics.clashes.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500">
+                      <td colSpan={7} className="py-8 text-center text-slate-500">
                         Zero clashes detected on {date}.
                       </td>
                     </tr>
