@@ -484,4 +484,93 @@ final class MidLectureShiftTest extends TestCase
         $this->assertSame(0, EffectiveSegmentResolver::creditMinutesForFacultyTask($freshTask, $this->facA->id));
         $this->assertSame(0, EffectiveSegmentResolver::creditMinutesForFacultyTask($freshTask, $this->facB->id));
     }
+
+    public function test_adjust_forward_creates_makeup_slot_shows_coteachers_and_reverses_safely(): void
+    {
+        // Primary class 13:30-15:00 shifted from A to B at 13:30.
+        $tPrimary = $this->makeTask($this->facA, $this->parc, $this->b1, $this->r101, '13:30', '15:00', 'NEET-P1');
+        // B already has shared Doubt Clearing 14:40-16:40 in R102 (20m overlap: 14:40-15:00).
+        $tDcB = FacultyDprTask::query()->create([
+            'schedule_date' => '2027-01-01',
+            'faculty_id' => $this->facB->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b1->id,
+            'room_id' => $this->r102->id,
+            'batch_display' => 'Offline Doubt Clearing',
+            'subject' => 'Physics',
+            'task_type' => TaskType::DOUBT_CLEARING->value,
+            'start_time' => '14:40:00',
+            'end_time' => '16:40:00',
+            'duration_minutes' => 120,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+        // Co-teacher C is already covering the same R102 Doubt Clearing room.
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2027-01-01',
+            'faculty_id' => $this->facC->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b1->id,
+            'room_id' => $this->r102->id,
+            'batch_display' => 'Offline Doubt Clearing',
+            'subject' => 'Maths',
+            'task_type' => TaskType::DOUBT_CLEARING->value,
+            'start_time' => '14:10:00',
+            'end_time' => '17:00:00',
+            'duration_minutes' => 170,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        Sanctum::actingAs($this->admin);
+        $preview = $this->postJson('/api/v1/shifts/preview', [
+            'primary_dpr_task_id' => $tPrimary->id,
+            'effective_time' => '13:30',
+            'incoming_faculty_id' => $this->facB->id,
+            'reason_code' => 'ADMIN_REASSIGNMENT',
+            'displacements' => [
+                [
+                    'dpr_task_id' => $tDcB->id,
+                    'handoff_mode' => 'OVERLAP_ONLY',
+                    'resolution' => 'ADJUST_FORWARD',
+                ],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('data.ready_to_execute', true)
+            ->assertJsonPath('data.unresolved_overlaps.0.co_teachers.0.faculty_code', 'FC')
+            ->assertJsonPath('data.planned_extensions.0.start_time', '16:40')
+            ->assertJsonPath('data.planned_extensions.0.end_time', '17:00')
+            ->assertJsonPath('data.planned_extensions.0.duration_minutes', 20);
+
+        // B gets 90m (primary) + 100m (DC remainder) + 20m (16:40-17:00 make-up) = 210m total!
+        $impacts = collect($preview->json('data.teacher_impacts'))->keyBy('faculty_id');
+        $this->assertSame(210, $impacts->get($this->facB->id)['after_scheduled_minutes']);
+
+        $exec = $this->postJson('/api/v1/shifts/execute', [
+            'primary_dpr_task_id' => $tPrimary->id,
+            'effective_time' => '13:30',
+            'incoming_faculty_id' => $this->facB->id,
+            'reason_code' => 'ADMIN_REASSIGNMENT',
+            'displacements' => [
+                [
+                    'dpr_task_id' => $tDcB->id,
+                    'handoff_mode' => 'OVERLAP_ONLY',
+                    'resolution' => 'ADJUST_FORWARD',
+                ],
+            ],
+        ])->assertCreated();
+
+        $eventId = (int) $exec->json('data.event.id');
+        $extTask = FacultyDprTask::query()->where('source', 'SHIFT_EXTENSION')->first();
+        $this->assertNotNull($extTask);
+        $this->assertSame('16:40:00', substr((string) $extTask->start_time, 0, 8));
+        $this->assertSame('17:00:00', substr((string) $extTask->end_time, 0, 8));
+        $this->assertSame($this->facB->id, (int) $extTask->faculty_id);
+        $this->assertSame(20, (int) $extTask->duration_minutes);
+
+        // Reversal cancels (archives) the extension task without deleting it!
+        $this->postJson("/api/v1/shifts/{$eventId}/reverse", ['reason' => 'Reverted arrangement'])
+            ->assertOk();
+        $this->assertSame(ScheduleStatus::CANCELLED, $extTask->fresh()->status);
+    }
 }

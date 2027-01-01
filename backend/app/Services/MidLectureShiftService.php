@@ -293,6 +293,7 @@ final class MidLectureShiftService
         $modifiedTaskIds = [];
         $unresolvedOverlaps = [];
         $plannedTaskMeta = [];
+        $plannedExtensions = [];
         $swappedOutgoingIntoTaskId = null;
 
         // Track BFS queue of assignments to resolve cascading overlaps: [taskId, fromMin, toMin, assignedFacId, outgoingFacId, kind, sourceTaskId, depth]
@@ -372,6 +373,36 @@ final class MidLectureShiftService
                     }
                     $displaceStart = (int) $ov['overlap_start'];
                     $displaceEnd = $handoffMode === 'OVERLAP_ONLY' ? (int) $ov['overlap_end'] : $ovTaskEndMin;
+                    $defaultExtStartMin = $ovTaskEndMin;
+                    $defaultExtEndMin = min(1439, $ovTaskEndMin + max(0, $displaceEnd - $displaceStart));
+
+                    // Show same-room co-teachers for shared DC / SMDP duties so AH knows room stays covered.
+                    $coTeachers = [];
+                    if (! $isCrossWing && in_array(strtoupper((string) $ovTask->task_type), ['DOUBT_CLEARING', 'SMDP'], true) && $ovTask->room_id !== null) {
+                        $seenCo = [];
+                        foreach ($tasksById as $candTask) {
+                            if ((int) $candTask->id === $ovTaskId || (int) $candTask->room_id !== (int) $ovTask->room_id) {
+                                continue;
+                            }
+                            if (strtoupper((string) $candTask->task_type) !== strtoupper((string) $ovTask->task_type)) {
+                                continue;
+                            }
+                            foreach ($workingSegments[$candTask->id] ?? [] as $cSeg) {
+                                $cfid = $cSeg['assigned_faculty_id'];
+                                if ($cfid === null || $cfid === (int) $job['faculty_id'] || isset($seenCo[$cfid])) {
+                                    continue;
+                                }
+                                if (max(0, min($cSeg['end_min'], $displaceEnd) - max($cSeg['start_min'], $displaceStart)) > 0) {
+                                    $seenCo[$cfid] = true;
+                                    $coTeachers[] = [
+                                        'faculty_id' => $cfid,
+                                        'faculty_code' => $cSeg['assigned_faculty_code'],
+                                        'name' => $cSeg['assigned_faculty_name'],
+                                    ];
+                                }
+                            }
+                        }
+                    }
 
                     $ovInfo = [
                         'dpr_task_id' => $ovTaskId,
@@ -395,10 +426,15 @@ final class MidLectureShiftService
                         'displace_minutes' => max(0, $displaceEnd - $displaceStart),
                         'can_offer_return' => $ovTaskEndMin > (int) $ov['overlap_end'],
                         'is_cross_wing' => $isCrossWing,
+                        'default_extend_start_time' => EffectiveSegmentResolver::toHm(EffectiveSegmentResolver::toHis($defaultExtStartMin)),
+                        'default_extend_end_time' => EffectiveSegmentResolver::toHm(EffectiveSegmentResolver::toHis($defaultExtEndMin)),
+                        'co_teachers' => $coTeachers,
                         'trigger_label' => $job['trigger_label'],
                         'resolution' => $dChoice['resolution'] ?? null,
                         'replacement_faculty_id' => isset($dChoice['replacement_faculty_id']) ? (int) $dChoice['replacement_faculty_id'] : null,
                         'target_dpr_task_id' => isset($dChoice['target_dpr_task_id']) ? (int) $dChoice['target_dpr_task_id'] : null,
+                        'extend_start_time' => trim((string) ($dChoice['extend_start_time'] ?? '')),
+                        'extend_end_time' => trim((string) ($dChoice['extend_end_time'] ?? '')),
                         'note' => trim((string) ($dChoice['note'] ?? '')),
                     ];
 
@@ -585,11 +621,80 @@ final class MidLectureShiftService
                             'SHIFTED_TO_TASK',
                             $targetSlotId > 0 ? $targetSlotId : null,
                             $job['source_task_id'],
-                            "Moved/Merged: ".($dNote !== '' ? $dNote : "Slot #{$targetSlotId}"),
+                            'Moved/Merged: '.($dNote !== '' ? $dNote : "Slot #{$targetSlotId}"),
                             false,
                         );
                         $modifiedTaskIds[$ovTaskId] = true;
                         $plannedTaskMeta[$ovTaskId] = ['role' => 'MOVED_OR_MERGED', 'resolution' => $resolution];
+                    } elseif ($resolution === 'ADJUST_FORWARD') {
+                        $extStartStr = trim((string) ($dChoice['extend_start_time'] ?? ''));
+                        $extEndStr = trim((string) ($dChoice['extend_end_time'] ?? ''));
+                        $extStartMin = $extStartStr !== '' ? EffectiveSegmentResolver::toMinutes($extStartStr) : $defaultExtStartMin;
+                        $extEndMin = $extEndStr !== '' ? EffectiveSegmentResolver::toMinutes($extEndStr) : ($extStartMin + max(0, $displaceEnd - $displaceStart));
+                        if ($extStartMin < $ovTaskEndMin || $extEndMin <= $extStartMin || $extEndMin > 1439) {
+                            $blockingErrors[] = "Forward extension window for {$ovInfo['batch_display']} must start at or after {$ovInfo['slot_end_time']} and end before 23:59.";
+                            continue;
+                        }
+                        $extConflicts = $this->findOverlappingSegmentsForFaculty(
+                            $workingSegments,
+                            $tasksById,
+                            (int) $job['faculty_id'],
+                            $extStartMin,
+                            $extEndMin,
+                            $ovTaskId,
+                        );
+                        if ($extConflicts !== []) {
+                            $firstConf = $tasksById->get((int) $extConflicts[0]['dpr_task_id']);
+                            $cLabel = $firstConf ? ($firstConf->batch_display ?: $firstConf->task_type).' ('.EffectiveSegmentResolver::toHm((string) $firstConf->start_time).'–'.EffectiveSegmentResolver::toHm((string) $firstConf->end_time).')' : 'another duty';
+                            $extStartHm = EffectiveSegmentResolver::toHm(EffectiveSegmentResolver::toHis($extStartMin));
+                            $extEndHm = EffectiveSegmentResolver::toHm(EffectiveSegmentResolver::toHis($extEndMin));
+                            $blockingErrors[] = "{$ovInfo['displaced_faculty_code']} already has {$cLabel} during {$extStartHm}–{$extEndHm}. Pick a free forward window or choose Cancel Remainder.";
+                            continue;
+                        }
+                        $extStartHm = EffectiveSegmentResolver::toHm(EffectiveSegmentResolver::toHis($extStartMin));
+                        $extEndHm = EffectiveSegmentResolver::toHm(EffectiveSegmentResolver::toHis($extEndMin));
+                        $this->applyIntervalReplacement(
+                            $workingSegments[$ovTaskId],
+                            $displaceStart,
+                            $displaceEnd,
+                            null,
+                            null,
+                            null,
+                            $ovTask,
+                            FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER,
+                            'SHIFTED_TO_TASK',
+                            null,
+                            $job['source_task_id'],
+                            "Adjusted forward to {$extStartHm}–{$extEndHm}".($dNote !== '' ? " · {$dNote}" : ''),
+                            false,
+                        );
+                        $modifiedTaskIds[$ovTaskId] = true;
+                        $plannedTaskMeta[$ovTaskId] = ['role' => 'ADJUSTED_FORWARD', 'resolution' => $resolution];
+
+                        $plannedExtensions[] = [
+                            'source_dpr_task_id' => $ovTaskId,
+                            'faculty_id' => (int) $job['faculty_id'],
+                            'faculty_code' => $ovInfo['displaced_faculty_code'],
+                            'faculty_name' => $ovInfo['displaced_faculty_name'],
+                            'campus_id' => (int) $ovTask->campus_id,
+                            'campus_code' => $ovInfo['campus_code'],
+                            'credit_campus_id' => (int) ($ovTask->credit_campus_id ?? $ovTask->campus_id),
+                            'building_id' => $ovTask->building_id !== null ? (int) $ovTask->building_id : null,
+                            'room_id' => $ovTask->room_id !== null ? (int) $ovTask->room_id : null,
+                            'room_no' => $ovInfo['room_no'],
+                            'batch_id' => $ovTask->batch_id !== null ? (int) $ovTask->batch_id : null,
+                            'batch_display' => $ovTask->batch_display,
+                            'short_class_label' => $ovTask->short_class_label,
+                            'subject' => $ovTask->subject,
+                            'task_type' => (string) $ovTask->task_type,
+                            'day_rule' => $ovTask->day_rule ?: 'DAILY',
+                            'start_min' => $extStartMin,
+                            'end_min' => $extEndMin,
+                            'start_time' => $extStartHm,
+                            'end_time' => $extEndHm,
+                            'duration_minutes' => $extEndMin - $extStartMin,
+                            'note' => $dNote !== '' ? $dNote : "Forward make-up for {$ovInfo['displace_start_time']}–{$ovInfo['displace_end_time']} overlap",
+                        ];
                     } else {
                         $blockingErrors[] = "Unsupported overlap resolution '{$resolution}' for slot #{$ovTaskId}.";
                     }
@@ -643,13 +748,33 @@ final class MidLectureShiftService
         }
 
         $teacherImpacts = [];
+        $workingWithExtensions = $workingSegments;
+        $extTasksById = clone $tasksById;
+        $virtualExtIdx = -1;
+        foreach ($plannedExtensions as $ext) {
+            $vid = $virtualExtIdx--;
+            $workingWithExtensions[$vid] = [[
+                'start_time' => EffectiveSegmentResolver::toHis($ext['start_min']),
+                'end_time' => EffectiveSegmentResolver::toHis($ext['end_min']),
+                'start_min' => $ext['start_min'],
+                'end_min' => $ext['end_min'],
+                'duration_minutes' => $ext['duration_minutes'],
+                'assigned_faculty_id' => $ext['faculty_id'],
+                'campus_id' => $ext['campus_id'],
+                'segment_kind' => FacultyDprTaskSegment::KIND_PRIMARY,
+            ]];
+            $srcTask = $tasksById->get($ext['source_dpr_task_id']);
+            if ($srcTask !== null) {
+                $extTasksById->put($vid, $srcTask);
+            }
+        }
         foreach (array_keys($impactedFacultyIds) as $fid) {
             $fac = $facultyCache->get($fid);
             if ($fac === null) {
                 continue;
             }
             $before = $this->summarizeFacultyMinutes($originalSegments, $tasksById, $fid);
-            $after = $this->summarizeFacultyMinutes($workingSegments, $tasksById, $fid);
+            $after = $this->summarizeFacultyMinutes($workingWithExtensions, $extTasksById, $fid);
             $teacherImpacts[] = [
                 'faculty_id' => $fid,
                 'faculty_code' => $fac->faculty_code,
@@ -746,10 +871,12 @@ final class MidLectureShiftService
             'warnings' => $warnings,
             'unresolved_overlaps' => $unresolvedOverlaps,
             'planned_splits' => $plannedSplits,
+            'planned_extensions' => $plannedExtensions,
             'teacher_impacts' => $teacherImpacts,
             '_internal' => [
                 'modified_task_ids' => array_keys($modifiedTaskIds),
                 'working_segments' => $workingSegments,
+                'planned_extensions' => $plannedExtensions,
                 'eff_his' => EffectiveSegmentResolver::toHis($effMin),
                 'primary_end_his' => EffectiveSegmentResolver::toHis($primaryEndMin),
             ],
@@ -895,6 +1022,48 @@ final class MidLectureShiftService
                     }
                 }
 
+                $createdExtensionTaskIds = [];
+                foreach ($internal['planned_extensions'] ?? [] as $ext) {
+                    $extTask = FacultyDprTask::query()->create([
+                        'ocs_slot_id' => null,
+                        'schedule_date' => $dateStr,
+                        'faculty_id' => $ext['faculty_id'],
+                        'campus_id' => $ext['campus_id'],
+                        'credit_campus_id' => $ext['credit_campus_id'],
+                        'building_id' => $ext['building_id'],
+                        'room_id' => $ext['room_id'],
+                        'batch_id' => $ext['batch_id'],
+                        'batch_display' => $ext['batch_display'],
+                        'short_class_label' => $ext['short_class_label'],
+                        'subject' => $ext['subject'],
+                        'task_type' => $ext['task_type'],
+                        'start_time' => EffectiveSegmentResolver::toHis($ext['start_min']),
+                        'end_time' => EffectiveSegmentResolver::toHis($ext['end_min']),
+                        'duration_minutes' => $ext['duration_minutes'],
+                        'day_rule' => $ext['day_rule'],
+                        'status' => ScheduleStatus::PUBLISHED->value,
+                        'published_at' => now(),
+                        'source' => 'SHIFT_EXTENSION',
+                        'raw_task_label' => "Shift Extension from Task #{$ext['source_dpr_task_id']} (Event #{$event->id}): {$ext['note']}",
+                    ]);
+                    $createdExtensionTaskIds[] = $extTask->id;
+
+                    // Link the trimmed segment on the source task to the newly created make-up task.
+                    FacultyDprTaskSegment::query()
+                        ->where('shift_event_id', $event->id)
+                        ->where('dpr_task_id', $ext['source_dpr_task_id'])
+                        ->where('segment_kind', FacultyDprTaskSegment::KIND_CANCELLED_REMAINDER)
+                        ->where('outgoing_disposition', 'SHIFTED_TO_TASK')
+                        ->whereNull('target_dpr_task_id')
+                        ->update(['target_dpr_task_id' => $extTask->id]);
+                }
+
+                if ($createdExtensionTaskIds !== []) {
+                    $summaryJson = is_array($event->impact_summary_json) ? $event->impact_summary_json : [];
+                    $summaryJson['created_extension_task_ids'] = $createdExtensionTaskIds;
+                    $event->forceFill(['impact_summary_json' => $summaryJson])->save();
+                }
+
                 AuditTrail::query()->create([
                     'actor_user_id' => $actor->id,
                     'entity_type' => 'SlotShiftEvent',
@@ -907,6 +1076,7 @@ final class MidLectureShiftService
                         'effective_time' => $preview['effective_time'],
                         'reason_code' => $preview['reason_code'],
                         'modified_task_ids' => $modifiedTaskIds,
+                        'created_extension_task_ids' => $createdExtensionTaskIds,
                         'teacher_impacts' => $preview['teacher_impacts'],
                         'leave_id' => $createdLeaveId,
                     ],
@@ -1027,6 +1197,16 @@ final class MidLectureShiftService
                             'active_shift_event_id' => null,
                         ])->save();
                     }
+                }
+
+                $extIds = is_array($locked->impact_summary_json['created_extension_task_ids'] ?? null)
+                    ? array_filter(array_map('intval', $locked->impact_summary_json['created_extension_task_ids']))
+                    : [];
+                if ($extIds !== []) {
+                    // Never delete rows — archive auto-created make-up slots as CANCELLED.
+                    FacultyDprTask::query()
+                        ->whereIn('id', $extIds)
+                        ->update(['status' => ScheduleStatus::CANCELLED->value]);
                 }
 
                 $locked->forceFill([

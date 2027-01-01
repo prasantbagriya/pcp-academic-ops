@@ -67,6 +67,9 @@ interface OverlapItem {
   displace_minutes: number;
   can_offer_return: boolean;
   is_cross_wing: boolean;
+  default_extend_start_time?: string;
+  default_extend_end_time?: string;
+  co_teachers?: Array<{ faculty_id: number; faculty_code: string | null; name: string | null }>;
   trigger_label: string;
 }
 
@@ -95,6 +98,15 @@ interface PreviewResponse {
   blocking_errors: string[];
   warnings: string[];
   unresolved_overlaps: OverlapItem[];
+  planned_extensions?: Array<{
+    source_dpr_task_id: number;
+    faculty_code: string | null;
+    room_no: string | null;
+    batch_display: string | null;
+    start_time: string;
+    end_time: string;
+    duration_minutes: number;
+  }>;
   teacher_impacts: TeacherImpactRow[];
   planned_splits: Array<{
     dpr_task_id: number;
@@ -106,9 +118,11 @@ interface PreviewResponse {
 
 interface DisplacementChoice {
   handoff_mode: "FULL_REMAINDER" | "OVERLAP_ONLY";
-  resolution: "" | "SWAP_WITH_OUTGOING" | "ASSIGN_TEACHER" | "SELF_STUDY" | "CANCEL_REMAINDER" | "MOVE_TO_SLOT";
+  resolution: "" | "SWAP_WITH_OUTGOING" | "ASSIGN_TEACHER" | "SELF_STUDY" | "CANCEL_REMAINDER" | "MOVE_TO_SLOT" | "ADJUST_FORWARD";
   replacement_faculty_id?: number | null;
   target_dpr_task_id?: number | null;
+  extend_start_time?: string;
+  extend_end_time?: string;
   note: string;
 }
 
@@ -243,6 +257,8 @@ function MidLectureShiftDrawerInner({
         resolution: v.resolution || null,
         replacement_faculty_id: v.replacement_faculty_id ? Number(v.replacement_faculty_id) : null,
         target_dpr_task_id: v.target_dpr_task_id ? Number(v.target_dpr_task_id) : null,
+        extend_start_time: v.extend_start_time || null,
+        extend_end_time: v.extend_end_time || null,
         note: v.note || null,
       }));
     return {
@@ -554,6 +570,11 @@ function MidLectureShiftDrawerInner({
                       Original slot: {ov.slot_start_time}–{ov.slot_end_time}
                       {ov.subject ? ` · ${ov.subject}` : ""} · Trigger: {ov.trigger_label}
                     </div>
+                    {ov.co_teachers && ov.co_teachers.length > 0 && (
+                      <div className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">
+                        Already in {ov.room_no || "same room"}: {ov.co_teachers.map((ct) => ct.faculty_code || ct.name).filter(Boolean).join(", ")}
+                      </div>
+                    )}
 
                     {ov.can_offer_return && (
                       <div className="flex flex-wrap gap-3 text-[11px]">
@@ -590,12 +611,36 @@ function MidLectureShiftDrawerInner({
                         className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs"
                       >
                         <option value="">-- Choose where this duty goes --</option>
+                        <option value="ADJUST_FORWARD">Adjust Forward (Add Make-up Slot After {ov.slot_end_time})</option>
                         <option value="SWAP_WITH_OUTGOING">2-Way Swap (Outgoing {target.faculty_code} takes this slot)</option>
                         <option value="ASSIGN_TEACHER">Assign Another Teacher (3-Way / Chain)</option>
                         <option value="MOVE_TO_SLOT">Move / Merge into Another Batch or Room</option>
                         <option value="SELF_STUDY">Supervised Self-Study Remainder</option>
                         <option value="CANCEL_REMAINDER">Cancel Remainder (Reason Required)</option>
                       </select>
+
+                      {choice.resolution === "ADJUST_FORWARD" && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="time"
+                            value={choice.extend_start_time || ov.default_extend_start_time || ov.slot_end_time}
+                            onChange={(e) =>
+                              updateDisplacement(ov.dpr_task_id, { extend_start_time: e.target.value })
+                            }
+                            aria-label="Make-up start time"
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-mono"
+                          />
+                          <input
+                            type="time"
+                            value={choice.extend_end_time || ov.default_extend_end_time || ""}
+                            onChange={(e) =>
+                              updateDisplacement(ov.dpr_task_id, { extend_end_time: e.target.value })
+                            }
+                            aria-label="Make-up end time"
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-xs font-mono"
+                          />
+                        </div>
+                      )}
 
                       {choice.resolution === "ASSIGN_TEACHER" && (
                         <select
@@ -618,7 +663,7 @@ function MidLectureShiftDrawerInner({
                         </select>
                       )}
 
-                      {choice.resolution !== "ASSIGN_TEACHER" && (
+                      {choice.resolution !== "ASSIGN_TEACHER" && choice.resolution !== "ADJUST_FORWARD" && (
                         <input
                           type="text"
                           value={choice.note}
@@ -656,6 +701,18 @@ function MidLectureShiftDrawerInner({
                   {w}
                 </div>
               ))}
+              {preview?.planned_extensions && preview.planned_extensions.length > 0 && (
+                <div className="p-2 rounded-lg border border-emerald-300 bg-emerald-50 text-[11px] text-emerald-900 space-y-0.5">
+                  <div className="font-bold">Forward Make-up Slot(s) to Create:</div>
+                  {preview.planned_extensions.map((ext, i) => (
+                    <div key={i}>
+                      {ext.faculty_code}: {ext.start_time}–{ext.end_time} ({ext.duration_minutes}m)
+                      {ext.room_no ? ` · ${ext.room_no}` : ""}
+                      {ext.batch_display ? ` · ${ext.batch_display}` : ""}
+                    </div>
+                  ))}
+                </div>
+              )}
               {preview?.blocking_errors.map((e, i) => (
                 <div key={i} className="p-2 rounded-lg border border-rose-300 bg-rose-50 text-[11px] font-semibold text-rose-800">
                   {e}

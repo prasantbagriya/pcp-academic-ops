@@ -219,9 +219,11 @@ final class MidLectureShiftController extends Controller
             'displacements' => ['sometimes', 'array', 'max:20'],
             'displacements.*.dpr_task_id' => ['required_with:displacements', 'integer', 'exists:faculty_dpr_tasks,id'],
             'displacements.*.handoff_mode' => ['nullable', 'string', Rule::in(['FULL_REMAINDER', 'OVERLAP_ONLY'])],
-            'displacements.*.resolution' => ['nullable', 'string', Rule::in(['SWAP_WITH_OUTGOING', 'ASSIGN_TEACHER', 'SELF_STUDY', 'CANCEL_REMAINDER', 'MOVE_TO_SLOT'])],
+            'displacements.*.resolution' => ['nullable', 'string', Rule::in(['SWAP_WITH_OUTGOING', 'ASSIGN_TEACHER', 'SELF_STUDY', 'CANCEL_REMAINDER', 'MOVE_TO_SLOT', 'ADJUST_FORWARD'])],
             'displacements.*.replacement_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'displacements.*.target_dpr_task_id' => ['nullable', 'integer', 'exists:faculty_dpr_tasks,id'],
+            'displacements.*.extend_start_time' => ['nullable', 'date_format:H:i'],
+            'displacements.*.extend_end_time' => ['nullable', 'date_format:H:i'],
             'displacements.*.note' => ['nullable', 'string', 'max:255'],
         ]);
     }
