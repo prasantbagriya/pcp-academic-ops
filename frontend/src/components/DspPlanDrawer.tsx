@@ -233,7 +233,7 @@ function TopicNodeEditor({
           }`}
         />
         {node.children.length > 0 && node.collapsed && (
-          <span className="px-1.5 py-0.5 rounded-lg bg-white border border-slate-200 tabular-nums text-[10px] text-slate-500 shrink-0">
+          <span className="px-1.5 py-0.5 rounded-lg bg-white border border-slate-200 tabular-nums text-[10px] text-slate-600 shrink-0">
             +{node.children.length}
           </span>
         )}
@@ -252,7 +252,7 @@ function TopicNodeEditor({
           <button
             type="button"
             onClick={() => onRemove(node.id)}
-            className="px-2 py-1 text-slate-400 hover:text-rose-700 font-bold shrink-0"
+            className="px-2 py-1 text-slate-500 hover:text-rose-700 font-bold shrink-0"
             title="Remove topic"
           >
             ×
@@ -925,7 +925,7 @@ export function DspPlanDrawer({
                   Connected OCS Weekly Classes &amp; Teacher Duration
                 </span>
                 <div className="flex items-center gap-1.5 text-[11px]">
-                  <span className="text-slate-600 font-semibold">Min / Class:</span>
+                  <span className="text-slate-700 font-semibold">Min / Class:</span>
                   <input
                     type="number"
                     min={20}
@@ -964,7 +964,7 @@ export function DspPlanDrawer({
                       Auto ({ocsPreview.avg_minutes_per_class}m)
                     </button>
                   ) : (
-                    <span className="text-[10px] font-semibold text-slate-500">
+                    <span className="text-[10px] font-semibold text-slate-600">
                       {previewLoading ? "Syncing..." : "Auto"}
                     </span>
                   )}
@@ -972,7 +972,7 @@ export function DspPlanDrawer({
               </div>
               {ocsPreview && ocsPreview.classes_found > 0 ? (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-slate-600">
+                  <div className="text-[11px] text-slate-700">
                     Week ({ocsPreview.week_start} → {ocsPreview.week_end}):{" "}
                     <strong className="text-[#010440]">
                       {ocsPreview.classes_in_week} class(es)/week
@@ -1006,7 +1006,7 @@ export function DspPlanDrawer({
                   )}
                 </div>
               ) : (
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-600">
                   {ocsPreview?.source === "WING_POLICY_DEFAULT"
                     ? `No OCS classes scheduled yet for this batch/subject — using this Wing's configured Period Duration (${autoMin} min/class from Settings). You can edit Min / Class above.`
                     : ocsPreview?.source === "WING_SLOT_DEFAULT"
@@ -1037,7 +1037,7 @@ export function DspPlanDrawer({
                   </div>
                 </div>
                 {ocsPreview.batch_overview.streams.length === 0 ? (
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-[11px] text-slate-600">
                     No scheduled class or active plan found for this batch yet ({ocsPreview.batch_overview.week_start} → {ocsPreview.batch_overview.week_end}).
                   </div>
                 ) : (
@@ -1061,7 +1061,7 @@ export function DspPlanDrawer({
                               <span className="px-1.5 py-0.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-[10px] font-bold text-[#010440]">
                                 {st.faculty_code || "TBA"}
                               </span>
-                              <span className="text-slate-600">
+                              <span className="text-slate-700">
                                 {st.classes_count > 0
                                   ? `${st.classes_count} cls · ${st.total_minutes}m (${st.avg_minutes_per_class}m/cls)`
                                   : `Plan Only · ${st.avg_minutes_per_class}m/cls`}
@@ -1076,7 +1076,7 @@ export function DspPlanDrawer({
                               </div>
                             )}
                             {st.slot_samples.length > 0 && (
-                              <div className="text-[10px] text-slate-500">
+                              <div className="text-[10px] text-slate-600">
                                 {st.slot_samples.map((ss) => `${ss.date.slice(5)} ${ss.time} (${ss.room_no})`).join(" · ")}
                               </div>
                             )}
@@ -1139,7 +1139,7 @@ export function DspPlanDrawer({
                 <div className="font-semibold truncate">
                   {title} — {batchDisplay} · {subject}
                 </div>
-                <div className="text-slate-500 tabular-nums text-[10.5px]">
+                <div className="text-slate-600 tabular-nums text-[10.5px]">
                   {selectedCampus?.code || "Wing"} · Teacher:{" "}
                   {selectedTeacher
                     ? `${selectedTeacher.faculty_code} (${selectedTeacher.name})`
@@ -1174,11 +1174,11 @@ export function DspPlanDrawer({
               return (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums">
                   <div className="p-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[9px] font-bold uppercase text-slate-500">Total Lectures</div>
+                    <div className="text-[9px] font-bold uppercase text-slate-600">Total Lectures</div>
                     <div className="font-bold text-sm text-[#010440]">{rows.length}</div>
                   </div>
                   <div className="p-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[9px] font-bold uppercase text-slate-500">Classes Allotted</div>
+                    <div className="text-[9px] font-bold uppercase text-slate-600">Classes Allotted</div>
                     <div className="font-bold text-sm text-[#010440]">{totalClasses} cls</div>
                   </div>
                   <div className="p-2 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30">
@@ -1267,7 +1267,7 @@ export function DspPlanDrawer({
                           W{row.week_no} · {row.lecture_name.trim() || `Lecture ${lIdx + 1}`}
                         </span>
                         {row.collapsed && (
-                          <span className="text-[10px] tabular-nums text-slate-500 whitespace-nowrap shrink-0">
+                          <span className="text-[10px] tabular-nums text-slate-600 whitespace-nowrap shrink-0">
                             ({row.planned_days}d · {row.planned_classes}c · {displayMins}m · {topicCount}t)
                           </span>
                         )}
@@ -1530,7 +1530,7 @@ export function DspPlanDrawer({
             </button>
 
             <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[11px] text-slate-600 tabular-nums">
+              <div className="text-[11px] text-slate-700 tabular-nums">
                 <strong>{rows.length}</strong> lec ·{" "}
                 <strong>{rows.reduce((a, r) => a + countNamedNodes(r.topics), 0)}</strong> topics ·{" "}
                 <strong>

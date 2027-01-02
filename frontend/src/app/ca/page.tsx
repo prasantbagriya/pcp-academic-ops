@@ -481,7 +481,7 @@ export default function CaAccountsPortalPage() {
                 <tbody className="divide-y divide-slate-100">
                   {(!staffOverview || staffOverview.rows.length === 0) ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={9} className="px-4 py-8 text-center text-slate-600">
                         No staff monthly statements found for {billingMonth}.
                       </td>
                     </tr>
@@ -491,14 +491,14 @@ export default function CaAccountsPortalPage() {
                         <td className="px-3 py-2">
                           <div className="font-semibold text-[#010440]">{row.recipient_name}</div>
                           {row.reasons_summary && (
-                            <div className="text-[10px] text-slate-500 max-w-xs truncate" title={row.reasons_summary}>
+                            <div className="text-[10px] text-slate-600 max-w-xs truncate" title={row.reasons_summary}>
                               {row.reasons_summary}
                             </div>
                           )}
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap">
                           <div>{row.recipient_role_label}</div>
-                          <div className="text-[10px] text-slate-500 font-mono">
+                          <div className="text-[10px] text-slate-600 font-mono">
                             {row.campus_code}{row.building_codes ? ` · ${row.building_codes}` : ""}
                           </div>
                         </td>
@@ -515,12 +515,12 @@ export default function CaAccountsPortalPage() {
                                 ? "bg-rose-50 border-rose-200 text-rose-800"
                                 : row.ca_status === "SENT_TO_CA"
                                   ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440]"
-                                  : "bg-slate-100 border-slate-200 text-slate-600"
+                                  : "bg-slate-100 border-slate-200 text-slate-700"
                           }`}>
                             {row.ca_status}
                           </span>
                           {row.ca_remarks && (
-                            <div className="text-[10px] text-slate-500 max-w-[160px] truncate" title={row.ca_remarks}>
+                            <div className="text-[10px] text-slate-600 max-w-[160px] truncate" title={row.ca_remarks}>
                               {row.ca_remarks}
                             </div>
                           )}
@@ -627,7 +627,7 @@ export default function CaAccountsPortalPage() {
           </div>
 
           <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-700">
               <span className="font-bold text-[#010440]">Customize Export:</span>
               <label className="inline-flex items-center gap-1 cursor-pointer">
                 <input
@@ -743,21 +743,21 @@ export default function CaAccountsPortalPage() {
           >
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Statements</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{s?.total_faculty ?? 0}</div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[10px] text-slate-600">
               Rule: {s?.points_per_half_cl ?? 9} pts = {s?.cl_step ?? 0.5} CL
             </div>
           </button>
           <div className="p-3 card-clean rounded-xl bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Total CL Deducted</div>
             <div className="text-lg font-bold text-rose-700 mt-0.5">{s?.total_cl_deducted ?? 0} CL</div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[10px] text-slate-600">
               Gross: {s?.total_gross_points ?? 0} pts
             </div>
           </div>
           <div className="p-3 card-clean rounded-xl bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Next Carry-Forward</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{s?.total_closing_carry ?? 0} pts</div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[10px] text-slate-600">
               Auto-send: Day {s?.ca_dispatch_day ?? 1} · {s?.ca_dispatch_time ?? "09:00"} IST
             </div>
           </div>
@@ -770,7 +770,7 @@ export default function CaAccountsPortalPage() {
           >
             <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Pending Review</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{s?.sent_to_ca_count ?? 0}</div>
-            <div className="text-[10px] text-slate-500">Sent to CA</div>
+            <div className="text-[10px] text-slate-600">Sent to CA</div>
           </button>
           <button
             type="button"
@@ -781,7 +781,7 @@ export default function CaAccountsPortalPage() {
           >
             <div className="text-[10px] font-bold uppercase text-[#495113]">Approved</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{s?.approved_count ?? 0}</div>
-            <div className="text-[10px] text-slate-500">CA complete</div>
+            <div className="text-[10px] text-slate-600">CA complete</div>
           </button>
           <button
             type="button"
@@ -792,7 +792,7 @@ export default function CaAccountsPortalPage() {
           >
             <div className="text-[10px] font-bold uppercase text-amber-800">Returned / Query</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{s?.returned_count ?? 0}</div>
-            <div className="text-[10px] text-slate-500">Draft: {s?.draft_count ?? 0}</div>
+            <div className="text-[10px] text-slate-600">Draft: {s?.draft_count ?? 0}</div>
           </button>
         </div>
 
@@ -802,7 +802,7 @@ export default function CaAccountsPortalPage() {
             <span>
               Teacher Monthly CL Deduction Statements — {billingMonth} ({filteredRows.length} faculty · {s?.total_notices ?? 0} official notices)
             </span>
-            <span className="text-[10px] font-medium text-slate-500">Click any row to inspect official notice PDFs &amp; exact fault reasons</span>
+            <span className="text-[10px] font-medium text-slate-600">Click any row to inspect official notice PDFs &amp; exact fault reasons</span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
@@ -823,7 +823,7 @@ export default function CaAccountsPortalPage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-3 py-10 text-center text-slate-500">
+                    <td colSpan={10} className="px-3 py-10 text-center text-slate-600">
                       No monthly statements generated for {billingMonth} yet.
                     </td>
                   </tr>
@@ -841,14 +841,14 @@ export default function CaAccountsPortalPage() {
                               {isOpen ? (
                                 <ChevronDown className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
                               ) : (
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                               )}
                               <div>
                                 <div className="font-semibold text-[#010440]">
                                   <span className="font-mono text-[#3B4FBF]">{r.faculty_code}</span> ·{" "}
                                   {r.faculty_name}
                                 </div>
-                                <div className="text-[10px] text-slate-500">
+                                <div className="text-[10px] text-slate-600">
                                   {r.campus_code} · {r.department}
                                   {r.emp_code ? ` · EMP ${r.emp_code}` : ""}
                                 </div>
@@ -871,7 +871,7 @@ export default function CaAccountsPortalPage() {
                                 {r.notices_count ?? r.notices?.length ?? 0}
                               </span>
                             ) : (
-                              <span className="text-slate-400 text-[11px]">—</span>
+                              <span className="text-slate-500 text-[11px]">—</span>
                             )}
                           </td>
                           <td className="px-3 py-2 max-w-[240px]">
@@ -888,13 +888,13 @@ export default function CaAccountsPortalPage() {
                                     ? "bg-rose-50 border-rose-300 text-rose-800"
                                     : r.ca_status === "SENT_TO_CA"
                                       ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
-                                      : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                      : "bg-[#F6F8FA] border-slate-200 text-slate-700"
                               }`}
                             >
                               {r.ca_status.replace(/_/g, " ")}
                             </span>
                             {r.ca_reviewed_by_name && (
-                              <div className="text-[9px] text-slate-500 mt-0.5">
+                              <div className="text-[9px] text-slate-600 mt-0.5">
                                 {r.ca_reviewed_by_name}
                               </div>
                             )}
@@ -975,12 +975,12 @@ export default function CaAccountsPortalPage() {
                                     <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
                                     Official Notices Issued — {r.billing_month} ({r.notices?.length ?? 0})
                                   </span>
-                                  <span className="text-[10px] font-normal text-slate-600">
+                                  <span className="text-[10px] font-normal text-slate-700">
                                     Approved/active notices only (rejected notices excluded)
                                   </span>
                                 </div>
                                 {!r.notices || r.notices.length === 0 ? (
-                                  <div className="px-3 py-3 text-[11px] text-slate-500">
+                                  <div className="px-3 py-3 text-[11px] text-slate-600">
                                     No active official notice letters recorded for {r.faculty_code} in {r.billing_month}.
                                   </div>
                                 ) : (
@@ -1006,7 +1006,7 @@ export default function CaAccountsPortalPage() {
                                           </td>
                                           <td className="px-2.5 py-1.5">
                                             <div className="font-semibold text-[#010440]">{nt.title}</div>
-                                            <div className="text-[10px] text-slate-500">
+                                            <div className="text-[10px] text-slate-600">
                                               {nt.campus_code || r.campus_code} · {nt.custom_type_label || nt.category}
                                             </div>
                                           </td>
@@ -1055,7 +1055,7 @@ export default function CaAccountsPortalPage() {
                                   <tbody className="divide-y divide-slate-100">
                                     {r.entries.length === 0 ? (
                                       <tr>
-                                        <td colSpan={6} className="px-2.5 py-4 text-center text-slate-500">
+                                        <td colSpan={6} className="px-2.5 py-4 text-center text-slate-600">
                                           No individual fault entries this month (balance carried forward from previous month).
                                         </td>
                                       </tr>
@@ -1067,7 +1067,7 @@ export default function CaAccountsPortalPage() {
                                           </td>
                                           <td className="px-2.5 py-1.5">
                                             <strong>{en.rule_name}</strong>{" "}
-                                            <span className="text-slate-500">({en.source})</span>
+                                            <span className="text-slate-600">({en.source})</span>
                                           </td>
                                           <td className="px-2.5 py-1.5">
                                             {en.reason || "—"}
@@ -1135,7 +1135,7 @@ export default function CaAccountsPortalPage() {
               <div className="p-4 space-y-3 text-xs">
                 <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <strong>{staffReviewTarget.row.recipient_name}</strong> — {staffReviewTarget.row.recipient_role_label}
-                  <div className="text-[11px] text-slate-600 mt-0.5">
+                  <div className="text-[11px] text-slate-700 mt-0.5">
                     Month: {staffReviewTarget.row.billing_month} · CL:{" "}
                     <strong className="text-rose-700">{staffReviewTarget.row.cl_deducted} CL</strong> · Carry:{" "}
                     <strong>{staffReviewTarget.row.closing_carry_forward_points} pts</strong>
@@ -1198,7 +1198,7 @@ export default function CaAccountsPortalPage() {
               <div className="p-4 space-y-3 text-xs">
                 <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
                   <strong>{reviewTarget.row.faculty_code}</strong> — {reviewTarget.row.faculty_name}
-                  <div className="text-[11px] text-slate-600 mt-0.5">
+                  <div className="text-[11px] text-slate-700 mt-0.5">
                     Month: {reviewTarget.row.billing_month} · CL Deducted:{" "}
                     <strong className="text-rose-700">{reviewTarget.row.cl_deducted} CL</strong> ·
                     Next Carry: <strong>{reviewTarget.row.closing_carry_forward_points} pts</strong>

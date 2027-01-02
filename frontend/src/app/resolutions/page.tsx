@@ -347,7 +347,7 @@ export default function ResolutionsPage() {
         {busy && filteredList.length === 0 ? (
           <LoadingState label="Loading resolution records..." compact />
         ) : filteredList.length === 0 ? (
-          <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500">
+          <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-600">
             No resolution requests match the selected filters.
           </div>
         ) : (
@@ -373,7 +373,7 @@ export default function ResolutionsPage() {
                         <td className="px-3 py-2 whitespace-nowrap">
                           <div className="font-mono font-semibold text-[#010440]">{o.task_date}</div>
                           {o.task_summary && (
-                            <div className="text-[11px] text-slate-500 font-mono">
+                            <div className="text-[11px] text-slate-600 font-mono">
                               {o.task_summary.time} · {o.task_summary.room_no || "COMMON"}
                             </div>
                           )}
@@ -418,7 +418,7 @@ export default function ResolutionsPage() {
                               Review
                             </button>
                           ) : (
-                            <span className="text-[11px] text-slate-500">
+                            <span className="text-[11px] text-slate-600">
                               {o.adjusted_credit_minutes !== null
                                 ? `${o.adjusted_credit_minutes}m`
                                 : "—"}

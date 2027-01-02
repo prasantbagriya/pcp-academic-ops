@@ -605,9 +605,9 @@ export function MailInboxWorkspace() {
 
         {mailboxes.length === 0 ? (
           <div className="card-clean rounded-xl p-10 text-center space-y-3">
-            <Mail className="w-10 h-10 text-[#94A3B8] mx-auto" />
+            <Mail className="w-10 h-10 text-slate-500 mx-auto" />
             <div className="text-sm font-bold text-[#010440]">No domain mailbox linked to your account yet</div>
-            <p className="text-xs text-[#64748B] max-w-md mx-auto">
+            <p className="text-xs text-slate-600 max-w-md mx-auto">
               Ask your Admin to create your official <code>@coachingsinsikar.com</code> account or assign you to a shared team inbox.
             </p>
             {canManageAccounts && (
@@ -625,7 +625,7 @@ export function MailInboxWorkspace() {
             {/* LEFT PANE: Mailboxes & Folders */}
             <aside className="lg:col-span-3 card-clean rounded-xl p-3 space-y-3 flex flex-col">
               <div>
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#64748B] mb-1.5">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                   Mailboxes
                 </div>
                 <div className="space-y-1">
@@ -651,7 +651,7 @@ export function MailInboxWorkspace() {
                           )}
                         </div>
                         <div className="text-[11px] font-mono text-[#4B71BF] truncate mt-0.5">{mb.email_address}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">
+                        <div className="text-[10px] text-slate-500 mt-0.5">
                           {mb.mailbox_type === "SHARED" ? "Shared" : "Personal"} · {mb.has_inapp_credentials ? "Connected" : "SSO Ready"}
                         </div>
                       </button>
@@ -663,7 +663,7 @@ export function MailInboxWorkspace() {
               {selectedMb && (
                 <>
                   <div className="border-t border-slate-200 pt-2.5">
-                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#64748B] mb-1.5">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                       Folders
                     </div>
                     {selectedMb.mailbox_type === "SHARED" ? (
@@ -692,7 +692,7 @@ export function MailInboxWorkspace() {
                                 className={`flex-1 px-2 py-1 rounded-md text-[10.5px] transition-colors ${
                                   assignedFilter === a
                                     ? "bg-white text-[#010440] font-semibold shadow-[0_1px_2px_rgba(1,4,64,0.06)]"
-                                    : "bg-transparent text-slate-500 font-medium hover:text-[#010440]"
+                                    : "bg-transparent text-slate-600 font-medium hover:text-[#010440]"
                                 }`}
                               >
                                 {a === "ALL" ? "All" : a === "ME" ? "Mine" : "Open"}
@@ -704,7 +704,7 @@ export function MailInboxWorkspace() {
                               type="button"
                               onClick={() => setUnreadOnly((v) => !v)}
                               className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium transition-colors ${
-                                unreadOnly ? "bg-[#3B4FBF]/[0.12] text-[#3B4FBF]" : "bg-[#F1F4F7] text-slate-600 hover:bg-[#E7ECF2]"
+                                unreadOnly ? "bg-[#3B4FBF]/[0.12] text-[#3B4FBF]" : "bg-[#F1F4F7] text-slate-700 hover:bg-[#E7ECF2]"
                               }`}
                             >
                               Unread
@@ -713,7 +713,7 @@ export function MailInboxWorkspace() {
                               type="button"
                               onClick={() => setStarredOnly((v) => !v)}
                               className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium transition-colors ${
-                                starredOnly ? "bg-[#99A637]/20 text-[#495113]" : "bg-[#F1F4F7] text-slate-600 hover:bg-[#E7ECF2]"
+                                starredOnly ? "bg-[#99A637]/20 text-[#495113]" : "bg-[#F1F4F7] text-slate-700 hover:bg-[#E7ECF2]"
                               }`}
                             >
                               Starred
@@ -748,7 +748,7 @@ export function MailInboxWorkspace() {
                   {/* Storage & Quick Webmail Actions */}
                   <div className="mt-auto border-t border-slate-200 pt-2.5 space-y-2">
                     <div>
-                      <div className="flex justify-between text-[10.5px] text-[#64748B] tabular-nums">
+                      <div className="flex justify-between text-[10.5px] text-slate-600 tabular-nums">
                         <span>Storage</span>
                         <span>
                           {selectedMb.used_mb} / {selectedMb.quota_mb > 0 ? `${selectedMb.quota_mb} MB` : "∞"}
@@ -773,7 +773,7 @@ export function MailInboxWorkspace() {
                       <button
                         type="button"
                         onClick={() => void handleDisconnectPersonal()}
-                        className="w-full py-1 text-[10.5px] font-medium text-[#64748B] hover:text-red-600"
+                        className="w-full py-1 text-[10.5px] font-medium text-slate-600 hover:text-red-600"
                       >
                         Disconnect stored IMAP login
                       </button>
@@ -791,7 +791,7 @@ export function MailInboxWorkspace() {
             >
               <div className="p-3 border-b border-[#CCD3D9]/50 bg-white flex items-center gap-2">
                 <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     value={search}
                     onChange={(e) => {
@@ -799,7 +799,7 @@ export function MailInboxWorkspace() {
                       setLivePage(1);
                     }}
                     placeholder="Search messages"
-                    className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border-0 bg-[#F4F6F9] focus:bg-white focus:ring-1 focus:ring-[#3B4FBF]/40 text-[#010440] placeholder:text-slate-400"
+                    className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border-0 bg-[#F4F6F9] focus:bg-white focus:ring-1 focus:ring-[#3B4FBF]/40 text-[#010440] placeholder:text-slate-500"
                   />
                 </div>
               </div>
@@ -807,7 +807,7 @@ export function MailInboxWorkspace() {
               <div className="flex-1 overflow-y-auto ocs-scroll p-2 space-y-1 max-h-[65vh]">
                 {selectedMb?.mailbox_type === "SHARED" ? (
                   threads.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-[#64748B]">
+                    <div className="p-8 text-center text-xs text-slate-600">
                       {selectedMb.has_inapp_credentials
                         ? "No conversations in this folder."
                         : "Connect IMAP password for this shared mailbox to sync incoming emails."}
@@ -832,12 +832,12 @@ export function MailInboxWorkspace() {
                               {t.unread_count > 0 && <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#3B4FBF] mr-1.5 align-middle" />}
                               {t.counterparty_name || t.counterparty_email || "Unknown Sender"}
                             </span>
-                            <span className="text-[10.5px] text-slate-400 shrink-0 tabular-nums">{formatMailDate(t.last_message_at)}</span>
+                            <span className="text-[10.5px] text-slate-500 shrink-0 tabular-nums">{formatMailDate(t.last_message_at)}</span>
                           </div>
-                          <div className={`text-[11.5px] truncate mt-0.5 ${t.unread_count > 0 ? "font-semibold text-[#010440]" : "text-slate-600"}`}>
+                          <div className={`text-[11.5px] truncate mt-0.5 ${t.unread_count > 0 ? "font-semibold text-[#010440]" : "text-slate-700"}`}>
                             {t.subject}
                           </div>
-                          <div className="text-[11px] text-slate-400 truncate mt-0.5">{t.snippet}</div>
+                          <div className="text-[11px] text-slate-500 truncate mt-0.5">{t.snippet}</div>
                           <div className="flex flex-wrap items-center gap-1.5 mt-2">
                             <span
                               className={`px-2 py-0.5 rounded-full text-[9.5px] font-semibold ${
@@ -845,7 +845,7 @@ export function MailInboxWorkspace() {
                                   ? "bg-[#3B4FBF]/10 text-[#3B4FBF]"
                                   : t.status === "RESOLVED"
                                   ? "bg-[#99A637]/15 text-[#495113]"
-                                  : "bg-[#F1F4F7] text-slate-500"
+                                  : "bg-[#F1F4F7] text-slate-600"
                               }`}
                             >
                               {t.status}
@@ -856,7 +856,7 @@ export function MailInboxWorkspace() {
                               </span>
                             )}
                             {t.assignee_name && (
-                              <span className="px-2 py-0.5 rounded-full text-[9.5px] bg-[#F1F4F7] text-slate-600">
+                              <span className="px-2 py-0.5 rounded-full text-[9.5px] bg-[#F1F4F7] text-slate-700">
                                 {t.assignee_name}
                               </span>
                             )}
@@ -882,13 +882,13 @@ export function MailInboxWorkspace() {
                     </p>
                   </div>
                 ) : !selectedMb?.has_inapp_credentials ? (
-                  <div className="p-6 text-center text-xs text-[#64748B]">
+                  <div className="p-6 text-center text-xs text-slate-600">
                     Connect your mailbox password on the right panel to view live IMAP messages in-app, or use <strong>Open Webmail (SSO)</strong>.
                   </div>
                 ) : liveLoading && liveHeaders.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-[#64748B]">Loading messages from IMAP...</div>
+                  <div className="p-8 text-center text-xs text-slate-600">Loading messages from IMAP...</div>
                 ) : liveHeaders.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-[#64748B]">Folder is empty.</div>
+                  <div className="p-8 text-center text-xs text-slate-600">Folder is empty.</div>
                 ) : (
                   liveHeaders.map((h) => {
                     const active = liveDetail?.uid === h.uid && liveDetail?.folder === h.folder;
@@ -906,7 +906,7 @@ export function MailInboxWorkspace() {
                             {!h.is_read && <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#3B4FBF] mr-1.5 align-middle" />}
                             {h.from_name || h.from_email || "Unknown"}
                           </span>
-                          <span className="text-[10px] text-[#64748B] shrink-0 tabular-nums">{formatMailDate(h.sent_at)}</span>
+                          <span className="text-[10px] text-slate-600 shrink-0 tabular-nums">{formatMailDate(h.sent_at)}</span>
                         </div>
                         <div className="flex items-center justify-between gap-2 mt-0.5">
                           <span className={`text-[11.5px] truncate ${!h.is_read ? "font-semibold text-[#010440]" : "text-[#475569]"}`}>
@@ -959,7 +959,7 @@ export function MailInboxWorkspace() {
                 <div className="p-6 m-auto max-w-sm text-center space-y-3">
                   <Lock className="w-8 h-8 text-amber-600 mx-auto" />
                   <h3 className="text-sm font-bold text-[#010440]">Login Access Suspended</h3>
-                  <p className="text-[11.5px] text-[#64748B]">
+                  <p className="text-[11.5px] text-slate-600">
                     <strong className="font-mono text-[#010440]">{selectedMb.email_address}</strong> is currently login-suspended on cPanel. Resume login first to connect IMAP, read, or send mail.
                   </p>
                   {canManageAccounts && (
@@ -977,7 +977,7 @@ export function MailInboxWorkspace() {
                   <div className="text-center space-y-1">
                     <Lock className="w-8 h-8 text-[#3B4FBF] mx-auto" />
                     <h3 className="text-sm font-bold text-[#010440]">Connect In-App Inbox</h3>
-                    <p className="text-[11.5px] text-[#64748B]">
+                    <p className="text-[11.5px] text-slate-600">
                       Enter the password for <strong className="font-mono text-[#010440]">{selectedMb.email_address}</strong> once. It is verified via IMAP and stored encrypted with the app key.
                     </p>
                   </div>
@@ -1002,7 +1002,7 @@ export function MailInboxWorkspace() {
                     </form>
                   )}
                   <div className="text-center border-t border-slate-200 pt-3">
-                    <p className="text-[10.5px] text-[#64748B] mb-2">Or open directly without entering password:</p>
+                    <p className="text-[10.5px] text-slate-600 mb-2">Or open directly without entering password:</p>
                     <button
                       type="button"
                       onClick={() => void handleOpenWebmailSso(selectedMb)}
@@ -1032,7 +1032,7 @@ export function MailInboxWorkspace() {
                         </button>
                         <div className="min-w-0">
                           <h2 className="text-sm font-bold text-[#010440] break-words">{activeThread.subject}</h2>
-                          <div className="text-[11px] text-[#64748B]">
+                          <div className="text-[11px] text-slate-600">
                             {activeThread.counterparty_name || "Unknown Sender"}
                             {activeThread.counterparty_email ? ` <${activeThread.counterparty_email}>` : ""}
                           </div>
@@ -1067,7 +1067,7 @@ export function MailInboxWorkspace() {
                               className="p-1.5 rounded-lg border border-slate-200 bg-white"
                               title="Star"
                             >
-                              <Star className={`w-3.5 h-3.5 ${activeThread.is_starred ? "text-amber-500 fill-amber-400" : "text-[#64748B]"}`} />
+                              <Star className={`w-3.5 h-3.5 ${activeThread.is_starred ? "text-amber-500 fill-amber-400" : "text-slate-600"}`} />
                             </button>
                             <button
                               type="button"
@@ -1147,7 +1147,7 @@ export function MailInboxWorkspace() {
 
                     {/* Labels */}
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Tag className="w-3 h-3 text-[#64748B]" />
+                      <Tag className="w-3 h-3 text-slate-600" />
                       {Array.from(new Set(activeThread.labels)).map((lbl) => (
                         <button
                           key={lbl}
@@ -1210,10 +1210,10 @@ export function MailInboxWorkspace() {
                                 </span>
                               )}
                               {isOut && msg.sent_by_name && (
-                                <span className="ml-1.5 text-[#64748B]">(via {msg.sent_by_name})</span>
+                                <span className="ml-1.5 text-slate-600">(via {msg.sent_by_name})</span>
                               )}
                             </div>
-                            <span className="text-[10px] text-[#64748B] shrink-0 tabular-nums">{formatMailDate(msg.sent_at)}</span>
+                            <span className="text-[10px] text-slate-600 shrink-0 tabular-nums">{formatMailDate(msg.sent_at)}</span>
                           </div>
 
                           {!isNote && msg.has_remote_images && !allowImgs && !plainOnly && (
@@ -1244,7 +1244,7 @@ export function MailInboxWorkspace() {
                           )}
 
                           {!isNote && (
-                            <div className="px-3 py-1 border-t border-slate-100 flex items-center justify-between text-[10px] text-[#64748B]">
+                            <div className="px-3 py-1 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-600">
                               <button
                                 type="button"
                                 onClick={() => setPlainModeMap((p) => ({ ...p, [msg.id]: !plainOnly }))}
@@ -1276,7 +1276,7 @@ export function MailInboxWorkspace() {
                                 >
                                   <Paperclip className="w-3 h-3 text-[#3B4FBF]" />
                                   <span className="max-w-[160px] truncate">{att.original_name}</span>
-                                  <span className="text-[#64748B]">({formatBytes(att.size_bytes)})</span>
+                                  <span className="text-slate-600">({formatBytes(att.size_bytes)})</span>
                                   <Download className="w-3 h-3" />
                                 </button>
                               ))}
@@ -1429,7 +1429,7 @@ export function MailInboxWorkspace() {
                         </button>
                         <div className="min-w-0">
                           <h2 className="text-sm font-bold text-[#010440] break-words">{liveDetail.subject}</h2>
-                          <div className="text-[11px] text-[#64748B]">
+                          <div className="text-[11px] text-slate-600">
                             From: {liveDetail.from_name} &lt;{liveDetail.from_email}&gt; · {formatMailDate(liveDetail.sent_at)}
                           </div>
                         </div>
@@ -1571,7 +1571,7 @@ export function MailInboxWorkspace() {
                       className="flex-1 w-full min-h-[300px] border-0 bg-white"
                     />
                   )}
-                  <div className="px-3 py-1 border-t border-slate-100 bg-[#F6F8FA] flex items-center justify-between text-[10px] text-[#64748B]">
+                  <div className="px-3 py-1 border-t border-slate-100 bg-[#F6F8FA] flex items-center justify-between text-[10px] text-slate-600">
                     <button
                       type="button"
                       onClick={() => setLivePlainMode((v) => !v)}
@@ -1603,7 +1603,7 @@ export function MailInboxWorkspace() {
                         >
                           <Paperclip className="w-3 h-3 text-[#3B4FBF]" />
                           <span>{att.original_name}</span>
-                          <span className="text-[#64748B]">({formatBytes(att.size_bytes)})</span>
+                          <span className="text-slate-600">({formatBytes(att.size_bytes)})</span>
                           <Download className="w-3 h-3" />
                         </button>
                       ))}
@@ -1612,9 +1612,9 @@ export function MailInboxWorkspace() {
                 </div>
               ) : (
                 <div className="m-auto p-8 text-center space-y-2">
-                  <Inbox className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                  <Inbox className="w-8 h-8 text-slate-500 mx-auto" />
                   <div className="text-xs font-semibold text-[#010440]">Select an email to read</div>
-                  <p className="text-[11px] text-[#64748B]">HTML emails are rendered inside a sandboxed viewer for security.</p>
+                  <p className="text-[11px] text-slate-600">HTML emails are rendered inside a sandboxed viewer for security.</p>
                 </div>
               )}
             </section>

@@ -79,7 +79,7 @@ function statusChipClasses(eff: string): string {
     case "VERIFIED":
       return "bg-[#99A637]/20 border-[#99A637] text-[#010440]";
     case "CANCELLED":
-      return "bg-slate-100 border-slate-200 text-slate-500";
+      return "bg-slate-100 border-slate-200 text-slate-600";
     default:
       return "bg-[#3B4FBF]/10 border-[#3B4FBF]/35 text-[#3B4FBF]";
   }
@@ -111,9 +111,9 @@ export default function QaManagerPage() {
     notices_linked: 0,
   });
   const [reportData, setReportData] = useState<QuestionPaperReportData | null>(null);
-  const [canApproveQa, setCanApproveQa] = useState(true);
+  const [canApproveQa, setCanApproveQa] = useState(false);
   const [canManagePapers, setCanManagePapers] = useState(false);
-  const [canLogCorrections, setCanLogCorrections] = useState(true);
+  const [canLogCorrections, setCanLogCorrections] = useState(false);
 
   const [campusFilter, setCampusFilter] = useState<string>("");
   const [examTypeFilter, setExamTypeFilter] = useState<string>("ALL");
@@ -526,11 +526,13 @@ export default function QaManagerPage() {
     setStudioFacultyId(t.faculty_id);
     setStudioPrefill({
       taskId: t.id,
+      paperNoticeScope: "DELAY",
       category: "COMPLIANCE_WARNING",
       severity: "WARNING",
       title: `Question Paper Submission Delay — ${t.title}`,
       batchLabel: t.batch_label || undefined,
       penaltyRuleCode: ruleCode,
+      alreadyLoggedPenaltyPoints: t.delay_penalty?.total_points ?? null,
       bodyHtml: [
         `<p>I am writing to bring to your attention that the assigned question paper task <strong>&ldquo;${escapeHtmlBasic(t.title)}&rdquo;</strong> (${escapeHtmlBasic(t.exam_type)}${t.batch_label ? ` · ${escapeHtmlBasic(t.batch_label)}` : ""}) with deadline <strong>${escapeHtmlBasic(t.due_at_label)}</strong> was delayed by <strong>${escapeHtmlBasic(delayLabel)}</strong>.</p>`,
         `<p>Timely paper preparation and Q &amp; A Manager approval are essential before exam printing. Please adhere strictly to allotted deadlines.</p>`,
@@ -556,6 +558,7 @@ export default function QaManagerPage() {
     setStudioFacultyId(t.faculty_id);
     setStudioPrefill({
       taskId: t.id,
+      paperNoticeScope: "CORRECTION",
       templateSlug: "pcp-question-paper-correction",
       batchLabel: t.batch_label || undefined,
       penaltyRuleCode: ruleCode,
@@ -758,7 +761,7 @@ export default function QaManagerPage() {
         {activeTab !== "notice_origin" && (
           <div className="card-clean rounded-xl p-3 bg-white flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={searchQuery}
@@ -807,7 +810,7 @@ export default function QaManagerPage() {
                   onChange={(e) => setReportFrom(e.target.value)}
                   className="px-2 py-1.5 border border-slate-200 rounded-lg bg-white tabular-nums"
                 />
-                <span className="text-slate-400">to</span>
+                <span className="text-slate-500">to</span>
                 <input
                   type="date"
                   value={reportTo}
@@ -826,7 +829,7 @@ export default function QaManagerPage() {
               <div className="font-bold text-[#010440] text-sm">
                 1. Question Paper Delay / Overdue Notice
               </div>
-              <p className="text-slate-600 leading-relaxed">
+              <p className="text-slate-700 leading-relaxed">
                 Auto-cron <code className="font-mono text-[#3B4FBF]">papers:flag-overdue</code>{" "}
                 runs every 15 minutes and flags unsubmitted tasks past deadline, queues a{" "}
                 <code className="font-mono">PENDING_APPROVAL</code> fault entry (
@@ -848,7 +851,7 @@ export default function QaManagerPage() {
               <div className="font-bold text-[#010440] text-sm">
                 2. Question Paper Correction Notice (Tiered)
               </div>
-              <p className="text-slate-600 leading-relaxed">
+              <p className="text-slate-700 leading-relaxed">
                 When Q &amp; A Manager flags errors via <strong>Return for Revision</strong> or{" "}
                 <strong>Log Corrections</strong>, the system auto-links the tiered rule (1→2, 2→3,
                 3→4, 4→5, 5+→10 pts) and alerts Academic Head. Academic Head issues the formal
@@ -861,7 +864,7 @@ export default function QaManagerPage() {
               <div className="font-bold text-[#010440] text-sm">
                 3. Approval &amp; Responsibility Split
               </div>
-              <p className="text-slate-600 leading-relaxed">
+              <p className="text-slate-700 leading-relaxed">
                 Academic Head / Scheduler assigns question papers and deadlines. Teacher submits
                 the paper to Q &amp; A Manager. Q &amp; A Manager reviews, approves &amp; finalizes
                 (or returns for revision) and logs any error found — even after approval.
@@ -871,7 +874,7 @@ export default function QaManagerPage() {
               <div className="font-bold text-[#010440] text-sm">
                 4. All Notices Issued via Academic Head
               </div>
-              <p className="text-slate-600 leading-relaxed">
+              <p className="text-slate-700 leading-relaxed">
                 Formal notices, penalties, and acknowledgements are controlled strictly by Academic
                 Head / Super Admin
                 {canDispatchNotices ? (
@@ -912,7 +915,7 @@ export default function QaManagerPage() {
                 <tbody className="divide-y divide-[#CCD3D9]/60">
                   {(reportData?.faculty_summary || []).length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={11} className="px-4 py-8 text-center text-slate-600">
                         No question paper records in this date range.
                       </td>
                     </tr>
@@ -953,7 +956,7 @@ export default function QaManagerPage() {
         ) : busy && tasks.length === 0 ? (
           <LoadingState label="Loading question papers..." compact />
         ) : displayedTasks.length === 0 ? (
-          <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
+          <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-600">
             {activeTab === "approval_queue"
               ? "All caught up — no teacher-submitted papers are waiting for Q & A Manager approval."
               : activeTab === "not_submitted"
@@ -1020,13 +1023,13 @@ export default function QaManagerPage() {
                           {t.exam_type}
                         </span>
                         {t.campus_code && (
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
                             {t.campus_code}
                           </span>
                         )}
                       </div>
                       <div className="text-sm font-bold text-[#010440] truncate">{t.title}</div>
-                      <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <div className="text-[11px] text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span>
                           <strong className="font-mono text-[#3B4FBF]">{t.faculty_code}</strong>{" "}
                           {t.faculty_name}
@@ -1044,7 +1047,7 @@ export default function QaManagerPage() {
                           Submitted: {t.submitted_at_label}
                         </div>
                       ) : (
-                        <div className="text-slate-500">Not submitted yet</div>
+                        <div className="text-slate-600">Not submitted yet</div>
                       )}
                       {t.late_by_label && (
                         <div className="text-rose-700 font-bold">Delay: +{t.late_by_label}</div>
@@ -1060,7 +1063,7 @@ export default function QaManagerPage() {
                   {(t.submission_note || t.qa_review_note || t.linked_notice || t.correction_count > 0 || t.delay_penalty) && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] pt-1 border-t border-slate-100">
                       {t.submission_note && (
-                        <span className="text-slate-600 truncate max-w-md">
+                        <span className="text-slate-700 truncate max-w-md">
                           <strong>Teacher Note:</strong> {t.submission_note}
                         </span>
                       )}
@@ -1095,6 +1098,7 @@ export default function QaManagerPage() {
       <SideDrawer
         open={Boolean(selectedTask)}
         onClose={() => setSelectedTaskId(null)}
+        disableEscape={studioOpen}
         title={selectedTask ? selectedTask.title : "Question Paper Review"}
         subtitle={
           selectedTask
@@ -1282,7 +1286,7 @@ export default function QaManagerPage() {
                       <button
                         type="button"
                         onClick={() => setReturnMode(false)}
-                        className="px-3 py-2 rounded-lg border border-slate-200 bg-white font-semibold text-slate-600"
+                        className="px-3 py-2 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700"
                       >
                         Cancel
                       </button>
@@ -1365,7 +1369,7 @@ export default function QaManagerPage() {
                       type="button"
                       disabled={actionBusy}
                       onClick={() => void handleArchiveTask(selectedTask)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-500 font-semibold ml-auto"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-600 font-semibold ml-auto"
                     >
                       <Archive className="w-3 h-3" /> Archive
                     </button>
@@ -1490,9 +1494,9 @@ export default function QaManagerPage() {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-[#010440]">
                         <span>{ev.action.replace(/_/g, " ")}</span>
-                        <span className="font-mono text-[10px] text-slate-500">{ev.at_ist}</span>
+                        <span className="font-mono text-[10px] text-slate-600">{ev.at_ist}</span>
                       </div>
-                      <div className="text-[11px] text-slate-600">
+                      <div className="text-[11px] text-slate-700">
                         {ev.actor_name}
                         {ev.actor_role ? ` (${ev.actor_role})` : ""}
                       </div>
@@ -1651,7 +1655,7 @@ export default function QaManagerPage() {
             <button
               type="button"
               onClick={() => setFormDrawerOpen(false)}
-              className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white font-semibold text-slate-600"
+              className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700"
             >
               Cancel
             </button>
@@ -1682,6 +1686,7 @@ export default function QaManagerPage() {
           defaultDate={getTodayIstYmd()}
           presetFacultyId={studioFacultyId}
           paperPrefill={studioPrefill}
+          zIndexClass="z-[60]"
           onIssued={async (msg) => {
             setBanner({ type: "ok", text: msg });
             await loadTasks();

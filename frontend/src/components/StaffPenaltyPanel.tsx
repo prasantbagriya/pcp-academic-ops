@@ -412,7 +412,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                 {ledgers.map((l) => (
                   <tr key={l.id}>
                     <td className="px-3 py-2 font-semibold text-[#010440]">{l.recipient_name}</td>
-                    <td className="px-3 py-2 text-slate-600">{l.recipient_role_label}</td>
+                    <td className="px-3 py-2 text-slate-700">{l.recipient_role_label}</td>
                     <td className="px-3 py-2 text-right">{l.opening_carry_forward_points}</td>
                     <td className="px-3 py-2 text-right font-semibold">+{l.month_fault_points}</td>
                     <td className="px-3 py-2 text-right font-bold">{l.gross_points}</td>
@@ -442,7 +442,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
           <span>Itemized Staff Fault Entries ({filteredEntries.length})</span>
           {entries.length > 0 && (
             <div className="relative w-full sm:w-56">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={search}
@@ -455,7 +455,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
           )}
         </div>
         {busy && entries.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-500">Loading staff fault entries...</div>
+          <div className="p-6 text-center text-xs text-slate-600">Loading staff fault entries...</div>
         ) : loadError && entries.length === 0 ? (
           <div className="p-6 text-center space-y-2 text-xs text-rose-800">
             <div>{loadError}</div>
@@ -468,7 +468,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
             </button>
           </div>
         ) : filteredEntries.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-500">
+          <div className="p-6 text-center text-xs text-slate-600">
             {search.trim()
               ? "No staff fault entries match your search."
               : `No staff fault entries recorded for ${month}. Use the form above to record an operational fault when needed.`}
@@ -493,13 +493,13 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                     <td className="px-3 py-2 font-mono">{e.entry_date}</td>
                     <td className="px-3 py-2">
                       <div className="font-semibold text-[#010440]">{e.recipient_name}</div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] text-slate-600">
                         {e.recipient_role_label}
                         {e.building_code ? ` · ${e.building_code}` : ""}
                       </div>
                     </td>
                     <td className="px-3 py-2 font-medium">{e.rule_name}</td>
-                    <td className="px-3 py-2 text-slate-600 max-w-[260px]">{e.reason}</td>
+                    <td className="px-3 py-2 text-slate-700 max-w-[260px]">{e.reason}</td>
                     <td className="px-3 py-2 text-right font-bold">+{e.total_points}</td>
                     <td className="px-3 py-2">
                       <span
@@ -523,7 +523,7 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
                           Waive
                         </button>
                       ) : (
-                        <span className="text-[10px] text-slate-400">{e.waived_reason || "—"}</span>
+                        <span className="text-[10px] text-slate-500">{e.waived_reason || "—"}</span>
                       )}
                     </td>
                   </tr>

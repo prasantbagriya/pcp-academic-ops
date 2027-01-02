@@ -111,7 +111,7 @@ function DonutMetric({
         </text>
       </svg>
       <div className="min-w-0">
-        <div className="text-xs font-medium text-slate-500 truncate">{label}</div>
+        <div className="text-xs font-medium text-slate-600 truncate">{label}</div>
         <div className="text-xs font-semibold text-[#010440] mt-0.5 cell-2line">{sub}</div>
       </div>
     </div>
@@ -177,7 +177,7 @@ function MultiSegmentDonut({
   return (
     <div className="card-clean rounded-xl p-4 bg-white space-y-3">
       <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
-        <PieChart className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+        <PieChart className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.6} />
         {title}
       </h3>
       <div className="flex flex-col items-center gap-3.5">
@@ -215,7 +215,7 @@ function MultiSegmentDonut({
                 />
                 <span className="truncate">{s.label}</span>
               </span>
-              <span className="font-mono font-medium text-slate-600 shrink-0">
+              <span className="font-mono font-medium text-slate-700 shrink-0">
                 {s.value} ({s.pct}%)
               </span>
             </div>
@@ -264,7 +264,7 @@ function SvgHoursLineChart({
     <div className="card-clean rounded-xl p-4 bg-white space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
-          <TrendingUp className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+          <TrendingUp className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.6} />
           {title}
         </h3>
         <div className="flex items-center gap-3 text-[11px] font-medium">
@@ -278,7 +278,7 @@ function SvgHoursLineChart({
       </div>
 
       {points.length === 0 ? (
-        <div className="py-10 text-center text-xs text-slate-500">
+        <div className="py-10 text-center text-xs text-slate-600">
           No trend points available in selected range.
         </div>
       ) : (
@@ -1327,7 +1327,7 @@ export function ReportsWorkspace({
 
             {/* Desktop (>=lg): Crisp Segmented Period Pills */}
             <div className="hidden lg:flex items-center gap-2 shrink-0">
-              <span className="text-xs font-medium text-slate-500 whitespace-nowrap">Period</span>
+              <span className="text-xs font-medium text-slate-600 whitespace-nowrap">Period</span>
               <div
                 role="group"
                 aria-label="Report period"
@@ -1352,9 +1352,9 @@ export function ReportsWorkspace({
 
             {/* Desktop (>=lg): Inline Date Range (auto-refreshes immediately on change) */}
             <div className="hidden lg:flex items-center gap-2 shrink-0">
-              <CalendarRange className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <CalendarRange className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <label className="inline-flex items-center gap-1.5">
-                <span className="text-xs font-medium text-slate-500 whitespace-nowrap">From</span>
+                <span className="text-xs font-medium text-slate-600 whitespace-nowrap">From</span>
                 <input
                   type="date"
                   aria-label="From Date"
@@ -1367,9 +1367,9 @@ export function ReportsWorkspace({
                   className="w-[132px] h-[34px] px-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums text-xs outline-none"
                 />
               </label>
-              <span className="text-slate-300">—</span>
+              <span className="text-slate-500">—</span>
               <label className="inline-flex items-center gap-1.5">
-                <span className="text-xs font-medium text-slate-500 whitespace-nowrap">To</span>
+                <span className="text-xs font-medium text-slate-600 whitespace-nowrap">To</span>
                 <input
                   type="date"
                   aria-label="To Date"
@@ -1412,54 +1412,54 @@ export function ReportsWorkspace({
             {!isPureOversightMode && k && (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 tabular-nums">
               <div className="card-clean rounded-xl p-3 bg-white">
-                <div className="text-xs font-medium text-slate-500">Scope</div>
+                <div className="text-xs font-medium text-slate-600">Scope</div>
                 <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {k.faculty_count} Faculty
                 </div>
-                <div className="text-[11px] text-slate-500">{k.total_tasks} total slots</div>
+                <div className="text-[11px] text-slate-600">{k.total_tasks} total slots</div>
               </div>
               <div className="card-clean rounded-xl p-3 bg-white">
-                <div className="text-xs font-medium text-slate-500">Scheduled</div>
+                <div className="text-xs font-medium text-slate-600">Scheduled</div>
                 <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {formatDurationMinutes(k.scheduled_minutes ?? Math.round(k.scheduled_hours * 60))}
                 </div>
-                <div className="text-[11px] text-slate-500">{k.offline_classes} classes</div>
+                <div className="text-[11px] text-slate-600">{k.offline_classes} classes</div>
               </div>
               <div className="card-clean rounded-xl p-3 bg-white">
-                <div className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#3B4FBF]" /> Credited
                 </div>
                 <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {formatDurationMinutes(k.credited_minutes ?? Math.round(k.credited_hours * 60))}
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-600">
                   {k.duty_attainment_pct}% · {k.late_arrivals_count || 0} late
                 </div>
               </div>
               <div className="card-clean rounded-xl p-3 bg-white">
-                <div className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Classes Held
                 </div>
                 <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {k.held_tasks} / {k.total_tasks}
                 </div>
-                <div className="text-[11px] text-slate-600 font-medium">
+                <div className="text-[11px] text-slate-700 font-medium">
                   {k.held_rate_pct}% verified
                 </div>
               </div>
               <div className="card-clean rounded-xl p-3 bg-white">
-                <div className="text-xs font-medium text-slate-500">EOD Logs</div>
+                <div className="text-xs font-medium text-slate-600">EOD Logs</div>
                 <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {k.eod_submitted_count} / {k.offline_classes}
                 </div>
-                <div className="text-[11px] text-slate-500">{k.eod_coverage_pct}% logged</div>
+                <div className="text-[11px] text-slate-600">{k.eod_coverage_pct}% logged</div>
               </div>
               <div className="card-clean rounded-xl p-3 bg-white">
-                <div className="text-xs font-medium text-slate-500">Governance</div>
+                <div className="text-xs font-medium text-slate-600">Governance</div>
                 <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {k.notices_total}N · {k.resolutions_total}R
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-600">
                   {k.resolutions_pending} pending · {k.clash_count} clashes
                   {(k.staff_leaves_count ?? 0) > 0 ? ` · ${k.staff_leaves_count} leaves` : ""}
                 </div>
@@ -1505,7 +1505,7 @@ export function ReportsWorkspace({
                       onWarningIssued={() => void loadFloorOversight()}
                     />
                   ) : (
-                    <div className="p-6 text-center text-xs text-slate-500">
+                    <div className="p-6 text-center text-xs text-slate-600">
                       {isPureFloorOversight
                         ? "Select a period to view your floor submission and error breakdown."
                         : "Select a period to inspect Building & Floor oversight data."}
@@ -1540,7 +1540,7 @@ export function ReportsWorkspace({
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                       <div className="card-clean rounded-xl p-4 bg-white space-y-2">
                         <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.6} />
                           Rate Gauges
                         </h3>
                         <div className="divide-y divide-slate-200/70">
@@ -1604,7 +1604,7 @@ export function ReportsWorkspace({
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                       <div className="card-clean rounded-xl p-4 bg-white space-y-3">
                         <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
-                          <BarChart3 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                          <BarChart3 className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.6} />
                           Work-Type Load
                         </h3>
                         <div className="space-y-2.5 tabular-nums">
@@ -1631,7 +1631,7 @@ export function ReportsWorkspace({
 
                       <div className="card-clean rounded-xl p-4 bg-white space-y-3">
                         <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                          <Building2 className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.6} />
                           Campus Duty Comparison
                         </h3>
                         <div className="space-y-2.5 tabular-nums">
@@ -1665,7 +1665,7 @@ export function ReportsWorkspace({
                                 key={b.key}
                                 className="p-2 rounded-md border border-slate-200 bg-[#F6F8FA]"
                               >
-                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700">
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                       b.key === "COMPLIANT"
@@ -1692,7 +1692,7 @@ export function ReportsWorkspace({
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <div className="card-clean rounded-xl p-4 bg-white space-y-3">
                           <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
-                            <BarChart3 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                            <BarChart3 className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.6} />
                             Subject Delivery Load
                           </h3>
                           <div className="space-y-2 tabular-nums">
@@ -1719,36 +1719,36 @@ export function ReportsWorkspace({
 
                         <div className="card-clean rounded-xl p-4 bg-white space-y-3">
                           <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
-                            <TrendingUp className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                            <TrendingUp className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.6} />
                             Punctuality &amp; Proxy (Under 1h in Minutes)
                           </h3>
                           <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
                             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200">
-                              <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                              <div className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-rose-600" /> Late Arrivals
                               </div>
                               <div className="text-lg font-semibold text-[#010440] mt-0.5">
                                 {k.late_arrivals_count ?? 0}
                               </div>
-                              <div className="text-[11px] text-slate-500">Logged slots</div>
+                              <div className="text-[11px] text-slate-600">Logged slots</div>
                             </div>
                             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200">
-                              <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                              <div className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-[#3B4FBF]" /> Avg Late
                               </div>
                               <div className="text-lg font-semibold text-[#010440] mt-0.5">
                                 {formatDurationMinutes(k.avg_late_minutes ?? 0)}
                               </div>
-                              <div className="text-[11px] text-slate-500">Minutes under 1h</div>
+                              <div className="text-[11px] text-slate-600">Minutes under 1h</div>
                             </div>
                             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200">
-                              <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                              <div className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Proxy / Sub
                               </div>
                               <div className="text-lg font-semibold text-[#010440] mt-0.5">
                                 {k.substitute_classes_count ?? 0}
                               </div>
-                              <div className="text-[11px] text-slate-500">Substitute classes</div>
+                              <div className="text-[11px] text-slate-600">Substitute classes</div>
                             </div>
                           </div>
                         </div>
@@ -1760,7 +1760,7 @@ export function ReportsWorkspace({
                     {/* Search + Export Row for Tabular Modes */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="relative flex-1">
-                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" strokeWidth={1.6} />
+                        <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" strokeWidth={1.6} />
                         <input
                           type="text"
                           value={tableSearch}
@@ -1985,7 +1985,7 @@ export function ReportsWorkspace({
                                     </div>
                                   )}
                                   {(r.approved_leave_days ?? 0) === 0 && (r.covered_in_count ?? 0) === 0 && (
-                                    <span className="text-slate-400">—</span>
+                                    <span className="text-slate-500">—</span>
                                   )}
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">{r.eod_count}</td>
@@ -1995,7 +1995,7 @@ export function ReportsWorkspace({
                                       {r.notices_count}
                                     </span>
                                   ) : (
-                                    <span className="text-slate-400">0</span>
+                                    <span className="text-slate-500">0</span>
                                   )}
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">
@@ -2006,7 +2006,7 @@ export function ReportsWorkspace({
                                         : r.compliance_status === "CLASH"
                                           ? "bg-rose-50 border-rose-200 text-rose-800"
                                           : r.compliance_status === "NO_TASKS"
-                                            ? "bg-slate-50 border-slate-200 text-slate-600"
+                                            ? "bg-slate-50 border-slate-200 text-slate-700"
                                             : "border-slate-200"
                                     }`}
                                   >
@@ -2113,7 +2113,7 @@ export function ReportsWorkspace({
                                         : r.log_status}
                                     </span>
                                     {r.coverage_note && (
-                                      <div className="text-[10px] text-slate-600 mt-0.5">{r.coverage_note}</div>
+                                      <div className="text-[10px] text-slate-700 mt-0.5">{r.coverage_note}</div>
                                     )}
                                   </td>
                                   <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
@@ -2306,7 +2306,7 @@ export function ReportsWorkspace({
                             <div className="text-base font-bold text-[#010440] mt-0.5">
                               {lectureKpis.planned}
                             </div>
-                            <div className="text-[10px] text-slate-500">
+                            <div className="text-[10px] text-slate-600">
                               OCS scheduled: {lectureKpis.ocs}
                             </div>
                           </div>
@@ -2320,7 +2320,7 @@ export function ReportsWorkspace({
                                 ({lectureKpis.takenPct}%)
                               </span>
                             </div>
-                            <div className="text-[10px] text-slate-500">
+                            <div className="text-[10px] text-slate-600">
                               {lectureKpis.heldReg} Reg · {lectureKpis.heldSub} Sub
                             </div>
                           </div>
@@ -2331,7 +2331,7 @@ export function ReportsWorkspace({
                             <div className="text-base font-bold text-[#010440] mt-0.5">
                               {lectureKpis.notHeld} / {lectureKpis.leave}
                             </div>
-                            <div className="text-[10px] text-slate-500">DPR status entries</div>
+                            <div className="text-[10px] text-slate-600">DPR status entries</div>
                           </div>
                           <div className="p-2.5 rounded-lg bg-white border border-slate-200">
                             <div className="text-[10px] font-bold uppercase text-amber-800">
@@ -2340,7 +2340,7 @@ export function ReportsWorkspace({
                             <div className="text-base font-bold text-[#010440] mt-0.5">
                               {lectureKpis.pending}
                             </div>
-                            <div className="text-[10px] text-slate-500">Awaiting floor log</div>
+                            <div className="text-[10px] text-slate-600">Awaiting floor log</div>
                           </div>
                           <div className="p-2.5 rounded-lg bg-white border border-slate-200">
                             <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">
@@ -2349,7 +2349,7 @@ export function ReportsWorkspace({
                             <div className="text-base font-bold text-[#010440] mt-0.5">
                               {lectureKpis.eodDone}
                             </div>
-                            <div className="text-[10px] text-slate-500">Faculty self-logs</div>
+                            <div className="text-[10px] text-slate-600">Faculty self-logs</div>
                           </div>
                           <div
                             className={`p-2.5 rounded-lg bg-white border ${
@@ -2368,7 +2368,7 @@ export function ReportsWorkspace({
                             <div className="text-base font-bold text-[#010440] mt-0.5">
                               {lectureKpis.mismatch === 0 ? "Exact" : `${lectureKpis.mismatch} Diff`}
                             </div>
-                            <div className="text-[10px] text-slate-500">
+                            <div className="text-[10px] text-slate-600">
                               {lectureKpis.allReconciled
                                 ? "Counts sum to OCS"
                                 : "Check status sum"}
@@ -2394,7 +2394,7 @@ export function ReportsWorkspace({
                             <tbody className="divide-y divide-[#CCD3D9]/60">
                               {filteredLectureRows.length === 0 ? (
                                 <tr>
-                                  <td colSpan={9} className="px-3 py-8 text-center text-slate-500">
+                                  <td colSpan={9} className="px-3 py-8 text-center text-slate-600">
                                     No offline class lectures or active DSP plans found in this date range.
                                   </td>
                                 </tr>
@@ -2416,7 +2416,7 @@ export function ReportsWorkspace({
                                             {isExpanded ? (
                                               <ChevronDown className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
                                             ) : (
-                                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                              <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                                             )}
                                             <span className="cell-2line max-w-[180px]">
                                               {row.batch_display}
@@ -2429,7 +2429,7 @@ export function ReportsWorkspace({
                                           </span>{" "}
                                           · {row.subject}
                                           {row.dsp_title && (
-                                            <div className="text-[10px] text-slate-500 truncate max-w-[200px]">
+                                            <div className="text-[10px] text-slate-600 truncate max-w-[200px]">
                                               DSP: {row.dsp_title} (L{row.dsp_completed_lecture_no}/L
                                               {row.dsp_target_lecture_no})
                                             </div>
@@ -2440,7 +2440,7 @@ export function ReportsWorkspace({
                                             className={`px-1.5 py-0.5 rounded-lg border text-[10px] font-bold ${
                                               row.planned_source === "DSP"
                                                 ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
-                                                : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                                : "bg-[#F6F8FA] border-slate-200 text-slate-700"
                                             }`}
                                           >
                                             {row.planned_source}
@@ -2454,7 +2454,7 @@ export function ReportsWorkspace({
                                           <strong className="text-[#010440]">
                                             {row.dpr_held_count}
                                           </strong>{" "}
-                                          <span className="text-slate-500">
+                                          <span className="text-slate-600">
                                             ({row.held_regular_count}/{row.held_substitute_count})
                                           </span>
                                         </td>
@@ -2488,7 +2488,7 @@ export function ReportsWorkspace({
                                         <tr className="bg-[#F6F8FA]/80">
                                           <td colSpan={9} className="px-3 py-2.5">
                                             {row.lecture_entries.length === 0 ? (
-                                              <div className="text-[11px] text-slate-500">
+                                              <div className="text-[11px] text-slate-600">
                                                 DSP lectures planned in this range, but no OCS slots scheduled yet.
                                               </div>
                                             ) : (
@@ -2759,7 +2759,7 @@ export function ReportsWorkspace({
                                     />
                                   )}
                                 </div>
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-600">
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-700">
                                   <span className="inline-flex items-center gap-1">
                                     <span className="w-2.5 h-2.5 rounded-xs bg-[#99A637]" />
                                     Early: <strong>{cntEarly}</strong>
@@ -2788,7 +2788,7 @@ export function ReportsWorkspace({
                                   <span className="font-bold text-[#010440]">
                                     Allotted vs Taken Minutes (Visual)
                                   </span>
-                                  <span className="text-[10px] font-mono text-slate-500">
+                                  <span className="text-[10px] font-mono text-slate-600">
                                     {tSummary.length} teacher track(s)
                                   </span>
                                 </div>
@@ -2803,7 +2803,7 @@ export function ReportsWorkspace({
                                           <span className="font-semibold text-[#010440] truncate">
                                             W{tp.week_no}·L{tp.lecture_no} {tp.lecture_name || tp.topic_name} ({tp.taught_by})
                                           </span>
-                                          <span className={`font-mono shrink-0 ${over ? "text-rose-700 font-bold" : "text-slate-600"}`}>
+                                          <span className={`font-mono shrink-0 ${over ? "text-rose-700 font-bold" : "text-slate-700"}`}>
                                             {tp.actual_minutes}m / {tp.planned_minutes}m
                                           </span>
                                         </div>
@@ -2886,7 +2886,7 @@ export function ReportsWorkspace({
                               <tbody className="divide-y divide-[#CCD3D9]/60">
                                 {filteredDspWeekly.length === 0 ? (
                                   <tr>
-                                    <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                                    <td colSpan={9} className="px-3 py-6 text-center text-slate-600">
                                       No active Lecture Plan (DSP) weekly records yet.
                                     </td>
                                   </tr>
@@ -2918,7 +2918,7 @@ export function ReportsWorkspace({
                                             ? "text-rose-700"
                                             : wp.time_variance_minutes < 0
                                               ? "text-[#495113]"
-                                              : "text-slate-600"
+                                              : "text-slate-700"
                                         }`}
                                       >
                                         {wp.time_variance_minutes > 0 ? "+" : ""}
@@ -2979,7 +2979,7 @@ export function ReportsWorkspace({
                                         <span className="font-mono font-bold text-[#3B4FBF]">
                                           {ts.teacher_code}
                                         </span>{" "}
-                                        <span className="text-[11px] text-slate-600">
+                                        <span className="text-[11px] text-slate-700">
                                           {ts.teacher_name}
                                         </span>
                                       </td>
@@ -3007,7 +3007,7 @@ export function ReportsWorkspace({
                                           ? `+${ts.time_variance_minutes}m`
                                           : `${ts.time_variance_minutes}m`}
                                       </td>
-                                      <td className="px-3 py-2 text-[11px] text-slate-600 max-w-[260px]">
+                                      <td className="px-3 py-2 text-[11px] text-slate-700 max-w-[260px]">
                                         {ts.extra_topics.length > 0
                                           ? ts.extra_topics.slice(0, 4).join(", ")
                                           : "—"}
@@ -3068,7 +3068,7 @@ export function ReportsWorkspace({
                                                 className={`flex items-center justify-between gap-2 text-[10px] ${
                                                   nd.depth === 0
                                                     ? "font-semibold text-[#010440]"
-                                                    : "text-slate-600"
+                                                    : "text-slate-700"
                                                 }`}
                                               >
                                                 <span className="truncate">
@@ -3082,7 +3082,7 @@ export function ReportsWorkspace({
                                                         ? "bg-[#99A637]/20 text-[#495113]"
                                                         : nodePct > 0
                                                           ? "bg-[#EEF2FF] text-[#3B4FBF]"
-                                                          : "bg-slate-100 text-slate-500"
+                                                          : "bg-slate-100 text-slate-600"
                                                     }`}
                                                   >
                                                     {nodePct}%
@@ -3094,7 +3094,7 @@ export function ReportsWorkspace({
                                         </div>
                                       ) : (
                                         tp.subtopic && (
-                                          <div className="text-[10px] text-slate-500">
+                                          <div className="text-[10px] text-slate-600">
                                             {tp.subtopic}
                                           </div>
                                         )
@@ -3118,7 +3118,7 @@ export function ReportsWorkspace({
                                           ? "text-rose-700"
                                           : varMin < 0
                                             ? "text-[#495113]"
-                                            : "text-slate-500"
+                                            : "text-slate-600"
                                       }`}
                                     >
                                       {tp.actual_minutes > 0 ? `${varMin > 0 ? "+" : ""}${varMin}m` : "—"}
@@ -3130,7 +3130,7 @@ export function ReportsWorkspace({
                                             ? "bg-rose-50 border-rose-300 text-rose-800"
                                             : verdict === "EARLY" || verdict === "ON_TIME" || verdict === "MATCHED"
                                               ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                              : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                              : "bg-[#F6F8FA] border-slate-200 text-slate-700"
                                         }`}
                                       >
                                         {verdict.replace(/_/g, " ")} ({tp.completion_pct}%)
@@ -3185,7 +3185,7 @@ export function ReportsWorkspace({
                     {currentTab === "room_utilization" && (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="flex flex-wrap items-center gap-2 text-slate-600">
+                          <div className="flex flex-wrap items-center gap-2 text-slate-700">
                             <span>
                               <strong className="text-[#010440]">
                                 {data?.tables.room_breaks_report?.summary.rooms_with_breaks ?? 0}
@@ -3197,7 +3197,7 @@ export function ReportsWorkspace({
                                 {data?.tables.room_breaks_report?.summary.total_break_overlaps} Break Overlap(s)
                               </span>
                             )}
-                            <span className="text-[11px] text-slate-500">
+                            <span className="text-[11px] text-slate-600">
                               Click any room row for deep-down break &amp; session drilldown.
                             </span>
                           </div>
@@ -3255,7 +3255,7 @@ export function ReportsWorkspace({
                                           {isExpanded ? (
                                             <ChevronDown className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
                                           ) : (
-                                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                            <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                                           )}
                                           {rm.campus_code} · {rm.room_no}
                                         </span>
@@ -3271,7 +3271,7 @@ export function ReportsWorkspace({
                                               {rm.break_overlap_count}
                                             </span>
                                           ) : (
-                                            <span className="text-slate-400">0</span>
+                                            <span className="text-slate-500">0</span>
                                           )}
                                         </span>
                                         <span className="px-3 py-2 whitespace-nowrap">
@@ -3307,7 +3307,7 @@ export function ReportsWorkspace({
                                                 </span>
                                               ))
                                             ) : (
-                                              <span className="text-[11px] text-slate-500">
+                                              <span className="text-[11px] text-slate-600">
                                                 No room-specific break slots set (uses wing default).
                                               </span>
                                             )}
@@ -3364,7 +3364,7 @@ export function ReportsWorkspace({
                                               </table>
                                             </div>
                                           ) : (
-                                            <div className="text-[11px] text-slate-500">
+                                            <div className="text-[11px] text-slate-600">
                                               No session rows recorded for this room in selected range.
                                             </div>
                                           )}
@@ -3496,7 +3496,7 @@ export function ReportsWorkspace({
                                         : "Pending EOD Entry")}
                                   </div>
                                   {r.remarks && (r.topic_name || r.test_name) && (
-                                    <div className="text-[10px] font-normal italic text-slate-500 truncate max-w-[240px]" title={r.remarks}>
+                                    <div className="text-[10px] font-normal italic text-slate-600 truncate max-w-[240px]" title={r.remarks}>
                                       Remark: {r.remarks}
                                     </div>
                                   )}
@@ -3516,7 +3516,7 @@ export function ReportsWorkspace({
                                       .join(" · ") || "—"}
                                   </div>
                                 </td>
-                                <td className="px-3 py-2 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                                <td className="px-3 py-2 font-mono text-[11px] text-slate-700 whitespace-nowrap">
                                   {r.submitted_at_label || "—"}
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">
@@ -3529,7 +3529,7 @@ export function ReportsWorkspace({
                                             ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
                                             : r.eod_status === "NOT_COMPLETED"
                                               ? "bg-rose-50 border-rose-300 text-rose-700"
-                                              : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                              : "bg-[#F6F8FA] border-slate-200 text-slate-700"
                                       }`}
                                     >
                                       {String(r.eod_status).replace(/_/g, " ")}
@@ -3549,7 +3549,7 @@ export function ReportsWorkspace({
                           </tbody>
                         </table>
                         {filteredEodRows.length > 150 && (
-                          <div className="px-3 py-2 bg-[#F6F8FA] border-t border-slate-200 text-[11px] text-slate-600">
+                          <div className="px-3 py-2 bg-[#F6F8FA] border-t border-slate-200 text-[11px] text-slate-700">
                             Showing first 150 of {filteredEodRows.length} rows — narrow date/search filters or export CSV for the full dataset.
                           </div>
                         )}
@@ -3584,7 +3584,7 @@ export function ReportsWorkspace({
                               className={`text-[10px] ${
                                 complianceBucketFilter === "ALL"
                                   ? "text-[#CCD3D9]"
-                                  : "text-slate-500"
+                                  : "text-slate-600"
                               }`}
                             >
                               Cutoff: {complianceReport?.summary.cutoff_label || "11:59 PM IST"}
@@ -3616,7 +3616,7 @@ export function ReportsWorkspace({
                               className={`text-[10px] ${
                                 complianceBucketFilter === "ON_TIME_FILLED"
                                   ? "text-[#CCD3D9]"
-                                  : "text-slate-500"
+                                  : "text-slate-600"
                               }`}
                             >
                               All entries before cutoff
@@ -3648,7 +3648,7 @@ export function ReportsWorkspace({
                               className={`text-[10px] ${
                                 complianceBucketFilter === "LATE_FILLED"
                                   ? "text-[#CCD3D9]"
-                                  : "text-slate-500"
+                                  : "text-slate-600"
                               }`}
                             >
                               All entries after cutoff
@@ -3680,7 +3680,7 @@ export function ReportsWorkspace({
                               className={`text-[10px] ${
                                 complianceBucketFilter === "PARTIAL"
                                   ? "text-[#CCD3D9]"
-                                  : "text-slate-500"
+                                  : "text-slate-600"
                               }`}
                             >
                               Partial entries only
@@ -3712,7 +3712,7 @@ export function ReportsWorkspace({
                               className={`text-[10px] ${
                                 complianceBucketFilter === "NOT_FILLED"
                                   ? "text-[#CCD3D9]"
-                                  : "text-slate-500"
+                                  : "text-slate-600"
                               }`}
                             >
                               0 entries submitted
@@ -3732,7 +3732,7 @@ export function ReportsWorkspace({
                               className={`text-[10px] font-bold uppercase ${
                                 complianceBucketFilter === "ON_LEAVE"
                                   ? "text-[#CCD3D9]"
-                                  : "text-slate-600"
+                                  : "text-slate-700"
                               }`}
                             >
                               On Leave
@@ -3740,7 +3740,7 @@ export function ReportsWorkspace({
                             <div className="text-base font-bold text-[#010440] mt-0.5">
                               {complianceKpis.onLeave}
                             </div>
-                            <div className="text-[10px] text-slate-500">Approved full-day off</div>
+                            <div className="text-[10px] text-slate-600">Approved full-day off</div>
                           </button>
                         </div>
 
@@ -3760,7 +3760,7 @@ export function ReportsWorkspace({
                             <tbody className="divide-y divide-[#CCD3D9]/60">
                               {filteredComplianceRows.length === 0 ? (
                                 <tr>
-                                  <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                                  <td colSpan={7} className="px-3 py-8 text-center text-slate-600">
                                     No DPR compliance records match the selected date or status filter.
                                   </td>
                                 </tr>
@@ -3785,7 +3785,7 @@ export function ReportsWorkspace({
                                     </td>
                                     <td className="px-3 py-2 font-mono whitespace-nowrap">
                                       <strong>{r.filled_count}</strong> / {r.expected_count}{" "}
-                                      <span className="text-slate-500">({r.filled_pct}%)</span>
+                                      <span className="text-slate-600">({r.filled_pct}%)</span>
                                     </td>
                                     <td className="px-3 py-2 font-mono whitespace-nowrap">
                                       {r.completed_count} / {r.in_process_count} /{" "}
@@ -3815,7 +3815,7 @@ export function ReportsWorkspace({
                                                 ? "bg-amber-100 border-amber-300 text-amber-950"
                                                 : r.compliance_bucket === "NOT_FILLED"
                                                   ? "bg-rose-50 border-rose-300 text-rose-800"
-                                                  : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                                  : "bg-[#F6F8FA] border-slate-200 text-slate-700"
                                         }`}
                                       >
                                         {r.bucket_label}
@@ -3833,7 +3833,7 @@ export function ReportsWorkspace({
                     {currentTab === "penalty_cl_ledger" && (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="text-slate-600">
+                          <div className="text-slate-700">
                             Month:{" "}
                             <strong className="font-mono text-[#010440]">
                               {data?.tables.penalty_cl_ledger?.billing_month || activeDateTo.slice(0, 7)}
@@ -3880,7 +3880,7 @@ export function ReportsWorkspace({
                             <tbody className="divide-y divide-[#CCD3D9]/60">
                               {filteredClLedgerRows.length === 0 ? (
                                 <tr>
-                                  <td colSpan={10} className="px-3 py-8 text-center text-slate-500">
+                                  <td colSpan={10} className="px-3 py-8 text-center text-slate-600">
                                     No CL deduction statements generated for this month yet.
                                   </td>
                                 </tr>
@@ -3982,7 +3982,7 @@ export function ReportsWorkspace({
                                     {lv.person_name}
                                   </div>
                                   {lv.reason && (
-                                    <div className="text-[10px] text-slate-500 truncate max-w-[200px]">
+                                    <div className="text-[10px] text-slate-600 truncate max-w-[200px]">
                                       {lv.reason}
                                     </div>
                                   )}
@@ -3999,7 +3999,7 @@ export function ReportsWorkspace({
                                         ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                                         : lv.status === "PENDING"
                                         ? "bg-amber-50 border-amber-200 text-amber-800"
-                                        : "bg-slate-100 border-slate-200 text-slate-600"
+                                        : "bg-slate-100 border-slate-200 text-slate-700"
                                     }`}
                                   >
                                     {lv.status}
@@ -4014,13 +4014,13 @@ export function ReportsWorkspace({
                                         ? "bg-rose-50 border-rose-200 text-rose-800"
                                         : lv.coverage_status === "PARTIAL"
                                         ? "bg-amber-50 border-amber-200 text-amber-900"
-                                        : "bg-slate-50 border-slate-200 text-slate-600"
+                                        : "bg-slate-50 border-slate-200 text-slate-700"
                                     }`}
                                   >
                                     {lv.coverage_status}
                                   </span>
                                   {lv.affected_count > 0 && (
-                                    <span className="ml-1 text-[10px] text-slate-500">
+                                    <span className="ml-1 text-[10px] text-slate-600">
                                       ({lv.affected_count - lv.uncovered_count}/{lv.affected_count})
                                     </span>
                                   )}
@@ -4030,7 +4030,7 @@ export function ReportsWorkspace({
                             ))}
                             {filteredStaffLeaveRows.length === 0 && (
                               <tr>
-                                <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
+                                <td colSpan={8} className="px-3 py-8 text-center text-slate-600">
                                   No staff leaves recorded in this range.
                                 </td>
                               </tr>
@@ -4063,7 +4063,7 @@ export function ReportsWorkspace({
                             <p className="text-[10px] font-bold uppercase text-[#4B71BF]">Approved Leave Days</p>
                             <p className="text-lg font-bold text-[#010440] mt-0.5">
                               {holidayLeaveReport?.summary.total_personal_leave_days ?? 0}d
-                              <span className="text-[11px] font-normal text-slate-500 ml-1">
+                              <span className="text-[11px] font-normal text-slate-600 ml-1">
                                 ({holidayLeaveReport?.summary.people_with_leaves_count ?? 0} staff)
                               </span>
                             </p>
@@ -4085,7 +4085,7 @@ export function ReportsWorkspace({
                               <span className="font-bold text-[#010440]">
                                 Monthly Holiday vs Exam vs Personal Leave Days
                               </span>
-                              <div className="flex items-center gap-3 text-[10px] text-slate-600">
+                              <div className="flex items-center gap-3 text-[10px] text-slate-700">
                                 <span className="inline-flex items-center gap-1">
                                   <span className="w-2.5 h-2.5 rounded-sm bg-amber-400" /> Holidays
                                 </span>
@@ -4123,7 +4123,7 @@ export function ReportsWorkspace({
                                         title={`Staff Leaves: ${m.personal_leave_days}d`}
                                       />
                                     </div>
-                                    <span className="w-36 text-right text-[10px] text-slate-600 shrink-0">
+                                    <span className="w-36 text-right text-[10px] text-slate-700 shrink-0">
                                       {m.holiday_days}H · {m.exam_days}E · {m.personal_leave_days}L
                                     </span>
                                   </div>
@@ -4193,9 +4193,9 @@ export function ReportsWorkspace({
                                 <tr key={p.person_key} className="hover:bg-[#F6F8FA]">
                                   <td className="px-3 py-2 whitespace-nowrap">
                                     <span className="font-semibold text-[#010440]">{p.name}</span>{" "}
-                                    <span className="text-[10px] font-mono text-slate-500">({p.code})</span>
+                                    <span className="text-[10px] font-mono text-slate-600">({p.code})</span>
                                   </td>
-                                  <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-600">
+                                  <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-700">
                                     {p.role_label} · {p.campus_code}
                                   </td>
                                   <td className="px-3 py-2 text-right text-amber-800 font-semibold">
@@ -4204,26 +4204,26 @@ export function ReportsWorkspace({
                                   <td className="px-3 py-2 text-right font-bold text-[#010440]">
                                     {p.approved_leave_days}d
                                   </td>
-                                  <td className="px-3 py-2 text-right text-[11px] text-slate-600">
+                                  <td className="px-3 py-2 text-right text-[11px] text-slate-700">
                                     {p.cl_days}/{p.sl_days}/{p.el_days}/{p.od_days}
                                   </td>
                                   <td className="px-3 py-2 text-right text-amber-700">{p.pending_leave_days}d</td>
                                   <td className="px-3 py-2 text-right font-bold text-rose-700">{p.total_days_off}d</td>
-                                  <td className="px-3 py-2 text-right text-slate-600">{p.sunday_off_days ?? 0}</td>
+                                  <td className="px-3 py-2 text-right text-slate-700">{p.sunday_off_days ?? 0}</td>
                                   <td className="px-3 py-2 text-right font-bold text-[#3B4FBF]">
                                     {(p.sunday_duty_days ?? 0) > 0 ? `${p.sunday_duty_days}d (${Math.round(((p.sunday_duty_minutes ?? 0) / 60) * 10) / 10}h)` : "—"}
                                   </td>
                                   <td className="px-3 py-2 text-right font-bold text-[#4E5A14]">
                                     {p.net_working_days}d
                                   </td>
-                                  <td className="px-3 py-2 text-[10px] text-slate-600 max-w-[220px]">
+                                  <td className="px-3 py-2 text-[10px] text-slate-700 max-w-[220px]">
                                     {p.leave_dates.length > 0 ? p.leave_dates.join(", ") : "—"}
                                   </td>
                                 </tr>
                               ))}
                               {filteredHolidayPeople.length === 0 && (
                                 <tr>
-                                  <td colSpan={11} className="px-3 py-6 text-center text-slate-500">
+                                  <td colSpan={11} className="px-3 py-6 text-center text-slate-600">
                                     No staff holiday/leave records found in this date range.
                                   </td>
                                 </tr>
@@ -4260,12 +4260,12 @@ export function ReportsWorkspace({
                                     <td className="px-3 py-2 text-right">{sd.slots_count}</td>
                                     <td className="px-3 py-2 text-right font-bold text-[#3B4FBF]">{sd.duty_hours}h ({sd.duty_minutes}m)</td>
                                     <td className="px-3 py-2 whitespace-nowrap text-[11px]">{sd.task_types}</td>
-                                    <td className="px-3 py-2 text-[11px] text-slate-600">{sd.override_note}</td>
+                                    <td className="px-3 py-2 text-[11px] text-slate-700">{sd.override_note}</td>
                                   </tr>
                                 ))}
                                 {(holidayLeaveReport?.sunday_duty_records?.length ?? 0) === 0 && (
                                   <tr>
-                                    <td colSpan={7} className="px-3 py-5 text-center text-slate-500">
+                                    <td colSpan={7} className="px-3 py-5 text-center text-slate-600">
                                       No faculty called for Sunday duty in this date range.
                                     </td>
                                   </tr>
@@ -4316,7 +4316,7 @@ export function ReportsWorkspace({
                                 ))}
                                 {filteredHolidayDays.length === 0 && (
                                   <tr>
-                                    <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                                    <td colSpan={8} className="px-3 py-6 text-center text-slate-600">
                                       No holidays or exam days declared in this range.
                                     </td>
                                   </tr>
@@ -4367,7 +4367,7 @@ export function ReportsWorkspace({
                             <p className="text-[10px] font-bold uppercase text-[#4B71BF]">On-Time Rate</p>
                             <p className="text-lg font-bold text-[#4E5A14] mt-0.5">
                               {schedulerReport?.summary.on_time_rate_pct ?? 0}%
-                              <span className="text-[11px] font-normal text-slate-500 ml-1">
+                              <span className="text-[11px] font-normal text-slate-600 ml-1">
                                 ({schedulerReport?.summary.total_expected ?? 0} exp.)
                               </span>
                             </p>
@@ -4407,7 +4407,7 @@ export function ReportsWorkspace({
                               <span className="font-bold text-[#010440]">
                                 All-Wings Submission Punctuality Comparison
                               </span>
-                              <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-600">
+                              <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-700">
                                 <span className="inline-flex items-center gap-1">
                                   <span className="w-2.5 h-2.5 rounded-sm bg-[#99A637]" /> Early / On-Time
                                 </span>
@@ -4441,7 +4441,7 @@ export function ReportsWorkspace({
                                         style={{ width: `${(miss / tot) * 100}%` }}
                                       />
                                     </div>
-                                    <span className="w-44 text-right text-[10px] text-slate-600 shrink-0">
+                                    <span className="w-44 text-right text-[10px] text-slate-700 shrink-0">
                                       {ws.on_time_rate_pct}% · {good}E · {ws.late_count}L · {miss}M
                                     </span>
                                   </div>
@@ -4531,7 +4531,7 @@ export function ReportsWorkspace({
                                             : dr.status === "LATE"
                                             ? "bg-amber-100 text-amber-950"
                                             : dr.status === "HOLIDAY_EXEMPT"
-                                            ? "bg-slate-100 text-slate-600"
+                                            ? "bg-slate-100 text-slate-700"
                                             : "bg-rose-100 text-rose-800"
                                         }`}
                                       >
@@ -4544,7 +4544,7 @@ export function ReportsWorkspace({
                                 ))}
                                 {filteredSchedulerRows.length === 0 && (
                                   <tr>
-                                    <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                                    <td colSpan={9} className="px-3 py-6 text-center text-slate-600">
                                       No scheduled days found in this date range.
                                     </td>
                                   </tr>
@@ -4590,7 +4590,7 @@ export function ReportsWorkspace({
                                   <div className="cell-2line max-w-[220px]">{r.title}</div>
                                 </td>
                                 <td className="px-3 py-2 font-mono whitespace-nowrap">{r.status}</td>
-                                <td className="px-3 py-2 text-slate-600">
+                                <td className="px-3 py-2 text-slate-700">
                                   <div className="cell-2line max-w-[220px]">{r.outcome_note}</div>
                                 </td>
                               </tr>
@@ -4610,7 +4610,7 @@ export function ReportsWorkspace({
                         <div className="text-lg font-bold text-[#010440] mt-0.5">
                           {questionPapersReport.summary.total_assigned}
                         </div>
-                        <div className="text-[10px] text-slate-500">
+                        <div className="text-[10px] text-slate-600">
                           {questionPapersReport.summary.pending_upcoming} upcoming
                         </div>
                       </div>
@@ -4619,7 +4619,7 @@ export function ReportsWorkspace({
                         <div className="text-lg font-bold text-[#010440] mt-0.5">
                           {questionPapersReport.summary.submitted_on_time}
                         </div>
-                        <div className="text-[10px] text-slate-600">
+                        <div className="text-[10px] text-slate-700">
                           {questionPapersReport.summary.on_time_rate_pct}% rate
                         </div>
                       </div>
@@ -4651,14 +4651,14 @@ export function ReportsWorkspace({
                         <div className="text-lg font-bold text-[#010440] mt-0.5">
                           {questionPapersReport.summary.approved_final ?? questionPapersReport.summary.verified_count}
                         </div>
-                        <div className="text-[10px] text-slate-500">Q &amp; A Manager OK</div>
+                        <div className="text-[10px] text-slate-600">Q &amp; A Manager OK</div>
                       </div>
                       <div className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]">
                         <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Corrections / Notices</div>
                         <div className="text-lg font-bold text-[#010440] mt-0.5">
                           {questionPapersReport.summary.total_corrections} / {questionPapersReport.summary.notices_linked}
                         </div>
-                        <div className="text-[10px] text-slate-500">Errors · Notices</div>
+                        <div className="text-[10px] text-slate-600">Errors · Notices</div>
                       </div>
                     </div>
 
@@ -4720,7 +4720,7 @@ export function ReportsWorkspace({
                         <tbody className="divide-y divide-[#CCD3D9]/60">
                           {filteredQuestionPaperTasks.length === 0 ? (
                             <tr>
-                              <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                              <td colSpan={9} className="px-3 py-6 text-center text-slate-600">
                                 No question paper tasks match this date range or search filter.
                               </td>
                             </tr>
@@ -4729,7 +4729,7 @@ export function ReportsWorkspace({
                               <tr key={t.id} className="hover:bg-[#F6F8FA]">
                                 <td className="px-3 py-2">
                                   <div className="font-semibold text-[#010440]">{t.title}</div>
-                                  <div className="text-[10px] text-slate-500">
+                                  <div className="text-[10px] text-slate-600">
                                     {[t.batch_label, t.subject, t.question_count ? `${t.question_count} Qs` : null]
                                       .filter(Boolean)
                                       .join(" · ") || "—"}

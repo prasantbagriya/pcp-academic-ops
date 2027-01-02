@@ -158,7 +158,7 @@ export function NoticeCompactCard({
               <span
                 className={`px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-bold ${
                   isRejected || n.linked_fault_status === "REJECTED"
-                    ? "bg-slate-100 border-slate-200 text-slate-500 line-through"
+                    ? "bg-slate-100 border-slate-200 text-slate-600 line-through"
                     : "bg-rose-50 border-rose-200 text-rose-800"
                 }`}
               >
@@ -179,17 +179,17 @@ export function NoticeCompactCard({
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h3 className="text-sm font-bold text-[#010440] truncate max-w-full">{n.title}</h3>
             {mode === "admin" && n.faculty?.name && (
-              <span className="text-xs text-slate-500 truncate">· {n.faculty.name}</span>
+              <span className="text-xs text-slate-600 truncate">· {n.faculty.name}</span>
             )}
           </div>
 
           {/* Compact meta line */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
             <span className="font-mono">{n.notice_date}</span>
             {n.effective_reply_deadline_slash && (
               <span
                 className={`inline-flex items-center gap-1 ${
-                  n.is_reply_window_open ? "text-amber-800 font-semibold" : "text-slate-500"
+                  n.is_reply_window_open ? "text-amber-800 font-semibold" : "text-slate-600"
                 }`}
               >
                 <Clock className="w-3 h-3 shrink-0" />
@@ -217,7 +217,7 @@ export function NoticeCompactCard({
               </span>
             )}
             {mode === "admin" && (
-              <span className="inline-flex items-center gap-2 font-mono text-[10px] text-slate-400">
+              <span className="inline-flex items-center gap-2 font-mono text-[10px] text-slate-500">
                 <span className="inline-flex items-center gap-0.5">
                   <Mail className="w-3 h-3" />
                   {n.email_status}
@@ -473,7 +473,7 @@ function NoticeDetailDrawerBody({
         </span>
 
         {mode === "admin" && (
-          <div className="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-[10px] font-mono text-slate-500">
+          <div className="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-[10px] font-mono text-slate-600">
             <span className="px-2 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
               Email: {n.email_status}
             </span>
@@ -492,7 +492,7 @@ function NoticeDetailDrawerBody({
 
       {/* Formal Notice Letter Paper */}
       <div className="bg-white border border-slate-200 rounded-md p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 text-[11px] text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 text-[11px] text-slate-600">
           <span className="font-bold text-[#010440] uppercase tracking-wider inline-flex items-center gap-1.5">
             <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Official Notice Content
@@ -539,14 +539,14 @@ function NoticeDetailDrawerBody({
           )}
 
         {/* Signatory Footer */}
-        <div className="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+        <div className="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700">
           <div>
             <div>
               Signatory:{" "}
               <strong>{n.signatory_line || n.issuer?.name || n.issuer_name || "Academic Head"}</strong>
               {n.signatory_designation ? ` (${n.signatory_designation})` : ""}
             </div>
-            {mode === "admin" && n.cc_line && <div className="text-slate-500">CC: {n.cc_line}</div>}
+            {mode === "admin" && n.cc_line && <div className="text-slate-600">CC: {n.cc_line}</div>}
           </div>
           {(n.ah_contact_name || n.ah_contact_phone) && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[#010440] font-semibold">

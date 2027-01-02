@@ -952,11 +952,11 @@ export function MailAdminWorkspace() {
             { label: "In-App Connected", value: stats?.inapp_connected ?? 0, sub: stats?.last_synced_at ? `Synced ${formatMailDate(stats.last_synced_at)}` : "Not synced yet" },
           ].map((k) => (
             <div key={k.label} className="card-clean rounded-xl p-3">
-              <div className="text-[11px] text-[#64748B] font-medium">{k.label}</div>
+              <div className="text-[11px] text-slate-600 font-medium">{k.label}</div>
               <div className={`text-lg font-bold tabular-nums mt-0.5 ${k.warn ? "text-amber-700" : "text-[#010440]"}`}>
                 {k.value}
               </div>
-              <div className="text-[10px] text-[#64748B] mt-0.5 truncate">{k.sub}</div>
+              <div className="text-[10px] text-slate-600 mt-0.5 truncate">{k.sub}</div>
             </div>
           ))}
         </div>
@@ -981,25 +981,25 @@ export function MailAdminWorkspace() {
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
-                <div className="text-[#64748B]">Driver</div>
+                <div className="text-slate-600">Driver</div>
                 <div className="font-semibold text-[#010440]">{prov?.name ?? "CPANEL_UAPI"}</div>
               </div>
               <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
-                <div className="text-[#64748B]">Auth Mode</div>
+                <div className="text-slate-600">Auth Mode</div>
                 <div className="font-semibold text-[#010440]">
                   {prov?.http_token_configured ? "API Token" : prov?.cli_fallback_available ? "cPanel CLI" : "Configure .env"}
                 </div>
               </div>
               <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
-                <div className="text-[#64748B]">IMAP Host</div>
+                <div className="text-slate-600">IMAP Host</div>
                 <div className="font-mono text-[10.5px] font-semibold text-[#010440] truncate">{prov?.imap_host}</div>
               </div>
               <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
-                <div className="text-[#64748B]">SMTP Host</div>
+                <div className="text-slate-600">SMTP Host</div>
                 <div className="font-mono text-[10.5px] font-semibold text-[#010440] truncate">{prov?.smtp_host}</div>
               </div>
             </div>
-            <p className="text-[10.5px] text-[#64748B]">
+            <p className="text-[10.5px] text-slate-600">
               Anti-delete active: Accounts are suspended/archived instead of hard-deleted so institute email history is preserved.
             </p>
           </div>
@@ -1054,7 +1054,7 @@ export function MailAdminWorkspace() {
                       {c.value}
                     </div>
                   )}
-                  <div className="text-[10px] text-[#64748B] mt-0.5">{c.hint}</div>
+                  <div className="text-[10px] text-slate-600 mt-0.5">{c.hint}</div>
                 </div>
               ))}
             </div>
@@ -1078,7 +1078,7 @@ export function MailAdminWorkspace() {
           <div className="card-clean rounded-xl overflow-hidden">
             <div className="p-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -1117,9 +1117,9 @@ export function MailAdminWorkspace() {
 
             {mailboxes.length === 0 ? (
               <div className="p-10 text-center space-y-2">
-                <Mail className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                <Mail className="w-8 h-8 text-slate-500 mx-auto" />
                 <div className="text-sm font-semibold text-[#010440]">No mailboxes matched</div>
-                <p className="text-xs text-[#64748B]">
+                <p className="text-xs text-slate-600">
                   Click <strong>Sync cPanel</strong> to pull existing accounts or <strong>Create Mailbox</strong> to add a new one.
                 </p>
               </div>
@@ -1150,7 +1150,7 @@ export function MailAdminWorkspace() {
                             <div className="font-semibold text-[#010440]">{mb.display_name}</div>
                             <div className="font-mono text-[11px] text-[#3B4FBF]">{mb.email_address}</div>
                             {mb.forward_to_email && (
-                              <div className="text-[10px] text-[#64748B] mt-0.5">
+                              <div className="text-[10px] text-slate-600 mt-0.5">
                                 → fwd: {mb.forward_to_email}
                               </div>
                             )}
@@ -1191,7 +1191,7 @@ export function MailAdminWorkspace() {
                           <td className="px-3 py-2.5 align-top">
                             <div className="flex items-center justify-between text-[11px] tabular-nums">
                               <span className="font-semibold text-[#010440]">{mb.used_mb} MB</span>
-                              <span className="text-[#64748B]">
+                              <span className="text-slate-600">
                                 {mb.quota_mb > 0 ? `/ ${mb.quota_mb} MB (${pct}%)` : "Unlimited"}
                               </span>
                             </div>
@@ -1360,7 +1360,7 @@ export function MailAdminWorkspace() {
 
             <div className="card-clean rounded-xl overflow-hidden">
               {forwarders.length === 0 ? (
-                <div className="p-8 text-center text-xs text-[#64748B]">No email forwarders configured on cPanel yet.</div>
+                <div className="p-8 text-center text-xs text-slate-600">No email forwarders configured on cPanel yet.</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
@@ -1452,7 +1452,7 @@ export function MailAdminWorkspace() {
 
             <div className="lg:col-span-7 card-clean rounded-xl divide-y divide-slate-100">
               {templates.length === 0 ? (
-                <div className="p-8 text-center text-xs text-[#64748B]">No canned templates yet.</div>
+                <div className="p-8 text-center text-xs text-slate-600">No canned templates yet.</div>
               ) : (
                 templates.map((t) => (
                   <div key={t.id} className="p-3.5 flex items-start justify-between gap-3">
@@ -1463,7 +1463,7 @@ export function MailAdminWorkspace() {
                           {t.mailbox_email || "Global"}
                         </span>
                         {!t.is_active && (
-                          <span className="px-1.5 py-0.5 text-[10px] rounded-md border border-slate-300 bg-slate-100 text-slate-600">
+                          <span className="px-1.5 py-0.5 text-[10px] rounded-md border border-slate-300 bg-slate-100 text-slate-700">
                             Archived
                           </span>
                         )}
@@ -1494,7 +1494,7 @@ export function MailAdminWorkspace() {
               </div>
               <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
                 {syncLogs.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[#64748B]">No sync logs yet.</div>
+                  <div className="p-6 text-center text-xs text-slate-600">No sync logs yet.</div>
                 ) : (
                   syncLogs.map((l) => (
                     <div key={l.id} className="px-3.5 py-2 text-[11px]">
@@ -1512,7 +1512,7 @@ export function MailAdminWorkspace() {
                           {l.status}
                         </span>
                       </div>
-                      <div className="text-[#64748B] mt-0.5">
+                      <div className="text-slate-600 mt-0.5">
                         {l.mailbox_email || "All mailboxes"} · {l.items_processed} items · {l.actor_name} · {formatMailDate(l.created_at)}
                       </div>
                       {l.error_message && <div className="text-red-600 mt-0.5">{l.error_message}</div>}
@@ -1528,13 +1528,13 @@ export function MailAdminWorkspace() {
               </div>
               <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
                 {auditLogs.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[#64748B]">No audit entries yet.</div>
+                  <div className="p-6 text-center text-xs text-slate-600">No audit entries yet.</div>
                 ) : (
                   auditLogs.map((a) => (
                     <div key={a.id} className="px-3.5 py-2 text-[11px]">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-[#010440]">{a.action}</span>
-                        <span className="text-[#64748B]">{formatMailDate(a.created_at)}</span>
+                        <span className="text-slate-600">{formatMailDate(a.created_at)}</span>
                       </div>
                       <div className="text-[#475569] mt-0.5">
                         By {a.actor_name} · {a.reason || "Action logged"}
@@ -1670,7 +1670,7 @@ export function MailAdminWorkspace() {
             />
             <div>
               <div className="font-semibold text-[#010440]">Enable In-App Inbox Sync</div>
-              <div className="text-[10.5px] text-[#64748B]">
+              <div className="text-[10.5px] text-slate-600">
                 Stores encrypted IMAP/SMTP credential so this mailbox works inside <code>/mail</code> immediately (recommended for Shared mailboxes).
               </div>
             </div>
@@ -1838,7 +1838,7 @@ export function MailAdminWorkspace() {
             />
             <div>
               <div className="font-semibold text-[#010440]">Update encrypted In-App Inbox credential</div>
-              <div className="text-[10.5px] text-[#64748B]">
+              <div className="text-[10.5px] text-slate-600">
                 Unchecked clears the previous stored credential so stale logins do not fail repeatedly.
               </div>
             </div>
@@ -1923,7 +1923,7 @@ export function MailAdminWorkspace() {
               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
-          <p className="text-[11px] text-[#64748B]">
+          <p className="text-[11px] text-slate-600">
             Sends strictly via this mailbox&apos;s own domain SMTP (no Brevo fallback). Connect In-App credentials first if not already connected.
           </p>
           <button
@@ -1965,7 +1965,7 @@ export function MailAdminWorkspace() {
 
           <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg">
             {memberDrafts.length === 0 ? (
-              <div className="p-4 text-center text-[#64748B]">No team members assigned (Super Admins can still access).</div>
+              <div className="p-4 text-center text-slate-600">No team members assigned (Super Admins can still access).</div>
             ) : (
               memberDrafts.map((m) => {
                 const u = usersLookup.find((x) => x.id === m.user_id);
@@ -1974,7 +1974,7 @@ export function MailAdminWorkspace() {
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="font-semibold text-[#010440]">{u?.name || `User #${m.user_id}`}</div>
-                        <div className="text-[10.5px] text-[#64748B]">{u?.email}</div>
+                        <div className="text-[10.5px] text-slate-600">{u?.email}</div>
                       </div>
                       <button
                         type="button"

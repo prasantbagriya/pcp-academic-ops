@@ -140,7 +140,7 @@
         }
         .free-row td {
             background: #f8fafc !important;
-            color: #64748b !important;
+            color: #334155 !important;
             font-style: italic;
             font-size: 8px;
             padding: 4px 8px;
@@ -282,7 +282,7 @@
                                                 </div>
                                             </div>
                                         @empty
-                                            <span style="color:#cbd5e1;">—</span>
+                                            <span style="color:#64748b;">—</span>
                                         @endforelse
                                     </td>
                                 @endforeach
@@ -290,7 +290,7 @@
                         @endif
                     @empty
                         <tr>
-                            <td colspan="{{ count($grid['days'] ?? []) + 1 }}" style="text-align:center;padding:16px;color:#64748b;">
+                            <td colspan="{{ count($grid['days'] ?? []) + 1 }}" style="text-align:center;padding:16px;color: #334155;">
                                 No scheduled classes recorded in {{ $window['week_label'] }}.
                             </td>
                         </tr>
@@ -427,14 +427,14 @@
                                         <div style="font-size:6.8px;color:#334155;">Sub: {{ $item['substitute_faculty_code'] }}</div>
                                     @endif
                                     @if(empty($item['topic_name']) && empty($item['substitute_faculty_code']))
-                                        <span style="color:#cbd5e1;">—</span>
+                                        <span style="color:#64748b;">—</span>
                                     @endif
                                 </td>
                             </tr>
                         @endif
                     @empty
                         <tr>
-                            <td colspan="8" style="text-align:center;padding:18px;color:#64748b;">
+                            <td colspan="8" style="text-align:center;padding:18px;color: #334155;">
                                 No scheduled classes found for {{ $date }}.
                             </td>
                         </tr>

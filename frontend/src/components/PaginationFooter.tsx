@@ -26,7 +26,7 @@ export function PaginationFooter({
 
   return (
     <div className="px-4 sm:px-5 py-3 border-t border-[#CCD3D9]/55 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-      <div className="text-slate-500 font-medium tabular-nums">
+      <div className="text-slate-600 font-medium tabular-nums">
         Showing{" "}
         <span className="font-semibold text-[#010440]">
           {start}–{end}

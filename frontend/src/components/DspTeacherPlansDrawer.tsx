@@ -213,7 +213,7 @@ export function DspTeacherPlansDrawer({
                       <div className="font-semibold text-xs">
                         {p.batch_display} · {p.subject}
                       </div>
-                      <div className={`text-[10.5px] tabular-nums ${isSel ? "text-[#3B4FBF]" : "text-slate-500"}`}>
+                      <div className={`text-[10.5px] tabular-nums ${isSel ? "text-[#3B4FBF]" : "text-slate-600"}`}>
                         {p.completed_lectures ?? 0}/{p.total_lectures} done · {p.status} · {p.title}
                       </div>
                     </button>
@@ -249,7 +249,7 @@ export function DspTeacherPlansDrawer({
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[10px] font-bold uppercase text-slate-500">Overall</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-600">Overall</div>
                     <div className="tabular-nums font-bold text-base text-[#010440]">{overallPct}%</div>
                   </div>
                   <div className="p-2.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]/60">
@@ -261,7 +261,7 @@ export function DspTeacherPlansDrawer({
                     <div className="tabular-nums font-bold text-base text-[#3B4FBF]">{runningCount}</div>
                   </div>
                   <div className="p-2.5 rounded-lg bg-white border border-slate-200">
-                    <div className="text-[10px] font-bold uppercase text-slate-500">Pending</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-600">Pending</div>
                     <div className="tabular-nums font-bold text-base text-slate-700">{pendingCount}</div>
                   </div>
                 </div>
@@ -283,7 +283,7 @@ export function DspTeacherPlansDrawer({
                         className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
                           topicFilter === k
                             ? "bg-[#010440] border-[#010440] text-white"
-                            : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
+                            : "bg-white border-slate-200 text-slate-700 hover:border-[#3B4FBF]"
                         }`}
                       >
                         {lbl}
@@ -305,7 +305,7 @@ export function DspTeacherPlansDrawer({
                 </div>
 
                 {sortedWeeks.length === 0 ? (
-                  <div className="p-6 text-center text-slate-500 border border-slate-200 rounded-lg">
+                  <div className="p-6 text-center text-slate-600 border border-slate-200 rounded-lg">
                     No lectures added in this plan yet.
                   </div>
                 ) : (
@@ -321,7 +321,7 @@ export function DspTeacherPlansDrawer({
                       <div key={weekNo} className="space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F1F4F7] text-[#010440]">
                           <span className="font-semibold">Week {weekNo}</span>
-                          <span className="tabular-nums text-[11px] font-medium text-slate-600">
+                          <span className="tabular-nums text-[11px] font-medium text-slate-700">
                             {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
                           </span>
                         </div>
@@ -342,7 +342,7 @@ export function DspTeacherPlansDrawer({
                                   <strong className="text-[#010440]">
                                     {lec.lecture_name || lec.topic_name}
                                   </strong>
-                                  <div className="text-[11px] tabular-nums text-slate-500 mt-0.5">
+                                  <div className="text-[11px] tabular-nums text-slate-600 mt-0.5">
                                     Planned: {lec.planned_start_date || "—"}
                                     {lec.planned_end_date && lec.planned_end_date !== lec.planned_start_date
                                       ? ` → ${lec.planned_end_date}`
@@ -356,7 +356,7 @@ export function DspTeacherPlansDrawer({
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                       : lPct > 0
                                         ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-                                        : "bg-white border-slate-200 text-slate-500"
+                                        : "bg-white border-slate-200 text-slate-600"
                                   }`}
                                 >
                                   {lDone ? "100% Done" : lPct > 0 ? `${lPct}% Running` : "Pending"}

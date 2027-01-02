@@ -76,7 +76,7 @@ export function BirthdayWishOverlay({ user }: { user: AuthUser }) {
         <h3 className="text-base font-bold text-[#010440]">
           Happy Birthday, {user.name}!
         </h3>
-        <p className="text-xs text-slate-600">
+        <p className="text-xs text-slate-700">
           Wishing you a wonderful year ahead filled with health, success, and joy.
         </p>
       </div>

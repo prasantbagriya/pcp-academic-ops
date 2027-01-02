@@ -199,7 +199,7 @@
         .footer {
             margin-top: 8px;
             font-size: 7px;
-            color: #64748b;
+            color: #334155;
             border-top: 0.6px solid #cbd5e1;
             padding-top: 4px;
         }

@@ -578,7 +578,7 @@ export default function LoginPage() {
                   <div className="text-[15px] sm:text-sm font-bold text-[#010440] leading-tight">
                     PCP Staff Portal
                   </div>
-                  <div className="text-xs sm:text-[11px] text-slate-500">
+                  <div className="text-xs sm:text-[11px] text-slate-600">
                     Prince Eduhub · Sikar · Faculty &amp; Operations
                   </div>
                 </div>
@@ -586,7 +586,7 @@ export default function LoginPage() {
 
               <div>
                 <h2 className="text-xl sm:text-xl font-bold text-[#010440]">Sign in to account</h2>
-                <p className="text-[13px] sm:text-xs text-slate-500 mt-1">
+                <p className="text-[13px] sm:text-xs text-slate-600 mt-1">
                   Sign in with your registered 10-digit mobile number and password.
                 </p>
               </div>
@@ -604,7 +604,7 @@ export default function LoginPage() {
                   </label>
                   <div className="relative">
                     <Phone
-                      className="w-4 h-4 text-slate-400 absolute left-3.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      className="w-4 h-4 text-slate-500 absolute left-3.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                       strokeWidth={1.6}
                     />
                     <input
@@ -668,7 +668,7 @@ export default function LoginPage() {
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 sm:p-1 text-slate-400 hover:text-[#3B4FBF]"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 sm:p-1 text-slate-500 hover:text-[#3B4FBF]"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -696,11 +696,11 @@ export default function LoginPage() {
                     onChange={(e) => setRememberMe(e.target.checked)}
                     className="mt-0.5 w-4 h-4 rounded border-[#CCD3D9] text-[#3B4FBF] accent-[#3B4FBF] shrink-0"
                   />
-                  <span className="text-xs text-slate-600 leading-snug">
+                  <span className="text-xs text-slate-700 leading-snug">
                     <span className="font-semibold text-[#010440]">
                       Keep me signed in on this device
                     </span>
-                    <span className="block text-[11px] text-slate-500 mt-0.5">
+                    <span className="block text-[11px] text-slate-600 mt-0.5">
                       For Teacher &amp; Floor staff — sign in once and protect access with Fingerprint / Face App Lock.
                     </span>
                   </span>
@@ -723,7 +723,7 @@ export default function LoginPage() {
                         <div className="w-full border-t border-[#CCD3D9]/55" />
                       </div>
                       <div className="relative flex justify-center">
-                        <span className="bg-white px-2.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                        <span className="bg-white px-2.5 text-[10px] font-medium uppercase tracking-wider text-slate-500">
                           Or
                         </span>
                       </div>
@@ -832,7 +832,7 @@ export default function LoginPage() {
                   Back to Login
                 </button>
               </div>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-slate-600 mt-1">
                 Verify your registered 10-digit mobile number with SMS OTP to set a new password.
               </p>
 
@@ -850,7 +850,7 @@ export default function LoginPage() {
                     </label>
                     <div className="relative">
                       <Phone
-                        className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                         strokeWidth={1.6}
                       />
                       <input
@@ -977,19 +977,19 @@ export default function LoginPage() {
       </div>
 
       <footer className="pt-4 pb-1 sm:pt-5 text-center">
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 text-[11px] font-medium text-slate-500">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 text-[11px] font-medium text-slate-600">
           <Link href="/privacy-policy" prefetch={false} className="text-[#3B4FBF] hover:underline whitespace-nowrap">
             Privacy Policy
           </Link>
-          <span className="text-slate-300" aria-hidden="true">·</span>
+          <span className="text-slate-500" aria-hidden="true">·</span>
           <Link href="/terms-of-service" prefetch={false} className="text-[#3B4FBF] hover:underline whitespace-nowrap">
             Terms of Service
           </Link>
-          <span className="text-slate-300" aria-hidden="true">·</span>
+          <span className="text-slate-500" aria-hidden="true">·</span>
           <Link href="/support" prefetch={false} className="text-[#3B4FBF] hover:underline whitespace-nowrap">
             Support
           </Link>
-          <span className="text-slate-300" aria-hidden="true">·</span>
+          <span className="text-slate-500" aria-hidden="true">·</span>
           <Link href="/delete-account" prefetch={false} className="text-[#3B4FBF] hover:underline whitespace-nowrap">
             Delete Account
           </Link>

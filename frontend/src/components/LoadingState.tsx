@@ -28,7 +28,7 @@ export function LoadingState({
         </span>
       </div>
 
-      <div className="text-xs font-medium text-slate-600">{cleanLabel}</div>
+      <div className="text-xs font-medium text-slate-700">{cleanLabel}</div>
     </div>
   );
 }

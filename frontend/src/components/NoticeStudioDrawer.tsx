@@ -85,6 +85,7 @@ export interface QuestionPaperNoticePrefill {
   actionRequired?: string;
   batchLabel?: string;
   penaltyRuleCode?: string;
+  paperNoticeScope?: "CORRECTION" | "DELAY";
   paperTitle?: string;
   correctionCount?: number;
   correctionNote?: string;
@@ -105,6 +106,7 @@ export function NoticeStudioDrawer({
   initialTargetRole,
   paperPrefill,
   dprTasks = [],
+  zIndexClass = "z-50",
   onIssued,
   onTemplatesChanged,
 }: {
@@ -119,6 +121,7 @@ export function NoticeStudioDrawer({
   initialTargetRole?: NoticeTargetRole;
   paperPrefill?: QuestionPaperNoticePrefill | null;
   dprTasks?: DprTaskItem[];
+  zIndexClass?: string;
   onIssued: (message: string) => Promise<void> | void;
   onTemplatesChanged?: () => Promise<void> | void;
 }) {
@@ -129,10 +132,11 @@ export function NoticeStudioDrawer({
       title="Official Custom Notice & Template Studio"
       subtitle="Select role (Teacher, Floor Incharge, Building Incharge, OCS Scheduler), edit or save reusable PCP/.docx formats, preview A4 PDF & file"
       widthClass="max-w-full sm:max-w-[94vw] 2xl:max-w-[1600px]"
+      zIndexClass={zIndexClass}
     >
       {open ? (
         <NoticeStudioDrawerBody
-          key={`${presetFacultyId || "any"}-${presetStaffUserId || "any"}-${initialTargetRole || "TEACHER"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${paperPrefill?.penaltyRuleCode || ""}-${paperPrefill?.correctionCount || ""}-${defaultDate}`}
+          key={`${presetFacultyId || "any"}-${presetStaffUserId || "any"}-${initialTargetRole || "TEACHER"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${paperPrefill?.paperNoticeScope || ""}-${paperPrefill?.templateSlug || ""}-${paperPrefill?.penaltyRuleCode || ""}-${paperPrefill?.correctionCount || ""}-${paperPrefill?.correctionNote || ""}-${paperPrefill?.alreadyLoggedPenaltyPoints ?? ""}-${defaultDate}`}
           onClose={onClose}
           meta={meta}
           user={user}
@@ -489,12 +493,19 @@ function NoticeStudioDrawerBody({
         const rulesList = rulesRes.data || [];
         setTemplates(list);
         if (targetRole === "TEACHER") setPenaltyRules(rulesList);
+        let matchedTemplateBody = "";
         if (initialTemplateId) {
           const match = list.find((t) => t.id === initialTemplateId);
-          if (match) applyTemplate(match);
+          if (match) {
+            matchedTemplateBody = match.body_html || "";
+            applyTemplate(match);
+          }
         } else if (targetRole === "TEACHER" && paperPrefill?.templateSlug) {
           const slugMatch = list.find((t) => t.slug === paperPrefill.templateSlug);
-          if (slugMatch) applyTemplate(slugMatch);
+          if (slugMatch) {
+            matchedTemplateBody = slugMatch.body_html || "";
+            applyTemplate(slugMatch);
+          }
         }
         if (targetRole === "TEACHER" && paperPrefill) {
           if (paperPrefill.category) setCategory(paperPrefill.category);
@@ -523,23 +534,44 @@ function NoticeStudioDrawerBody({
               parts.push(`<strong>Details:</strong> ${esc(paperPrefill.correctionNote)}`);
             }
             if (parts.length > 0) {
-              setBodyHtml((prev) => `${prev}\n<p>${parts.join(" &middot; ")}</p>`);
+              const summaryP = `<p>${parts.join(" &middot; ")}</p>`;
+              setBodyHtml(matchedTemplateBody ? `${matchedTemplateBody}\n${summaryP}` : summaryP);
             }
           }
           if (paperPrefill.actionRequired) setActionRequired(paperPrefill.actionRequired);
           if (paperPrefill.batchLabel) setCtxBatchName(paperPrefill.batchLabel);
+
+          const alreadyLogged =
+            paperPrefill.alreadyLoggedPenaltyPoints !== null &&
+            paperPrefill.alreadyLoggedPenaltyPoints !== undefined;
+          const derivedCorrectionQty =
+            paperPrefill.correctionCount && paperPrefill.correctionCount > 0
+              ? paperPrefill.correctionCount
+              : paperPrefill.penaltyRuleCode === "PAPER_CORRECTION_5_PLUS"
+                ? 5
+                : paperPrefill.penaltyRuleCode === "PAPER_CORRECTION_4"
+                  ? 4
+                  : paperPrefill.penaltyRuleCode === "PAPER_CORRECTION_3"
+                    ? 3
+                    : paperPrefill.penaltyRuleCode === "PAPER_CORRECTION_2"
+                      ? 2
+                      : 1;
+
           if (paperPrefill.penaltyRuleCode) {
             const ruleMatch = rulesList.find((r) => r.code === paperPrefill.penaltyRuleCode);
             if (ruleMatch) {
-              const alreadyLogged =
-                paperPrefill.alreadyLoggedPenaltyPoints !== null &&
-                paperPrefill.alreadyLoggedPenaltyPoints !== undefined;
               setPenaltyRuleId(String(ruleMatch.id));
-              setFaultQuantity("1");
-              setFaultPointsOverride(String(ruleMatch.default_points));
-              // Avoid double-charging when Log Corrections already recorded the fault entry on this paper task.
-              setApplyFaultPoints(!alreadyLogged);
+              setFaultQuantity(String(derivedCorrectionQty));
+              setFaultPointsOverride(
+                ruleMatch.code.startsWith("PAPER_CORRECTION") ? "" : String(ruleMatch.default_points)
+              );
             }
+          }
+          // Always suppress duplicate fault-point queuing when an entry is already logged, even if rules fetch fails.
+          if (alreadyLogged) {
+            setApplyFaultPoints(false);
+          } else if (paperPrefill.penaltyRuleCode && rulesList.some((r) => r.code === paperPrefill.penaltyRuleCode)) {
+            setApplyFaultPoints(true);
           }
         }
       })
@@ -857,6 +889,9 @@ function NoticeStudioDrawerBody({
       send_push: sendPush,
       include_daily_report_pdf: includeDailyReportPdf,
       ...(paperPrefill?.taskId ? { question_paper_task_id: paperPrefill.taskId } : {}),
+      ...(paperPrefill?.paperNoticeScope
+        ? { question_paper_notice_type: paperPrefill.paperNoticeScope }
+        : {}),
       context: {
         batch_name: ctxBatchName.trim() || undefined,
         slot_window: ctxSlotWindow.trim() || undefined,
@@ -1258,7 +1293,7 @@ function NoticeStudioDrawerBody({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-[#010440]">Recipient &amp; Dispatch Details</span>
               {isLockedRecipient ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[10px] font-semibold text-[#64748B]">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 bg-[#F6F8FA] text-[10px] font-semibold text-slate-600">
                   <Lock className="w-3 h-3 text-[#3B4FBF]" />
                   Locked to Selected Teacher
                 </span>
@@ -1284,7 +1319,7 @@ function NoticeStudioDrawerBody({
                       ? `${activeFaculty.faculty_code} — ${activeFaculty.name}`
                       : `Faculty #${presetFacultyId}`}
                   </div>
-                  <div className="text-[11px] text-[#64748B] truncate">
+                  <div className="text-[11px] text-slate-600 truncate">
                     {activeFaculty?.subject ? `${activeFaculty.subject} · ` : ""}
                     Wing: {activeFaculty?.home_campus_code || "NA"}
                   </div>
@@ -1440,9 +1475,9 @@ function NoticeStudioDrawerBody({
                     Ref. No.
                   </span>
                   {effectiveMultiMode ? (
-                    <span className="text-[10px] font-mono text-[#64748B]">Per-teacher</span>
+                    <span className="text-[10px] font-mono text-slate-600">Per-teacher</span>
                   ) : loadingRefMeta ? (
-                    <span className="text-[10px] font-mono text-[#64748B]">Loading...</span>
+                    <span className="text-[10px] font-mono text-slate-600">Loading...</span>
                   ) : refMeta ? (
                     <span
                       title="Saved active/approved notices count for this teacher"
@@ -1464,7 +1499,7 @@ function NoticeStudioDrawerBody({
                         ? "Fetching from DB..."
                         : refMeta?.reference_no || `${activeRoleOption.prefix}-${tokenMap["{{campus_code}}"]}/1/`}
                   </span>
-                  <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[#64748B] shrink-0">
+                  <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 shrink-0">
                     Locked
                   </span>
                 </div>
@@ -1542,7 +1577,7 @@ function NoticeStudioDrawerBody({
                 <div className="px-2.5 py-1.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]/50 text-[11px] font-semibold text-[#010440]">
                   Already logged on this paper:{" "}
                   <span className="font-mono font-bold">
-                    {paperPrefill.penaltyRuleCode || "PAPER_CORRECTION"} (+
+                    {paperPrefill.penaltyRuleCode || "Linked Rule"} (+
                     {paperPrefill.alreadyLoggedPenaltyPoints} pt)
                   </span>{" "}
                   — sending this notice links the existing record with no duplicate points.
@@ -1763,7 +1798,7 @@ function NoticeStudioDrawerBody({
                   </div>
                 )}
                 <label className="space-y-0.5">
-                  <span className="text-[10px] font-semibold text-slate-600">Batch / Class</span>
+                  <span className="text-[10px] font-semibold text-slate-700">Batch / Class</span>
                   <input
                     type="text"
                     value={ctxBatchName}
@@ -1773,7 +1808,7 @@ function NoticeStudioDrawerBody({
                   />
                 </label>
                 <label className="space-y-0.5">
-                  <span className="text-[10px] font-semibold text-slate-600">Slot Window</span>
+                  <span className="text-[10px] font-semibold text-slate-700">Slot Window</span>
                   <input
                     type="text"
                     value={ctxSlotWindow}
@@ -1782,7 +1817,7 @@ function NoticeStudioDrawerBody({
                   />
                 </label>
                 <label className="space-y-0.5">
-                  <span className="text-[10px] font-semibold text-slate-600">Late Minutes</span>
+                  <span className="text-[10px] font-semibold text-slate-700">Late Minutes</span>
                   <input
                     type="text"
                     value={ctxLateMinutes}
@@ -2186,11 +2221,11 @@ function NoticeStudioDrawerBody({
               )}
 
               <div className="pt-3 border-t border-slate-200 flex items-end justify-between gap-2 text-[11px]">
-                <div className="text-slate-600">{previewCc ? `CC: ${previewCc}` : ""}</div>
+                <div className="text-slate-700">{previewCc ? `CC: ${previewCc}` : ""}</div>
                 <div className="text-right">
                   <div>Best regards,</div>
                   <div className="font-bold">{previewSignatory}</div>
-                  <div className="text-[10px] text-slate-600">{previewDesig}</div>
+                  <div className="text-[10px] text-slate-700">{previewDesig}</div>
                 </div>
               </div>
 
@@ -2203,7 +2238,7 @@ function NoticeStudioDrawerBody({
                     {previewAhPhone ? ` · Contact No: ${previewAhPhone}` : ""}
                   </span>
                 </div>
-                <div className="text-[9.5px] text-slate-500">
+                <div className="text-[9.5px] text-slate-600">
                   PCP Official Record ({tokenMap["{{campus_name}}"]}) ·{" "}
                   {previewContact || `${tokenMap["{{wing_website}}"]} · ${tokenMap["{{wing_email}}"]}`}
                 </div>

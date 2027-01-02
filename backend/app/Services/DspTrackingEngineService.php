@@ -1081,10 +1081,13 @@ final class DspTrackingEngineService
             $targetNo,
             &$savedSessions
         ): void {
+            $isNonOwnerShiftedSubmit = $eodLog->id === null && (bool) ($task->has_mid_lecture_shift ?? false);
+
             // Remove stale lecture links from this same task if teacher changed their selection, and re-aggregate removed lectures too.
             $removedLectureIds = DspLectureSession::query()
                 ->where('dpr_task_id', $task->id)
                 ->whereNotIn('dsp_lecture_id', $selectedIds)
+                ->when($isNonOwnerShiftedSubmit, fn ($q) => $q->where('taught_by_faculty_id', $taughtById))
                 ->pluck('dsp_lecture_id')
                 ->map(static fn ($id): int => (int) $id)
                 ->filter()
@@ -1095,6 +1098,7 @@ final class DspTrackingEngineService
                 DspLectureSession::query()
                     ->where('dpr_task_id', $task->id)
                     ->whereIn('dsp_lecture_id', $removedLectureIds)
+                    ->when($isNonOwnerShiftedSubmit, fn ($q) => $q->where('taught_by_faculty_id', $taughtById))
                     ->delete();
             }
 
@@ -1167,6 +1171,20 @@ final class DspTrackingEngineService
                         }
                     }
                     $sessionPayload['covered_topic_paths_json'] = array_values(array_unique(array_filter($scopedPaths)));
+                }
+
+                if ($isNonOwnerShiftedSubmit) {
+                    $existingSession = DspLectureSession::query()
+                        ->where('dpr_task_id', $task->id)
+                        ->where('dsp_lecture_id', $lecId)
+                        ->first();
+                    if (
+                        $existingSession !== null
+                        && $existingSession->taught_by_faculty_id !== null
+                        && (int) $existingSession->taught_by_faculty_id !== (int) $taughtById
+                    ) {
+                        continue;
+                    }
                 }
 
                 $sess = DspLectureSession::query()->updateOrCreate(

@@ -326,7 +326,7 @@ export function NoticeRichEditor({
           type="button"
           onClick={() => applyCommand("removeFormat")}
           title="Clear Formatting"
-          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-slate-600"
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/50 text-slate-700"
         >
           <RemoveFormatting className="w-3.5 h-3.5" />
         </button>
@@ -371,7 +371,7 @@ export function NoticeRichEditor({
 
       {/* Smart Variable Chips */}
       <div className="px-2.5 py-1.5 bg-white border-b border-slate-100 flex flex-wrap items-center gap-1">
-        <span className="text-[10px] font-semibold text-slate-500 mr-1">Insert Field:</span>
+        <span className="text-[10px] font-semibold text-slate-600 mr-1">Insert Field:</span>
         {TOKEN_CHIPS.map((c) => (
           <button
             key={c.token}
@@ -393,10 +393,10 @@ export function NoticeRichEditor({
         onBlur={syncFromDom}
         onPaste={handlePaste}
         data-placeholder={placeholder}
-        className="min-h-[190px] max-h-[340px] overflow-y-auto ocs-scroll px-3 py-2.5 text-xs text-[#010440] leading-relaxed focus:outline-none [&_p]:mb-2 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2 [&_blockquote]:border-l-2 [&_blockquote]:border-[#99A637] [&_blockquote]:pl-2.5 [&_blockquote]:py-1 [&_blockquote]:bg-[#F6F8FA] [&_blockquote]:my-1.5 empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400"
+        className="min-h-[190px] max-h-[340px] overflow-y-auto ocs-scroll px-3 py-2.5 text-xs text-[#010440] leading-relaxed focus:outline-none [&_p]:mb-2 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2 [&_blockquote]:border-l-2 [&_blockquote]:border-[#99A637] [&_blockquote]:pl-2.5 [&_blockquote]:py-1 [&_blockquote]:bg-[#F6F8FA] [&_blockquote]:my-1.5 empty:before:content-[attr(data-placeholder)] empty:before:text-slate-500"
       />
 
-      <div className="px-2.5 py-1 bg-[#F6F8FA] border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500 font-mono tabular-nums">
+      <div className="px-2.5 py-1 bg-[#F6F8FA] border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-600 font-mono tabular-nums">
         <span>Supports rich paragraphs, headings, lists &amp; live fields</span>
         <span>
           {plainStats.words} words · {plainStats.chars} chars

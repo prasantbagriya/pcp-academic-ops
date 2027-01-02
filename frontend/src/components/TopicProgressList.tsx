@@ -22,7 +22,7 @@ export function SessionHistoryStrip({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-      <span className="font-bold text-slate-500 uppercase tracking-wide">
+      <span className="font-bold text-slate-600 uppercase tracking-wide">
         Day-by-Day Log:
       </span>
       {rows.map((h, i) => {
@@ -43,11 +43,11 @@ export function SessionHistoryStrip({
             <span className="text-[#3B4FBF] font-bold">
               {h.progress_pct_delta > 0 ? `+${h.progress_pct_delta}%` : "0%"}
             </span>
-            <span className="text-slate-400">→{h.cumulative_pct}%</span>
-            <span className={isOver ? "text-rose-700 font-bold" : "text-slate-600"}>
+            <span className="text-slate-500">→{h.cumulative_pct}%</span>
+            <span className={isOver ? "text-rose-700 font-bold" : "text-slate-700"}>
               ({h.actual_minutes}m)
             </span>
-            {i < rows.length - 1 && <span className="text-slate-300 ml-0.5">›</span>}
+            {i < rows.length - 1 && <span className="text-slate-500 ml-0.5">›</span>}
           </span>
         );
       })}
@@ -104,7 +104,7 @@ export function TopicProgressList({
 
   if (rows.length === 0) {
     return lecture.subtopic ? (
-      <div className="text-[11px] text-slate-500 mt-1">{lecture.subtopic}</div>
+      <div className="text-[11px] text-slate-600 mt-1">{lecture.subtopic}</div>
     ) : null;
   }
 
@@ -126,7 +126,7 @@ export function TopicProgressList({
 
   if (visible.length === 0) {
     return (
-      <div className="text-[11px] text-slate-400 italic py-1">
+      <div className="text-[11px] text-slate-500 italic py-1">
         No topics match this filter in L{lecture.lecture_no}.
       </div>
     );
@@ -157,7 +157,7 @@ export function TopicProgressList({
             ) : row.state === "RUNNING" ? (
               <Clock className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
             ) : (
-              <Circle className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+              <Circle className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             )}
             <span
               className={`truncate ${
@@ -188,7 +188,7 @@ export function TopicProgressList({
                   ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                   : row.state === "RUNNING"
                     ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-                    : "bg-slate-50 border-slate-200 text-slate-500"
+                    : "bg-slate-50 border-slate-200 text-slate-600"
               }`}
             >
               {row.state === "DONE"

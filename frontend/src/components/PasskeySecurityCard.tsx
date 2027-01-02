@@ -191,7 +191,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
             <Fingerprint className="w-4 h-4 text-[#3B4FBF]" />
             Biometric Login &amp; Passkeys
           </h3>
-          <p className="text-[11px] text-slate-500 mt-0.5">
+          <p className="text-[11px] text-slate-600 mt-0.5">
             Use Fingerprint, Face ID, or Windows Hello for fast, phishing-resistant sign-in.
           </p>
         </div>
@@ -223,7 +223,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
               <div className="font-semibold text-[#010440]">
                 App Lock ({nativeBioLabel})
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-600 mt-0.5">
                 {nativeBioAvailable
                   ? "Require fingerprint, face unlock, or device PIN when reopening this app."
                   : "Set up fingerprint, face unlock, or a screen lock in your phone settings first."}
@@ -251,11 +251,11 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
 
       {/* WebAuthn Passkeys Registration (hidden in Capacitor native app, which uses App Lock above) */}
       {nativeBioSupported ? (
-        <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600">
+        <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-700">
           On the mobile app, use <strong>App Lock ({nativeBioLabel})</strong> above for quick fingerprint or face unlock. To register web passkeys, open the portal in Chrome, Edge, or Safari.
         </div>
       ) : !serverEnabled ? (
-        <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600">
+        <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-700">
           Passkey sign-in is currently disabled by administrator.
         </div>
       ) : !webAuthnReady ? (
@@ -295,7 +295,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
       )}
 
       {platformBio && serverEnabled && webAuthnReady && passkeys.length === 0 && !loading && (
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+        <div className="flex items-center gap-2 text-[11px] text-slate-600">
           <ShieldCheck className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
           This device supports built-in biometric verification. Tap &quot;Add Passkey / Fingerprint&quot; above to enable 1-tap login.
         </div>
@@ -304,7 +304,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
       {/* Registered Passkeys List */}
       <div className="space-y-2">
         {loading ? (
-          <div className="text-xs text-slate-500 py-2">Loading registered passkeys...</div>
+          <div className="text-xs text-slate-600 py-2">Loading registered passkeys...</div>
         ) : loadError ? (
           <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-2">
             <span>{loadError}</span>
@@ -333,7 +333,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
             </button>
           </div>
         ) : passkeys.length === 0 ? (
-          <div className="p-3 rounded-md bg-[#F6F8FA] border border-dashed border-slate-300 text-xs text-slate-500 text-center">
+          <div className="p-3 rounded-md bg-[#F6F8FA] border border-dashed border-slate-300 text-xs text-slate-600 text-center">
             No passkeys registered yet. Your password login continues to work normally.
           </div>
         ) : (
@@ -348,7 +348,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
                 </span>
                 <div className="min-w-0">
                   <div className="font-semibold text-[#010440] truncate">{pk.device_name}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
+                  <div className="text-[11px] text-slate-600 mt-0.5">
                     {pk.algorithm} · Last used: {formatPasskeyDate(pk.last_used_at)}
                   </div>
                 </div>

@@ -1215,6 +1215,14 @@ final class OcsMatrixController extends Controller
                 $lockedSlot = OcsSlot::query()->whereKey($ocsSlot->id)->lockForUpdate()->firstOrFail();
                 $lockedSlot->loadMissing(['faculty.user', 'campus', 'building', 'room', 'executionCampus', 'dprTask']);
 
+                if ($lockedSlot->status === ScheduleStatus::CANCELLED) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SLOT_ALREADY_CANCELLED',
+                        'message' => 'Cannot edit a cancelled slot. Add a new slot instead.',
+                    ], 422);
+                }
+
                 $isStartedLocked = $lockedSlot->hasStartedInIst();
                 if ($isStartedLocked && ! $canEditStarted) {
                     $startLabel = $lockedSlot->startAtIst()?->format('d M Y, H:i') ?? ($lockedSlot->schedule_date->toDateString().' '.substr((string) $lockedSlot->start_time, 0, 5));
@@ -1244,27 +1252,47 @@ final class OcsMatrixController extends Controller
                 $oldExecCampus = (string) ($lockedSlot->executionCampus?->code ?? $lockedSlot->campus?->code ?? '—');
 
                 $linkedTask = $lockedSlot->dprTask;
+                $nextFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
+                $nextSubFacultyId = array_key_exists('substitute_faculty_id', $data) && $data['substitute_faculty_id'] !== null
+                    ? (int) $data['substitute_faculty_id']
+                    : null;
+                $nextCampusId = (int) $data['campus_id'];
+
+                if ($isStartedLocked && $canEditStarted) {
+                    if (
+                        $data['schedule_date'] !== $lockedSlot->schedule_date->toDateString()
+                        || $nextCampusId !== (int) $lockedSlot->campus_id
+                    ) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'Cannot move a started class to a different date or wing. Cancel this slot with a reason and add a new slot instead.',
+                        ], 422);
+                    }
+                }
+
+                if ($linkedTask !== null && (bool) ($linkedTask->has_mid_lecture_shift ?? false)) {
+                    $shiftsLockedTime = substr((string) $data['start_time'], 0, 5) !== substr((string) $lockedSlot->start_time, 0, 5)
+                        || substr((string) $data['end_time'], 0, 5) !== substr((string) $lockedSlot->end_time, 0, 5);
+                    $shiftsLockedFaculty = $nextFacultyId !== $lockedSlot->faculty_id
+                        || $nextSubFacultyId !== ($lockedSlot->substitute_faculty_id !== null ? (int) $lockedSlot->substitute_faculty_id : null);
+                    if ($shiftsLockedTime || $shiftsLockedFaculty) {
+                        return response()->json([
+                            'success' => false,
+                            'code' => 'MID_LECTURE_SHIFT_LOCKED',
+                            'message' => 'This historical slot has mid-lecture shift segments. Cancel/reverse via shift records before changing its time, teacher, or substitute.',
+                        ], 422);
+                    }
+                }
+
                 if ($linkedTask !== null && $linkedTask->hasHistoricalRecords()) {
-                    $nextFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
-                    $nextCampusId = (int) $data['campus_id'];
                     $nextTaskType = TaskTypeOption::normalizeCode($taskType);
                     $curTaskType = TaskTypeOption::normalizeCode($lockedSlot->task_type);
-                    if ($isStartedLocked && $canEditStarted) {
-                        if (
-                            $data['schedule_date'] !== $lockedSlot->schedule_date->toDateString()
-                            || $nextCampusId !== (int) $lockedSlot->campus_id
-                        ) {
-                            return response()->json([
-                                'success' => false,
-                                'message' => 'Cannot move a started class with existing history to a different date or wing. Cancel this slot with a reason and add a new slot instead.',
-                            ], 422);
-                        }
-                    } elseif (
+                    if (! ($isStartedLocked && $canEditStarted) && (
                         $nextFacultyId !== $lockedSlot->faculty_id
                         || $data['schedule_date'] !== $lockedSlot->schedule_date->toDateString()
                         || $nextCampusId !== (int) $lockedSlot->campus_id
                         || $nextTaskType !== $curTaskType
-                    ) {
+                    )) {
                         return response()->json([
                             'success' => false,
                             'message' => 'Cannot change faculty, date, wing, or task type on a slot with existing floor monitoring, EOD, syllabus tracking, or resolution history.',
@@ -1377,7 +1405,7 @@ final class OcsMatrixController extends Controller
                 }
                 if ($freshSlot !== null) {
                     $freshSlot->update([
-                        'has_unpublished_changes' => ! $isStartedLocked,
+                        'has_unpublished_changes' => $isStartedLocked ? ($lockedSlot->status === ScheduleStatus::DRAFT) : true,
                         'last_change_note' => $isStartedLocked
                             ? mb_substr("Admin Edit: {$changeReason}", 0, 180)
                             : mb_substr('Edited: '.implode(', ', array_column($changes, 'field')), 0, 180),
@@ -1479,112 +1507,132 @@ final class OcsMatrixController extends Controller
         $canCancelStarted = $user->isAdminHead() || $user->isAcademicHead() || $user->isSuperAdmin();
         $cancelReason = trim((string) ($request->input('reason') ?? $request->query('reason') ?? ''));
 
-        if ($ocsSlot->hasStartedInIst()) {
-            if (! $canCancelStarted) {
-                $startLabel = $ocsSlot->startAtIst()?->format('d M Y, H:i') ?? ($slotDate.' '.substr((string) $ocsSlot->start_time, 0, 5));
+        return \Illuminate\Support\Facades\Cache::lock("ocs_slot_write_{$slotDate}", 10)->block(5, function () use ($ocsSlot, $user, $canCancelStarted, $cancelReason, $slotDate): JsonResponse {
+            $notifyCancel = null;
+            $result = DB::transaction(function () use ($ocsSlot, $user, $canCancelStarted, $cancelReason, $slotDate, &$notifyCancel): JsonResponse {
+                $lockedSlot = OcsSlot::query()->whereKey($ocsSlot->id)->lockForUpdate()->firstOrFail();
+                if ($lockedSlot->status === ScheduleStatus::CANCELLED) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SLOT_ALREADY_CANCELLED',
+                        'message' => 'This slot is already cancelled.',
+                    ], 422);
+                }
 
-                return response()->json([
-                    'success' => false,
-                    'code' => 'SLOT_ALREADY_STARTED',
-                    'message' => "Cannot delete this slot because the class has already started ({$startLabel} IST). Only Admin or Academic Head can cancel a started class with a reason.",
-                ], 422);
-            }
-            if (mb_strlen($cancelReason) < 5) {
-                return response()->json([
-                    'success' => false,
-                    'code' => 'CANCELLATION_REASON_REQUIRED',
-                    'message' => 'Cancellation reason (min 5 characters) is required when cancelling a started class.',
-                    'errors' => ['reason' => ['Cancellation reason (min 5 characters) is required.']],
-                ], 422);
-            }
+                if ($lockedSlot->hasStartedInIst()) {
+                    if (! $canCancelStarted) {
+                        $startLabel = $lockedSlot->startAtIst()?->format('d M Y, H:i') ?? ($slotDate.' '.substr((string) $lockedSlot->start_time, 0, 5));
 
-            $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'substituteFaculty.user.pushSubscriptions', 'campus', 'building', 'room', 'dprTask']);
-            $oldValues = $ocsSlot->toArray();
+                        return response()->json([
+                            'success' => false,
+                            'code' => 'SLOT_ALREADY_STARTED',
+                            'message' => "Cannot delete this slot because the class has already started ({$startLabel} IST). Only Admin or Academic Head can cancel a started class with a reason.",
+                        ], 422);
+                    }
+                    if (mb_strlen($cancelReason) < 5) {
+                        return response()->json([
+                            'success' => false,
+                            'code' => 'CANCELLATION_REASON_REQUIRED',
+                            'message' => 'Cancellation reason (min 5 characters) is required when cancelling a started class.',
+                            'errors' => ['reason' => ['Cancellation reason (min 5 characters) is required.']],
+                        ], 422);
+                    }
 
-            DB::transaction(function () use ($ocsSlot, $cancelReason, $slotDate, $user, $oldValues): void {
-                $ocsSlot->update([
-                    'status' => ScheduleStatus::CANCELLED->value,
-                    'has_unpublished_changes' => false,
-                    'last_change_note' => mb_substr("Cancelled: {$cancelReason}", 0, 180),
-                    'last_published_changed_at' => now(),
-                ]);
-                if ($ocsSlot->dprTask !== null) {
-                    $ocsSlot->dprTask->update([
+                    $lockedSlot->loadMissing(['faculty.user.pushSubscriptions', 'substituteFaculty.user.pushSubscriptions', 'campus', 'building', 'room', 'dprTask']);
+                    $oldValues = $lockedSlot->toArray();
+
+                    $lockedSlot->update([
                         'status' => ScheduleStatus::CANCELLED->value,
+                        'has_unpublished_changes' => false,
+                        'last_change_note' => mb_substr("Cancelled: {$cancelReason}", 0, 180),
                         'last_published_changed_at' => now(),
                     ]);
-                    $this->syncService->reconcileAfterStartedCancel(
-                        task: $ocsSlot->dprTask->fresh(),
-                        reason: $cancelReason,
-                        actor: $user,
-                    );
+                    if ($lockedSlot->dprTask !== null) {
+                        $lockedSlot->dprTask->update([
+                            'status' => ScheduleStatus::CANCELLED->value,
+                            'last_published_changed_at' => now(),
+                        ]);
+                        $this->syncService->reconcileAfterStartedCancel(
+                            task: $lockedSlot->dprTask->fresh(),
+                            reason: $cancelReason,
+                            actor: $user,
+                        );
+                    }
+                    $this->clashService->recomputeForDate($slotDate);
+
+                    AuditTrail::query()->create([
+                        'actor_user_id' => $user->id,
+                        'entity_type' => 'OcsSlot',
+                        'entity_id' => $lockedSlot->id,
+                        'action' => 'CANCEL_STARTED_SLOT',
+                        'old_values' => $oldValues,
+                        'new_values' => $lockedSlot->fresh()?->toArray(),
+                        'reason' => $cancelReason,
+                    ]);
+
+                    $notifyCancel = $lockedSlot;
+
+                    return response()->json([
+                        'success' => true,
+                        'action' => 'CANCELLED',
+                        'message' => 'Started slot cancelled (archived with reason; historical records preserved).',
+                    ]);
                 }
+
+                $lockedSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room', 'dprTask']);
+                $linkedTask = $lockedSlot->dprTask;
+                if ($linkedTask !== null && $linkedTask->hasHistoricalRecords()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Cannot delete this slot because historical Floor Monitoring, EOD Teaching, Syllabus Tracking, or Resolution records are linked to it. Historical records must stay saved.',
+                    ], 422);
+                }
+
+                $oldValues = $lockedSlot->toArray();
+                if ($linkedTask !== null) {
+                    $linkedTask->delete();
+                }
+                $lockedSlot->delete();
                 $this->clashService->recomputeForDate($slotDate);
 
                 AuditTrail::query()->create([
                     'actor_user_id' => $user->id,
                     'entity_type' => 'OcsSlot',
                     'entity_id' => $ocsSlot->id,
-                    'action' => 'CANCEL_STARTED_SLOT',
+                    'action' => 'DELETE_SLOT',
                     'old_values' => $oldValues,
-                    'new_values' => $ocsSlot->fresh()?->toArray(),
-                    'reason' => $cancelReason,
+                    'new_values' => null,
+                    'reason' => 'Deleted unstarted OCS slot.',
+                ]);
+
+                return response()->json([
+                    'success' => true,
+                    'action' => 'DELETED',
+                    'message' => 'Slot deleted successfully.',
                 ]);
             });
 
-            $notif = app(\App\Services\DualNotificationService::class);
-            $timeLabel = substr((string) $ocsSlot->start_time, 0, 5).'–'.substr((string) $ocsSlot->end_time, 0, 5);
-            foreach (array_filter([$ocsSlot->faculty, $ocsSlot->substituteFaculty]) as $facModel) {
-                $notif->notifyChange(
-                    faculty: $facModel,
-                    targetUser: null,
-                    scheduleDate: $slotDate,
-                    eventType: 'STARTED_SLOT_CANCELLED',
-                    eventLabel: 'Class Cancelled',
-                    title: "Class Cancelled ({$timeLabel})",
-                    reason: $cancelReason,
-                    changes: [['field' => 'Status', 'old' => 'SCHEDULED', 'new' => 'CANCELLED']],
-                    actor: $user,
-                    targetUrl: '/teacher',
-                );
+            if ($notifyCancel !== null) {
+                $notif = app(\App\Services\DualNotificationService::class);
+                $timeLabel = substr((string) $notifyCancel->start_time, 0, 5).'–'.substr((string) $notifyCancel->end_time, 0, 5);
+                foreach (array_filter([$notifyCancel->faculty, $notifyCancel->substituteFaculty]) as $facModel) {
+                    $notif->notifyChange(
+                        faculty: $facModel,
+                        targetUser: null,
+                        scheduleDate: $slotDate,
+                        eventType: 'STARTED_SLOT_CANCELLED',
+                        eventLabel: 'Class Cancelled',
+                        title: "Class Cancelled ({$timeLabel})",
+                        reason: $cancelReason,
+                        changes: [['field' => 'Status', 'old' => 'SCHEDULED', 'new' => 'CANCELLED']],
+                        actor: $user,
+                        targetUrl: '/teacher',
+                    );
+                }
             }
 
-            return response()->json([
-                'success' => true,
-                'action' => 'CANCELLED',
-                'message' => 'Started slot cancelled (archived with reason; historical records preserved).',
-            ]);
-        }
-
-        $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room', 'dprTask']);
-        $linkedTask = $ocsSlot->dprTask;
-        if ($linkedTask !== null && $linkedTask->hasHistoricalRecords()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Cannot delete this slot because historical Floor Monitoring, EOD Teaching, Syllabus Tracking, or Resolution records are linked to it. Historical records must stay saved.',
-            ], 422);
-        }
-
-        $oldValues = $ocsSlot->toArray();
-        $slotId = $ocsSlot->id;
-
-        $this->syncService->deleteSlotAndResync($ocsSlot);
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $request->user()->id,
-            'entity_type' => 'OcsSlot',
-            'entity_id' => $slotId,
-            'action' => 'DELETE_SLOT',
-            'old_values' => $oldValues,
-        ]);
-
-        // Individual slot deletions do not auto-notify teachers. Use Publish or
-        // POST /faculty/{faculty}/notify-schedule from the teacher's profile page.
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Slot deleted and Faculty DPR synced.',
-        ]);
+            return $result;
+        });
     }
 
     public function assignSubstitute(Request $request, OcsSlot $ocsSlot): JsonResponse

@@ -398,7 +398,7 @@ export default function LiveClassesPage() {
                         ? "bg-white/20 text-white"
                         : w.live_count > 0
                           ? "bg-[#99A637]/20 text-[#495113]"
-                          : "bg-slate-100 text-slate-500"
+                          : "bg-slate-100 text-slate-600"
                     }`}
                   >
                     {w.live_count} live
@@ -471,7 +471,7 @@ export default function LiveClassesPage() {
               ))}
             </select>
             <div className="col-span-2 lg:col-span-3 relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
               <input
                 type="text"
                 value={search}
@@ -584,14 +584,14 @@ export default function LiveClassesPage() {
               >
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${active ? "bg-[#3B4FBF]" : kpi.dot}`} />
-                  <span className={`text-xs font-medium truncate ${active ? "text-[#3B4FBF]" : "text-slate-500"}`}>
+                  <span className={`text-xs font-medium truncate ${active ? "text-[#3B4FBF]" : "text-slate-600"}`}>
                     {kpi.label}
                   </span>
                 </div>
                 <div className="text-lg font-semibold text-[#010440] tabular-nums mt-0.5">
                   {kpi.value}
                 </div>
-                <div className="text-[11px] text-slate-500 truncate tabular-nums">
+                <div className="text-[11px] text-slate-600 truncate tabular-nums">
                   {kpi.sub}
                 </div>
               </button>
@@ -610,7 +610,7 @@ export default function LiveClassesPage() {
         ) : viewTab === "batches" ? (
           <div className="space-y-3">
             {visibleBatches.length === 0 ? (
-              <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
+              <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-600">
                 No batch classes found for this date.
               </div>
             ) : (
@@ -631,7 +631,7 @@ export default function LiveClassesPage() {
                           {b.campus_code}
                         </span>
                         <strong className="text-sm truncate text-[#010440]">{b.batch_display}</strong>
-                        <span className="text-[11px] text-slate-500 tabular-nums">
+                        <span className="text-[11px] text-slate-600 tabular-nums">
                           {b.subjects.join(" · ") || "General"}
                         </span>
                       </div>
@@ -641,7 +641,7 @@ export default function LiveClassesPage() {
                             {b.live_count} live
                           </span>
                         )}
-                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600">
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">
                           {b.total_day_slots} class{b.total_day_slots === 1 ? "" : "es"} · {b.total_minutes}m
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20">
@@ -664,7 +664,7 @@ export default function LiveClassesPage() {
                                 {s.room_no}
                               </span>
                               <strong className="text-[#3B4FBF]">{s.subject || s.task_label}</strong>
-                              <span className="text-slate-600">
+                              <span className="text-slate-700">
                                 {s.faculty_code || "TBA"} ({s.faculty_name || "Unassigned"})
                               </span>
                             </div>
@@ -686,7 +686,7 @@ export default function LiveClassesPage() {
                                 ? "bg-[#99A637]/25 text-[#495113]"
                                 : s.is_upcoming
                                   ? "bg-[#EEF2FF] text-[#3B4FBF]"
-                                  : "bg-slate-100 text-slate-500"
+                                  : "bg-slate-100 text-slate-600"
                             }`}
                           >
                             {s.is_live_now
@@ -712,7 +712,7 @@ export default function LiveClassesPage() {
               </span>
             </div>
             {visibleFreeRooms.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-500">
+              <div className="py-8 text-center text-xs text-slate-600">
                 No free rooms match the current filters.
               </div>
             ) : (
@@ -728,7 +728,7 @@ export default function LiveClassesPage() {
                     <div className="font-bold text-[#010440] text-sm tabular-nums mt-0.5">
                       {r.room_no}
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">{r.floor_label}</div>
+                    <div className="text-[10px] text-slate-600 truncate">{r.floor_label}</div>
                   </div>
                 ))}
               </div>
@@ -736,7 +736,7 @@ export default function LiveClassesPage() {
           </div>
         ) : groupedSlots.length === 0 ? (
           <div className="card-clean rounded-xl p-10 bg-white text-center space-y-3 text-xs">
-            <Clock className="w-7 h-7 text-slate-400 mx-auto" />
+            <Clock className="w-7 h-7 text-slate-500 mx-auto" />
             <div className="text-sm font-semibold text-[#010440]">
               {viewTab === "live"
                 ? `No classes running right now (${data?.checked_time_ist || "--:--"} IST)`
@@ -777,12 +777,12 @@ export default function LiveClassesPage() {
                   <div className="flex items-center gap-2 font-semibold">
                     <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
                     <span>{grp.campusCode}</span>
-                    <span className="text-slate-300">·</span>
+                    <span className="text-slate-500">·</span>
                     <span>{grp.buildingLabel}</span>
-                    <span className="text-slate-300">·</span>
-                    <span className="text-slate-500">{grp.floorLabel}</span>
+                    <span className="text-slate-500">·</span>
+                    <span className="text-slate-600">{grp.floorLabel}</span>
                   </div>
-                  <span className="tabular-nums text-[11px] font-medium text-slate-500">
+                  <span className="tabular-nums text-[11px] font-medium text-slate-600">
                     {grp.items.length} class{grp.items.length === 1 ? "" : "es"}
                   </span>
                 </div>
@@ -816,7 +816,7 @@ export default function LiveClassesPage() {
                               ? "bg-[#99A637]/25 text-[#495113]"
                               : s.is_upcoming
                                 ? "bg-[#EEF2FF] text-[#3B4FBF]"
-                                : "bg-slate-100 text-slate-500"
+                                : "bg-slate-100 text-slate-600"
                           }`}
                         >
                           {s.is_live_now
@@ -831,7 +831,7 @@ export default function LiveClassesPage() {
                         <div className="text-sm font-bold text-[#010440] leading-snug">
                           {s.batch_display}
                         </div>
-                        <div className="text-[11px] text-slate-600 tabular-nums mt-0.5">
+                        <div className="text-[11px] text-slate-700 tabular-nums mt-0.5">
                           {s.start_time}–{s.end_time}
                           {s.subject ? ` · ${s.subject}` : ""}
                           {s.task_label ? ` · ${s.task_label}` : ""}

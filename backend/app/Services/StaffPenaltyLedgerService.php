@@ -156,6 +156,7 @@ final class StaffPenaltyLedgerService
                 UserRole::FLOOR_INCHARGE->value,
                 UserRole::BUILDING_INCHARGE->value,
                 UserRole::SCHEDULER->value,
+                UserRole::QA_MANAGER->value,
             ])
             ->when($campusId !== null && $campusId > 0, static function ($q) use ($campusId): void {
                 $q->where(static function ($sub) use ($campusId): void {

@@ -279,19 +279,40 @@ final class QuestionPaperTaskController extends Controller
             }
         }
 
-        $old = $task->only(['title', 'exam_type', 'batch_label', 'due_at', 'instructions']);
-        $task->update($updates);
+        if (in_array($task->status, ['VERIFIED', 'CANCELLED'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Finalized or cancelled question paper tasks cannot be edited.',
+            ], 422);
+        }
 
-        AuditTrail::query()->create([
-            'actor_user_id' => $user->id,
-            'entity_type' => 'QuestionPaperTask',
-            'entity_id' => $task->id,
-            'action' => 'QUESTION_PAPER_UPDATED',
-            'old_values' => $old,
-            'new_values' => $task->only(['title', 'exam_type', 'batch_label', 'due_at', 'instructions']),
-            'reason' => "Updated question paper task \"{$task->title}\".",
-            'created_at' => now(),
-        ]);
+        $old = $task->only(['title', 'exam_type', 'batch_label', 'due_at', 'instructions']);
+        $blocked = \Illuminate\Support\Facades\DB::transaction(function () use ($task, $updates, $old, $user): bool {
+            $locked = QuestionPaperTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if (in_array($locked->status, ['VERIFIED', 'CANCELLED'], true)) {
+                return true;
+            }
+            $locked->update($updates);
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'QuestionPaperTask',
+                'entity_id' => $locked->id,
+                'action' => 'QUESTION_PAPER_UPDATED',
+                'old_values' => $old,
+                'new_values' => $locked->only(['title', 'exam_type', 'batch_label', 'due_at', 'instructions']),
+                'reason' => "Updated question paper task \"{$locked->title}\".",
+                'created_at' => now(),
+            ]);
+
+            return false;
+        });
+
+        if ($blocked) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Finalized or cancelled question paper tasks cannot be edited.',
+            ], 422);
+        }
 
         $fresh = $task->fresh(QuestionPaperTaskService::defaultEagerLoads());
 
@@ -330,41 +351,88 @@ final class QuestionPaperTaskController extends Controller
             ], 422);
         }
 
-        $wasResubmission = in_array($task->status, ['CHANGES_REQUESTED', 'SUBMITTED_ON_TIME', 'SUBMITTED_LATE'], true);
         $nowIst = Carbon::now(QuestionPaperTaskService::TZ);
-        $dueIst = $task->due_at->copy()->setTimezone(QuestionPaperTaskService::TZ);
-        // Preserve original submission punctuality when an already-submitted or returned paper is resubmitted.
-        $effectiveSubmitIst = $task->submitted_at !== null
-            ? $task->submitted_at->copy()->setTimezone(QuestionPaperTaskService::TZ)
-            : $nowIst;
-        $isLate = $effectiveSubmitIst->greaterThan($dueIst);
-        $lateMins = $isLate ? max(1, (int) ceil($dueIst->diffInSeconds($effectiveSubmitIst) / 60)) : 0;
-        $newStatus = $isLate ? 'SUBMITTED_LATE' : 'SUBMITTED_ON_TIME';
+        $submitResult = \Illuminate\Support\Facades\DB::transaction(function () use ($task, $data, $user, $nowIst): array {
+            $locked = QuestionPaperTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status === 'CANCELLED') {
+                return ['error' => 'Cancelled task cannot be submitted.'];
+            }
+            if ($locked->status === 'VERIFIED') {
+                return ['error' => 'This question paper is already verified and locked.'];
+            }
 
-        $effectiveLateMins = $isLate ? ($task->submitted_at !== null ? (int) $task->late_by_minutes : $lateMins) : 0;
+            $wasResubmission = in_array($locked->status, ['CHANGES_REQUESTED', 'SUBMITTED_ON_TIME', 'SUBMITTED_LATE'], true);
+            $dueIst = $locked->due_at->copy()->setTimezone(QuestionPaperTaskService::TZ);
+            // Preserve original submission timestamp when an already-submitted or returned paper is resubmitted.
+            $effectiveSubmitIst = $locked->submitted_at !== null
+                ? $locked->submitted_at->copy()->setTimezone(QuestionPaperTaskService::TZ)
+                : $nowIst;
+            $isLate = $effectiveSubmitIst->greaterThan($dueIst);
+            $lateMins = $isLate ? max(1, (int) ceil($dueIst->diffInSeconds($effectiveSubmitIst) / 60)) : 0;
+            $newStatus = $isLate ? 'SUBMITTED_LATE' : 'SUBMITTED_ON_TIME';
+            $effectiveLateMins = $isLate ? max((int) $locked->late_by_minutes, $lateMins) : 0;
 
-        $submitUpdates = [
-            'status' => $newStatus,
-            'submitted_at' => $task->submitted_at ?? QuestionPaperTaskService::toStorageTz($nowIst),
-            'late_by_minutes' => $effectiveLateMins,
-            'submission_note' => isset($data['submission_note']) ? trim($data['submission_note']) : $task->submission_note,
-            'submission_link' => (isset($data['submission_link']) && trim($data['submission_link']) !== '') ? trim($data['submission_link']) : $task->submission_link,
-            'question_count' => isset($data['question_count']) ? (int) $data['question_count'] : $task->question_count,
-        ];
-        if (QuestionPaperTaskService::hasQaColumns()) {
-            $submitUpdates['qa_review_status'] = 'PENDING_QA_REVIEW';
-            $submitUpdates['qa_decision'] = null;
-            $submitUpdates['last_submitted_at'] = QuestionPaperTaskService::toStorageTz($nowIst);
-            $submitUpdates['qa_review_history_json'] = $this->paperService->appendHistory(
-                $task,
-                $wasResubmission ? 'RESUBMITTED' : 'SUBMITTED',
-                'PENDING_QA_REVIEW',
-                $user,
-                trim((string) ($submitUpdates['submission_note'] ?? '')) ?: ($isLate ? 'Submitted late — awaiting Q & A Manager approval' : 'Submitted on time — awaiting Q & A Manager approval'),
-            );
+            $submitUpdates = [
+                'status' => $newStatus,
+                'submitted_at' => $locked->submitted_at ?? QuestionPaperTaskService::toStorageTz($nowIst),
+                'late_by_minutes' => $effectiveLateMins,
+                'submission_note' => isset($data['submission_note']) ? trim($data['submission_note']) : $locked->submission_note,
+                'submission_link' => (isset($data['submission_link']) && trim($data['submission_link']) !== '') ? trim($data['submission_link']) : $locked->submission_link,
+                'question_count' => isset($data['question_count']) ? (int) $data['question_count'] : $locked->question_count,
+            ];
+            if (QuestionPaperTaskService::hasQaColumns()) {
+                $submitUpdates['qa_review_status'] = 'PENDING_QA_REVIEW';
+                $submitUpdates['qa_decision'] = null;
+                $submitUpdates['last_submitted_at'] = QuestionPaperTaskService::toStorageTz($nowIst);
+                $submitUpdates['qa_review_history_json'] = $this->paperService->appendHistory(
+                    $locked,
+                    $wasResubmission ? 'RESUBMITTED' : 'SUBMITTED',
+                    'PENDING_QA_REVIEW',
+                    $user,
+                    trim((string) ($submitUpdates['submission_note'] ?? '')) ?: ($isLate ? 'Submitted late — awaiting Q & A Manager approval' : 'Submitted on time — awaiting Q & A Manager approval'),
+                );
+            }
+            $locked->update($submitUpdates);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'QuestionPaperTask',
+                'entity_id' => $locked->id,
+                'action' => $wasResubmission ? 'QUESTION_PAPER_RESUBMITTED' : ($isLate ? 'QUESTION_PAPER_SUBMITTED_LATE' : 'QUESTION_PAPER_SUBMITTED'),
+                'old_values' => null,
+                'new_values' => [
+                    'status' => $locked->status,
+                    'qa_review_status' => 'PENDING_QA_REVIEW',
+                    'late_by_minutes' => $locked->late_by_minutes,
+                    'submission_note' => $locked->submission_note,
+                ],
+                'reason' => $isLate
+                    ? 'Submitted LATE (+'.QuestionPaperTaskService::formatDelay((int) $locked->late_by_minutes).'). Awaiting Q & A Manager approval.'
+                    : ($wasResubmission ? 'Resubmitted after Q & A Manager feedback. Awaiting Q & A approval.' : 'Submitted on time. Awaiting Q & A Manager approval.'),
+                'created_at' => now(),
+            ]);
+
+            return [
+                'error' => null,
+                'was_resubmission' => $wasResubmission,
+                'is_late' => $isLate,
+                'late_mins' => $lateMins,
+                'effective_late_mins' => $effectiveLateMins,
+            ];
+        });
+
+        if ($submitResult['error'] !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => $submitResult['error'],
+            ], 422);
         }
-        $task->update($submitUpdates);
-        $task->loadMissing('faculty');
+
+        $wasResubmission = $submitResult['was_resubmission'];
+        $isLate = $submitResult['is_late'];
+        $lateMins = $submitResult['late_mins'];
+        $effectiveLateMins = $submitResult['effective_late_mins'];
+        $task = $task->fresh(['faculty']);
 
         if ($effectiveLateMins > 0) {
             $this->paperService->queueDelayPenaltyIfNeeded($task, max($lateMins, $effectiveLateMins), $user, false);
@@ -386,24 +454,6 @@ final class QuestionPaperTaskController extends Controller
             ],
             actor: $user,
         );
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $user->id,
-            'entity_type' => 'QuestionPaperTask',
-            'entity_id' => $task->id,
-            'action' => $wasResubmission ? 'QUESTION_PAPER_RESUBMITTED' : ($isLate ? 'QUESTION_PAPER_SUBMITTED_LATE' : 'QUESTION_PAPER_SUBMITTED'),
-            'old_values' => null,
-            'new_values' => [
-                'status' => $task->status,
-                'qa_review_status' => 'PENDING_QA_REVIEW',
-                'late_by_minutes' => $task->late_by_minutes,
-                'submission_note' => $task->submission_note,
-            ],
-            'reason' => $isLate
-                ? 'Submitted LATE (+'.QuestionPaperTaskService::formatDelay((int) $task->late_by_minutes).'). Awaiting Q & A Manager approval.'
-                : ($wasResubmission ? 'Resubmitted after Q & A Manager feedback. Awaiting Q & A approval.' : 'Submitted on time. Awaiting Q & A Manager approval.'),
-            'created_at' => now(),
-        ]);
 
         $fresh = $task->fresh(QuestionPaperTaskService::defaultEagerLoads());
 
@@ -452,8 +502,22 @@ final class QuestionPaperTaskController extends Controller
             ? trim((string) $data['qa_review_note'])
             : null;
 
-        $oldStatus = (string) $task->status;
-        if ($oldStatus !== 'VERIFIED') {
+        $approveOutcome = \Illuminate\Support\Facades\DB::transaction(function () use ($task, $user, $reviewNote): array {
+            $locked = QuestionPaperTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($locked->status, ['SUBMITTED_ON_TIME', 'SUBMITTED_LATE', 'VERIFIED'], true)) {
+                return [
+                    'error' => $locked->status === 'CHANGES_REQUESTED'
+                        ? 'Teacher must resubmit the revised paper before Q & A Manager can approve and finalize it.'
+                        : 'Teacher has not submitted this question paper yet. Only submitted papers can be approved and finalized.',
+                    'transitioned' => false,
+                ];
+            }
+
+            $oldStatus = (string) $locked->status;
+            if ($oldStatus === 'VERIFIED') {
+                return ['error' => null, 'transitioned' => false];
+            }
+
             $now = now();
             $approveUpdates = [
                 'status' => 'VERIFIED',
@@ -463,24 +527,24 @@ final class QuestionPaperTaskController extends Controller
             if (QuestionPaperTaskService::hasQaColumns()) {
                 $approveUpdates['qa_review_status'] = 'APPROVED_FINAL';
                 $approveUpdates['qa_decision'] = 'APPROVED';
-                $approveUpdates['qa_review_note'] = $reviewNote ?? $task->qa_review_note;
+                $approveUpdates['qa_review_note'] = $reviewNote ?? $locked->qa_review_note;
                 $approveUpdates['qa_reviewed_at'] = $now;
                 $approveUpdates['qa_reviewed_by_user_id'] = $user->id;
                 $approveUpdates['finalized_at'] = $now;
                 $approveUpdates['qa_review_history_json'] = $this->paperService->appendHistory(
-                    $task,
+                    $locked,
                     'APPROVED_FINAL',
                     'APPROVED_FINAL',
                     $user,
                     $reviewNote ?? 'Approved & finalized by Q & A Manager.',
                 );
             }
-            $task->update($approveUpdates);
+            $locked->update($approveUpdates);
 
             AuditTrail::query()->create([
                 'actor_user_id' => $user->id,
                 'entity_type' => 'QuestionPaperTask',
-                'entity_id' => $task->id,
+                'entity_id' => $locked->id,
                 'action' => 'QUESTION_PAPER_VERIFIED',
                 'old_values' => ['status' => $oldStatus],
                 'new_values' => [
@@ -488,11 +552,22 @@ final class QuestionPaperTaskController extends Controller
                     'qa_review_status' => 'APPROVED_FINAL',
                     'qa_review_note' => $reviewNote,
                 ],
-                'reason' => "Approved & finalized question paper task \"{$task->title}\" by Q & A Manager.",
+                'reason' => "Approved & finalized question paper task \"{$locked->title}\" by Q & A Manager.",
                 'created_at' => $now,
             ]);
 
-            $task->loadMissing('faculty.user');
+            return ['error' => null, 'transitioned' => true];
+        });
+
+        if ($approveOutcome['error'] !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => $approveOutcome['error'],
+            ], 422);
+        }
+
+        if ($approveOutcome['transitioned']) {
+            $task = $task->fresh(['faculty.user']);
             if ($task->faculty !== null) {
                 $this->notificationService->notifyChange(
                     faculty: $task->faculty,
@@ -559,44 +634,67 @@ final class QuestionPaperTaskController extends Controller
         $now = now();
 
         if (! empty($data['correction_count'])) {
-            $task = $this->paperService->recordCorrection($task, (int) $data['correction_count'], $note, $user);
+            try {
+                $task = $this->paperService->recordCorrection($task, (int) $data['correction_count'], $note, $user);
+            } catch (\InvalidArgumentException $e) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            } catch (\DomainException $e) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 409);
+            }
         }
 
-        $updates = [
-            'status' => 'CHANGES_REQUESTED',
-        ];
-        if (QuestionPaperTaskService::hasQaColumns()) {
-            $updates['qa_review_status'] = 'CHANGES_REQUESTED';
-            $updates['qa_decision'] = 'CHANGES_REQUESTED';
-            $updates['qa_review_note'] = $note;
-            $updates['qa_reviewed_at'] = $now;
-            $updates['qa_reviewed_by_user_id'] = $user->id;
-            $updates['revision_count'] = ((int) ($task->revision_count ?? 0)) + 1;
-            $updates['qa_review_history_json'] = $this->paperService->appendHistory(
-                $task,
-                'CHANGES_REQUESTED',
-                'CHANGES_REQUESTED',
-                $user,
-                $note,
-            );
-        }
-        $task->update($updates);
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $user->id,
-            'entity_type' => 'QuestionPaperTask',
-            'entity_id' => $task->id,
-            'action' => 'QUESTION_PAPER_CHANGES_REQUESTED',
-            'old_values' => ['status' => $oldStatus],
-            'new_values' => [
+        $returnErr = \Illuminate\Support\Facades\DB::transaction(function () use ($task, $user, $note): ?string {
+            $locked = QuestionPaperTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status === 'VERIFIED') {
+                return 'This question paper is already approved and finalized.';
+            }
+            if (! in_array($locked->status, ['SUBMITTED_ON_TIME', 'SUBMITTED_LATE', 'CHANGES_REQUESTED'], true)) {
+                return 'Only teacher-submitted question papers can be returned for revision.';
+            }
+            $oldStatus = (string) $locked->status;
+            $now = now();
+            $updates = [
                 'status' => 'CHANGES_REQUESTED',
-                'qa_review_status' => 'CHANGES_REQUESTED',
-                'qa_review_note' => $note,
-                'revision_count' => (int) ($task->revision_count ?? 1),
-            ],
-            'reason' => "Returned question paper \"{$task->title}\" for revision: {$note}",
-            'created_at' => $now,
-        ]);
+            ];
+            if (QuestionPaperTaskService::hasQaColumns()) {
+                $updates['qa_review_status'] = 'CHANGES_REQUESTED';
+                $updates['qa_decision'] = 'CHANGES_REQUESTED';
+                $updates['qa_review_note'] = $note;
+                $updates['qa_reviewed_at'] = $now;
+                $updates['qa_reviewed_by_user_id'] = $user->id;
+                $updates['revision_count'] = ((int) ($locked->revision_count ?? 0)) + 1;
+                $updates['qa_review_history_json'] = $this->paperService->appendHistory(
+                    $locked,
+                    'CHANGES_REQUESTED',
+                    'CHANGES_REQUESTED',
+                    $user,
+                    $note,
+                );
+            }
+            $locked->update($updates);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'QuestionPaperTask',
+                'entity_id' => $locked->id,
+                'action' => 'QUESTION_PAPER_CHANGES_REQUESTED',
+                'old_values' => ['status' => $oldStatus],
+                'new_values' => [
+                    'status' => 'CHANGES_REQUESTED',
+                    'qa_review_status' => 'CHANGES_REQUESTED',
+                    'qa_review_note' => $note,
+                    'revision_count' => (int) ($locked->revision_count ?? 1),
+                ],
+                'reason' => "Returned question paper \"{$locked->title}\" for revision: {$note}",
+                'created_at' => $now,
+            ]);
+
+            return null;
+        });
+
+        if ($returnErr !== null) {
+            return response()->json(['success' => false, 'message' => $returnErr], 422);
+        }
 
         $task->loadMissing('faculty.user');
         if ($task->faculty !== null) {
@@ -644,7 +742,17 @@ final class QuestionPaperTaskController extends Controller
             'linked_notice_id' => ['nullable', 'integer', 'exists:teacher_notices,id'],
         ]);
 
-        $updated = $this->paperService->recordCorrection($task, (int) $data['correction_count'], $data['correction_note'], $user);
+        if ($task->status === 'CANCELLED') {
+            return response()->json(['success' => false, 'message' => 'Cannot log corrections on a cancelled question paper task.'], 422);
+        }
+
+        try {
+            $updated = $this->paperService->recordCorrection($task, (int) $data['correction_count'], $data['correction_note'], $user);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (\DomainException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 409);
+        }
         if (! empty($data['linked_notice_id'])) {
             $noticeQuery = TeacherNotice::query()->whereKey((int) $data['linked_notice_id']);
             if ($wingCampusId !== null) {
@@ -674,33 +782,41 @@ final class QuestionPaperTaskController extends Controller
         if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
             return response()->json(['success' => false, 'message' => 'Forbidden: task outside your assigned wing.'], 403);
         }
-        if ($task->status !== 'ASSIGNED') {
+        $cancelBlocked = \Illuminate\Support\Facades\DB::transaction(function () use ($task, $user): bool {
+            $locked = QuestionPaperTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'ASSIGNED') {
+                return true;
+            }
+            $oldStatus = $locked->status;
+            $cancelUpdates = ['status' => 'CANCELLED'];
+            if (QuestionPaperTaskService::hasQaColumns()) {
+                $cancelUpdates['qa_review_status'] = 'CANCELLED';
+                $cancelUpdates['qa_review_history_json'] = $this->paperService->appendHistory(
+                    $locked,
+                    'CANCELLED',
+                    'CANCELLED',
+                    $user,
+                    'Question paper task archived (cancelled).',
+                );
+            }
+            $locked->update($cancelUpdates);
+            \App\Models\AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'QUESTION_PAPER_TASK',
+                'entity_id' => $locked->id,
+                'action' => 'CANCEL',
+                'old_values' => ['status' => $oldStatus],
+                'new_values' => ['status' => 'CANCELLED'],
+                'reason' => "Cancelled question paper task #{$locked->id} ({$locked->title})",
+                'created_at' => now('Asia/Kolkata'),
+            ]);
+
+            return false;
+        });
+
+        if ($cancelBlocked) {
             return response()->json(['success' => false, 'message' => 'Only pending unassigned/unsubmitted tasks can be cancelled.'], 422);
         }
-
-        $oldStatus = $task->status;
-        $cancelUpdates = ['status' => 'CANCELLED'];
-        if (QuestionPaperTaskService::hasQaColumns()) {
-            $cancelUpdates['qa_review_status'] = 'CANCELLED';
-            $cancelUpdates['qa_review_history_json'] = $this->paperService->appendHistory(
-                $task,
-                'CANCELLED',
-                'CANCELLED',
-                $user,
-                'Question paper task archived (cancelled).',
-            );
-        }
-        $task->update($cancelUpdates);
-        \App\Models\AuditTrail::query()->create([
-            'actor_user_id' => $user->id,
-            'entity_type' => 'QUESTION_PAPER_TASK',
-            'entity_id' => $task->id,
-            'action' => 'CANCEL',
-            'old_values' => ['status' => $oldStatus],
-            'new_values' => ['status' => 'CANCELLED'],
-            'reason' => "Cancelled question paper task #{$task->id} ({$task->title})",
-            'created_at' => now('Asia/Kolkata'),
-        ]);
 
         return response()->json([
             'success' => true,

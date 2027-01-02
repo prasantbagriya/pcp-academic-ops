@@ -161,7 +161,10 @@ final class FloorMonitoringController extends Controller
                 }
                 $q->orWhere(function ($cq): void {
                     $cq->where('status', ScheduleStatus::CANCELLED->value)
-                        ->where('source', '!=', 'SHIFT_EXTENSION')
+                        ->where(function ($srcQ): void {
+                            $srcQ->whereNull('source')
+                                ->orWhere('source', '!=', 'SHIFT_EXTENSION');
+                        })
                         ->where(function ($sq): void {
                             $sq->whereHas('ocsSlot', fn ($oq) => $oq->where('last_change_note', 'like', 'Cancelled:%'))
                                 ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('status', MonitoringStatus::CANCELLED->value));
@@ -417,7 +420,9 @@ final class FloorMonitoringController extends Controller
             'acknowledged_at' => $w->acknowledged_at?->toIso8601String(),
         ])->values()->all();
 
-        $pendingEscalationsCount = $allScopedTasks->filter(fn (FacultyDprTask $t): bool => $t->missedEscalation?->status === 'PENDING')->count();
+        $pendingEscalationsCount = $allScopedTasks->filter(fn (FacultyDprTask $t): bool => $t->status !== ScheduleStatus::CANCELLED && $t->missedEscalation?->status === 'PENDING')->count();
+        $activeDaySlotsCount = $allScopedTasks->filter(fn (FacultyDprTask $t): bool => $t->status !== ScheduleStatus::CANCELLED)->count();
+        $activeVisibleCount = $filteredTasks->filter(fn (FacultyDprTask $t): bool => $t->status !== ScheduleStatus::CANCELLED)->count();
 
         $tasksByBuildingFloor = [];
         foreach ($allScopedTasks as $st) {
@@ -438,11 +443,11 @@ final class FloorMonitoringController extends Controller
                 'floor_submission_window_minutes' => $windowMinutes,
                 'warnings' => $activeWarnings,
                 'queue_summary' => [
-                    'total_day_slots' => $allScopedTasks->count(),
+                    'total_day_slots' => $activeDaySlotsCount,
                     'completed_count' => $completedTodayCount,
                     'pending_exit_count' => $pendingExitCount,
                     'unsubmitted_overdue_count' => $unsubmittedOverdueCount,
-                    'visible_active_count' => $filteredTasks->count(),
+                    'visible_active_count' => $activeVisibleCount,
                     'pending_escalations_count' => $pendingEscalationsCount,
                 ],
                 'stationed_scope' => [
@@ -509,7 +514,7 @@ final class FloorMonitoringController extends Controller
 
                     $isAdminLeaveOrCancelled = $t->status === ScheduleStatus::CANCELLED
                         || ($log !== null && in_array($log->status, [MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true));
-                    $canFloorLog = ! ($isFloorViewer && ($isCompleted || $isAdminLeaveOrCancelled));
+                    $canFloorLog = ! $isAdminLeaveOrCancelled && ! ($isFloorViewer && $isCompleted);
                     $canFloorEscalate = $isFloorViewer && ! $isCompleted && ! $isAdminLeaveOrCancelled && ($entryExpired || $exitExpired);
                     $canBuildingFix = ($user->isAdminHead() || $user->isAcademicHead() || $user->isBuildingIncharge())
                         && ! $isAdminLeaveOrCancelled
@@ -550,7 +555,7 @@ final class FloorMonitoringController extends Controller
                         'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
                         'can_log_now' => $canFloorLog,
                         'can_floor_log' => $canFloorLog,
-                        'requires_miss_reason' => $isFloorViewer && ! $isCompleted && ($entryExpired || $exitExpired),
+                        'requires_miss_reason' => $isFloorViewer && ! $isCompleted && ! $isAdminLeaveOrCancelled && ($entryExpired || $exitExpired),
                         'can_floor_escalate' => $canFloorEscalate,
                         'can_building_fix' => $canBuildingFix,
                         'entry_deadline' => $win['entry_deadline']?->format('H:i'),
@@ -682,6 +687,13 @@ final class FloorMonitoringController extends Controller
                 'message' => 'Cannot mark waiting state on a cancelled or lunch break slot.',
             ], 422);
         }
+        if ($task->status === ScheduleStatus::CANCELLED) {
+            return response()->json([
+                'success' => false,
+                'code' => 'READ_ONLY_ADMIN_STATUS',
+                'message' => 'This slot was cancelled by Admin/Academic Head and is read-only.',
+            ], 422);
+        }
         if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
             return response()->json([
                 'success' => false,
@@ -784,6 +796,13 @@ final class FloorMonitoringController extends Controller
         $task->loadMissing(['building', 'room']);
         if ($denied = $this->authorizeTaskScope($user, $task)) {
             return $denied;
+        }
+        if ($task->status === ScheduleStatus::CANCELLED) {
+            return response()->json([
+                'success' => false,
+                'code' => 'READ_ONLY_ADMIN_STATUS',
+                'message' => 'This slot was cancelled by Admin/Academic Head and is read-only.',
+            ], 422);
         }
         if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
             return response()->json([
@@ -1172,11 +1191,23 @@ final class FloorMonitoringController extends Controller
             $isCompleteExit,
             $isWindowMissedFix,
             $canFixOrOverride,
+            $canMarkLeaveOrCancel,
         ): MonitoringLog {
             $lockedExisting = MonitoringLog::query()
                 ->where('dpr_task_id', $task->id)
                 ->lockForUpdate()
                 ->first();
+            if (
+                ! $canMarkLeaveOrCancel
+                && $lockedExisting !== null
+                && in_array($lockedExisting->status, [MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)
+            ) {
+                throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    'success' => false,
+                    'code' => 'READ_ONLY_ADMIN_STATUS',
+                    'message' => 'This slot is marked On Leave or Cancelled by Admin/HR and is read-only for Floor/Building staff.',
+                ], 422));
+            }
 
             $saved = MonitoringLog::query()->updateOrCreate(
                 ['dpr_task_id' => $task->id],

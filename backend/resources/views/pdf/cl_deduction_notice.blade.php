@@ -84,7 +84,7 @@
             <td>
                 <div class="lbl">Gross Total</div>
                 <div class="val">{{ $notice['gross_points'] }} pts</div>
-                <div style="font-size: 7.5px; color: #64748b;">Rule: {{ $notice['points_per_half_cl'] }} pts = {{ $notice['cl_step'] }} CL</div>
+                <div style="font-size: 7.5px; color: #334155;">Rule: {{ $notice['points_per_half_cl'] }} pts = {{ $notice['cl_step'] }} CL</div>
             </td>
             <td>
                 <div class="lbl">CL Deduction</div>
@@ -93,7 +93,7 @@
             <td>
                 <div class="lbl">Next Month Carry</div>
                 <div class="val">{{ $notice['closing_carry_forward_points'] }} pts</div>
-                <div style="font-size: 7.5px; color: #64748b;">{{ !empty($notice['carry_forward_enabled']) ? 'Carried forward' : 'Disabled' }}</div>
+                <div style="font-size: 7.5px; color: #334155;">{{ !empty($notice['carry_forward_enabled']) ? 'Carried forward' : 'Disabled' }}</div>
             </td>
         </tr>
     </table>
@@ -116,7 +116,7 @@
                     <td>{{ $entry->entry_date?->toDateString() ?? $entry->entry_date }}</td>
                     <td>
                         <strong>{{ $entry->rule_name }}</strong><br />
-                        <span style="font-size: 7.5px; color: #64748b;">{{ $entry->source }}</span>
+                        <span style="font-size: 7.5px; color: #334155;">{{ $entry->source }}</span>
                     </td>
                     <td>
                         {{ $entry->reason ?? '—' }}
@@ -134,7 +134,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="6" style="text-align: center; color: #64748b;">
+                    <td colspan="6" style="text-align: center; color: #334155;">
                         No fault entries recorded in {{ $notice['billing_month'] }} (balance reflects carry-forward only).
                     </td>
                 </tr>

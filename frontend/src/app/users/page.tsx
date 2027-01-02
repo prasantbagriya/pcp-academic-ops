@@ -640,7 +640,7 @@ export default function UsersAccessControlPage() {
               <Users className="w-3.5 h-3.5 text-[#3B4FBF]" />
               Managed User Accounts ({payload?.meta?.total ?? usersList.length})
             </span>
-            <span className="text-[11px] text-slate-500 font-normal">
+            <span className="text-[11px] text-slate-600 font-normal">
               Granular permissions control sidebar routes &amp; API endpoints live
             </span>
           </div>
@@ -674,7 +674,7 @@ export default function UsersAccessControlPage() {
                             )}
                             <span className="truncate">{u.name}</span>
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate">
+                          <div className="text-[11px] text-slate-600 truncate">
                             {u.department || "General"}
                             {u.employee_code ? ` · ID ${u.employee_code}` : ""}
                           </div>
@@ -683,7 +683,7 @@ export default function UsersAccessControlPage() {
                       <td className="px-2.5 py-2">
                         <div className="max-w-[180px]">
                           <div className="font-medium text-[#010440] truncate">{u.email}</div>
-                          <div className="text-[11px] text-slate-500 font-mono truncate">
+                          <div className="text-[11px] text-slate-600 font-mono truncate">
                             {u.phone || "—"}
                           </div>
                         </div>
@@ -944,7 +944,7 @@ export default function UsersAccessControlPage() {
                   ))}
                 </select>
                 {editingUser?.is_super_admin && formRole === "ADMIN_HEAD" && (
-                  <span className="text-[11px] text-slate-500 block">
+                  <span className="text-[11px] text-slate-600 block">
                     To remove Super Admin access or customize modules, change Primary Role first.
                   </span>
                 )}
@@ -988,7 +988,7 @@ export default function UsersAccessControlPage() {
                           <button
                             type="button"
                             onClick={() => setFormBuildingIds([])}
-                            className="text-[10px] font-semibold text-slate-500 underline"
+                            className="text-[10px] font-semibold text-slate-600 underline"
                           >
                             Clear
                           </button>
@@ -1007,7 +1007,7 @@ export default function UsersAccessControlPage() {
                             className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] cursor-pointer ${
                               checked
                                 ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
-                                : "bg-white/70 border-slate-200 text-slate-600"
+                                : "bg-white/70 border-slate-200 text-slate-700"
                             }`}
                           >
                             <input
@@ -1045,7 +1045,7 @@ export default function UsersAccessControlPage() {
                             onClick={() => {
                               setFormAssignedFloors([]);
                             }}
-                            className="text-[10px] font-semibold text-slate-500 underline"
+                            className="text-[10px] font-semibold text-slate-600 underline"
                           >
                             All Floors
                           </button>
@@ -1066,7 +1066,7 @@ export default function UsersAccessControlPage() {
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer ${
                               checked
                                 ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
-                                : "bg-white/70 border-slate-200 text-slate-600"
+                                : "bg-white/70 border-slate-200 text-slate-700"
                             }`}
                           >
                             <input
@@ -1109,7 +1109,7 @@ export default function UsersAccessControlPage() {
                         </span>
                       </div>
                     </div>
-                    <p className="text-[10px] text-slate-500">
+                    <p className="text-[10px] text-slate-600">
                       Buildings cover all rooms on selected floor(s). Pick specific rooms below to add extra rooms/doubt counters (or leave Buildings unchecked for room-only access).
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1163,7 +1163,7 @@ export default function UsersAccessControlPage() {
                               className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border text-[11px] cursor-pointer ${
                                 checked
                                   ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
-                                  : "bg-white/70 border-slate-200 text-slate-600"
+                                  : "bg-white/70 border-slate-200 text-slate-700"
                               }`}
                             >
                               <input
@@ -1180,7 +1180,7 @@ export default function UsersAccessControlPage() {
                               />
                               <span className="truncate flex-1">
                                 <strong>{r.room_no}</strong>{" "}
-                                <span className="text-[10px] text-slate-500">
+                                <span className="text-[10px] text-slate-600">
                                   ({r.building_code || "—"}
                                   {r.floor_label ? ` · ${r.floor_label}` : ""})
                                 </span>
@@ -1189,7 +1189,7 @@ export default function UsersAccessControlPage() {
                                 className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
                                   r.room_type === "DOUBT_HALL"
                                     ? "bg-amber-100 text-amber-900 border border-amber-300"
-                                    : "bg-slate-100 text-slate-600"
+                                    : "bg-slate-100 text-slate-700"
                                 }`}
                               >
                                 {r.room_type}
@@ -1325,7 +1325,7 @@ export default function UsersAccessControlPage() {
                             className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border text-[11px] cursor-pointer ${
                               checked
                                 ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
-                                : "bg-white/70 border-slate-200 text-slate-600"
+                                : "bg-white/70 border-slate-200 text-slate-700"
                             }`}
                           >
                             <input
@@ -1395,12 +1395,12 @@ export default function UsersAccessControlPage() {
                 />
               </div>
               {formRole === "ADMIN_HEAD" && (
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-600">
                   <strong>Super Admin (All Wings)</strong> manages all branches with full access. For a single-branch head, select <strong>Academic Head (Wing Head)</strong> above.
                 </p>
               )}
               {formRole === "ACADEMIC_HEAD" && (
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-600">
                   <strong>Academic Head (Wing Head)</strong> manages only their assigned wing(s) and the roles under them (Scheduler, Building Incharge, Floor Manager, Teacher). Pick <strong>Super Admin (All Wings)</strong> for all branches.
                 </p>
               )}
@@ -1412,7 +1412,7 @@ export default function UsersAccessControlPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/60">
               <div>
                 <h3 className="font-semibold text-[#010440] text-[13px] flex items-center gap-1.5">
-                  <Shield className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                  <Shield className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.6} />
                   Page &amp; Feature Permissions
                   <InfoHint
                     title="Permissions"
@@ -1453,32 +1453,45 @@ export default function UsersAccessControlPage() {
                   if (catPerms.length === 0) return null;
                   return (
                     <div key={cat} className="space-y-1.5">
-                      <div className="text-xs font-medium text-slate-500">
+                      <div className="text-xs font-medium text-slate-600">
                         {cat}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {catPerms.map((perm) => {
-                          const checked = selectedPerms.includes(perm.key);
+                          const qaBlocked =
+                            formRole === "QA_MANAGER" &&
+                            (perm.key === "notices_dispatch" || perm.key === "notices_self");
+                          const checked = !qaBlocked && selectedPerms.includes(perm.key);
                           return (
                             <label
                               key={perm.key}
-                              className={`p-2.5 rounded-lg border cursor-pointer flex items-start gap-2 btn-tactile ${
-                                checked
-                                  ? "border-[#3B4FBF] bg-[#3B4FBF]/5"
-                                  : "border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45"
+                              title={
+                                qaBlocked
+                                  ? "Blocked for Q & A Manager — formal notices always go through Academic Head."
+                                  : undefined
+                              }
+                              className={`p-2.5 rounded-lg border flex items-start gap-2 btn-tactile ${
+                                qaBlocked
+                                  ? "border-slate-200 bg-slate-100/80 opacity-60 cursor-not-allowed"
+                                  : checked
+                                    ? "cursor-pointer border-[#3B4FBF] bg-[#3B4FBF]/5"
+                                    : "cursor-pointer border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45"
                               }`}
                             >
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                onChange={() => togglePerm(perm.key)}
+                                disabled={qaBlocked}
+                                onChange={() => {
+                                  if (!qaBlocked) togglePerm(perm.key);
+                                }}
                                 className="mt-0.5"
                               />
                               <div className="min-w-0">
                                 <div className="font-bold text-[#010440] text-[11px]">
                                   {perm.label}
                                 </div>
-                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                <div className="text-[10px] text-slate-600 mt-0.5">
                                   {perm.description}
                                 </div>
                               </div>

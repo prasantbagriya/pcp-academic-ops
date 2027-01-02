@@ -1839,7 +1839,7 @@ export default function SetupMasterPage() {
                 </div>
 
                 {filteredCampuses.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-600">
                     No campuses match your search. Click &ldquo;Add Campus&rdquo; to create one.
                   </div>
                 ) : (
@@ -1864,9 +1864,9 @@ export default function SetupMasterPage() {
                               <div className="max-w-[240px]">
                                 <div className="font-bold text-[#010440] truncate">
                                   {c.code}{" "}
-                                  <span className="font-normal text-slate-500">({c.short_name})</span>
+                                  <span className="font-normal text-slate-600">({c.short_name})</span>
                                 </div>
-                                <div className="text-[11px] text-slate-600 truncate">{c.name}</div>
+                                <div className="text-[11px] text-slate-700 truncate">{c.name}</div>
                               </div>
                             </td>
                             <td className="px-3 py-2.5">
@@ -1874,11 +1874,11 @@ export default function SetupMasterPage() {
                                 <div className="font-semibold text-[#010440] truncate">
                                   {c.effective_academic_head_name || c.academic_head_name || "Academic Head"}
                                 </div>
-                                <div className="text-[11px] text-slate-600 font-mono truncate">
+                                <div className="text-[11px] text-slate-700 font-mono truncate">
                                   {c.effective_academic_head_phone || c.academic_head_phone || "No phone"}
                                 </div>
                                 {(c.effective_wing_address || c.wing_address) && (
-                                  <div className="text-[10px] text-slate-500 truncate">
+                                  <div className="text-[10px] text-slate-600 truncate">
                                     {c.effective_wing_address || c.wing_address}
                                   </div>
                                 )}
@@ -1983,7 +1983,7 @@ export default function SetupMasterPage() {
                 </div>
 
                 {filteredDivisions.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-600">
                     No OCS divisions match your filter. Click &ldquo;Add Division&rdquo; to create one.
                   </div>
                 ) : (
@@ -2008,7 +2008,7 @@ export default function SetupMasterPage() {
                               <td className="px-3 py-2.5">
                                 <div className="max-w-[240px]">
                                   <div className="font-bold text-[#010440] truncate">{d.name}</div>
-                                  <div className="text-[11px] font-mono text-slate-500 truncate">
+                                  <div className="text-[11px] font-mono text-slate-600 truncate">
                                     {d.code} · order {d.sort_order}
                                   </div>
                                 </div>
@@ -2115,7 +2115,7 @@ export default function SetupMasterPage() {
                 </div>
 
                 {filteredBuildings.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-600">
                     No buildings found. Click &ldquo;Add Building&rdquo; to create one.
                   </div>
                 ) : (
@@ -2141,7 +2141,7 @@ export default function SetupMasterPage() {
                               <td className="px-3 py-2.5">
                                 <div className="max-w-[240px]">
                                   <div className="font-bold text-[#010440] truncate">{b.code}</div>
-                                  <div className="text-[11px] text-slate-600 truncate">{b.name}</div>
+                                  <div className="text-[11px] text-slate-700 truncate">{b.name}</div>
                                 </div>
                               </td>
                               <td className="px-3 py-2.5 font-semibold text-[#010440] whitespace-nowrap">
@@ -2159,7 +2159,7 @@ export default function SetupMasterPage() {
                                     : `${floorsList.length} Floor Levels`}
                                 </div>
                                 {floorsList.length > 0 && (
-                                  <div className="text-[10px] text-slate-500 max-w-[220px] truncate">
+                                  <div className="text-[10px] text-slate-600 max-w-[220px] truncate">
                                     {floorsList
                                       .map((fl) =>
                                         b.floor_room_counts?.[fl]
@@ -2300,7 +2300,7 @@ export default function SetupMasterPage() {
                 </div>
 
                 {filteredRooms.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-600">
                     No rooms match filter. Click &ldquo;Add Room&rdquo; to create one.
                   </div>
                 ) : (
@@ -2327,7 +2327,7 @@ export default function SetupMasterPage() {
                             >
                               <td className="px-3 py-2.5 whitespace-nowrap">
                                 <div className="font-bold text-[#010440]">{r.room_no}</div>
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[11px] text-slate-600">
                                   {r.capacity ? `Cap ${r.capacity}` : "Cap N/A"}
                                 </div>
                               </td>
@@ -2335,7 +2335,7 @@ export default function SetupMasterPage() {
                                 <div className="font-semibold text-[#010440]">
                                   {r.building_code || r.building_id}
                                 </div>
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[11px] text-slate-600">
                                   {r.campus_code || r.campus_id}
                                 </div>
                               </td>
@@ -2348,7 +2348,7 @@ export default function SetupMasterPage() {
                                 <div className="font-semibold text-[#010440]">
                                   {roomTypeMetaByCode.get(r.room_type)?.name || r.room_type}
                                 </div>
-                                <div className="text-[10px] font-mono text-slate-500">
+                                <div className="text-[10px] font-mono text-slate-600">
                                   {r.room_type}
                                   {roomTypeMetaByCode.get(r.room_type)
                                     ? roomTypeMetaByCode.get(r.room_type)!.is_exclusive
@@ -2419,7 +2419,7 @@ export default function SetupMasterPage() {
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-[#010440]">
                     Categories for physical rooms (Class, Recording, SMTP, AJC, TPF, Custom).{" "}
-                    <span className="text-slate-500 font-normal">
+                    <span className="text-slate-600 font-normal">
                       Exclusive categories block room time-overlap clashes in OCS.
                     </span>
                   </div>
@@ -2436,7 +2436,7 @@ export default function SetupMasterPage() {
                 </div>
 
                 {roomTypesList.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-600">
                     No room types found. Click &ldquo;Add Room Type&rdquo; to create one.
                   </div>
                 ) : (
@@ -2462,13 +2462,13 @@ export default function SetupMasterPage() {
                             >
                               <td className="px-3 py-2.5 whitespace-nowrap">
                                 <div className="font-bold text-[#010440]">{rt.name}</div>
-                                <div className="text-[10px] font-mono text-slate-500">
+                                <div className="text-[10px] font-mono text-slate-600">
                                   {rt.code}
                                   {rt.is_system ? " · Core" : " · Custom"}
                                 </div>
                               </td>
                               <td className="px-3 py-2.5">
-                                <div className="max-w-[300px] text-[11px] text-slate-600 line-clamp-2">
+                                <div className="max-w-[300px] text-[11px] text-slate-700 line-clamp-2">
                                   {rt.description || "—"}
                                 </div>
                               </td>
@@ -2477,7 +2477,7 @@ export default function SetupMasterPage() {
                                   className={`inline-flex px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                     rt.is_exclusive
                                       ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440]"
-                                      : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                      : "bg-[#F6F8FA] border-slate-200 text-slate-700"
                                   }`}
                                 >
                                   {rt.is_exclusive
@@ -2549,7 +2549,7 @@ export default function SetupMasterPage() {
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-[#010440]">
                     Scheduling activities (Class, Recording, SMTP, AJC, TPF, Doubt Clearing, Custom).{" "}
-                    <span className="text-slate-500 font-normal">
+                    <span className="text-slate-600 font-normal">
                       Room Types classify physical spaces; Task Types appear in OCS Grid &amp; Faculty DPR dropdowns.
                     </span>
                   </div>
@@ -2566,7 +2566,7 @@ export default function SetupMasterPage() {
                 </div>
 
                 {taskTypesList.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-600">
                     No task types found. Click &ldquo;Add Task Type&rdquo; to create one.
                   </div>
                 ) : (
@@ -2604,7 +2604,7 @@ export default function SetupMasterPage() {
                                   />
                                   <div>
                                     <div className="font-bold text-[#010440]">{tt.name}</div>
-                                    <div className="text-[10px] font-mono text-slate-500">
+                                    <div className="text-[10px] font-mono text-slate-600">
                                       {tt.code}
                                       {tt.is_system ? " · Core" : " · Custom"}
                                     </div>
@@ -2612,7 +2612,7 @@ export default function SetupMasterPage() {
                                 </div>
                               </td>
                               <td className="px-3 py-2.5">
-                                <div className="max-w-[260px] text-[11px] text-slate-600 line-clamp-2">
+                                <div className="max-w-[260px] text-[11px] text-slate-700 line-clamp-2">
                                   {tt.description || "—"}
                                 </div>
                               </td>
@@ -2631,7 +2631,7 @@ export default function SetupMasterPage() {
                                     className={`px-1.5 py-0.5 rounded border ${
                                       tt.counts_toward_duty_hours
                                         ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                                        : "bg-slate-100 border-slate-200 text-slate-600"
+                                        : "bg-slate-100 border-slate-200 text-slate-700"
                                     }`}
                                   >
                                     {tt.counts_toward_duty_hours ? "Duty Hours" : "Excluded"}
@@ -2644,7 +2644,7 @@ export default function SetupMasterPage() {
                                       Batch Clash
                                     </span>
                                   )}
-                                  <span className="px-1.5 py-0.5 rounded border bg-white border-slate-200 font-mono text-slate-500">
+                                  <span className="px-1.5 py-0.5 rounded border bg-white border-slate-200 font-mono text-slate-600">
                                     P{tt.priority_rank}
                                   </span>
                                 </div>
@@ -2652,7 +2652,7 @@ export default function SetupMasterPage() {
                               <td className="px-3 py-2.5 text-center font-semibold text-[#010440] whitespace-nowrap">
                                 <div>{tt.usage_count ?? 0}</div>
                                 {(tt.slots_count || tt.dpr_tasks_count) ? (
-                                  <div className="text-[10px] font-normal text-slate-500">
+                                  <div className="text-[10px] font-normal text-slate-600">
                                     OCS {tt.slots_count ?? 0} · DPR {tt.dpr_tasks_count ?? 0}
                                   </div>
                                 ) : null}
@@ -2703,7 +2703,7 @@ export default function SetupMasterPage() {
                                     )}
                                   </div>
                                 ) : (
-                                  <span className="text-[11px] text-slate-400">Super Admin only</span>
+                                  <span className="text-[11px] text-slate-500">Super Admin only</span>
                                 )}
                               </td>
                             </tr>
@@ -2772,7 +2772,7 @@ export default function SetupMasterPage() {
                 </div>
 
                 {filteredBatches.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-600">
                     No batches match filter. Click &ldquo;Add Batch&rdquo; to create one.
                   </div>
                 ) : (
@@ -2799,7 +2799,7 @@ export default function SetupMasterPage() {
                               <td className="px-3 py-2.5">
                                 <div className="max-w-[260px]">
                                   <div className="font-bold text-[#010440] truncate">{b.name}</div>
-                                  <div className="text-[11px] font-mono text-slate-500 truncate">{b.code}</div>
+                                  <div className="text-[11px] font-mono text-slate-600 truncate">{b.code}</div>
                                 </div>
                               </td>
                               <td className="px-3 py-2.5">
@@ -2807,7 +2807,7 @@ export default function SetupMasterPage() {
                                   <div className="font-semibold text-[#010440] truncate">
                                     {b.ocs_division_name || "Unassigned Division"}
                                   </div>
-                                  <div className="text-[11px] text-slate-500 truncate">
+                                  <div className="text-[11px] text-slate-600 truncate">
                                     Campus: {b.campus_code || b.campus_id}
                                   </div>
                                 </div>
@@ -3659,7 +3659,7 @@ export default function SetupMasterPage() {
                       onChange={(e) => setTtColor(e.target.value.toUpperCase())}
                       className="w-6 h-6 p-0 border border-slate-300 rounded cursor-pointer bg-white"
                     />
-                    <span className="font-mono text-[10px] text-slate-600">{ttColor}</span>
+                    <span className="font-mono text-[10px] text-slate-700">{ttColor}</span>
                   </label>
                 </div>
               </div>
@@ -3849,7 +3849,7 @@ export default function SetupMasterPage() {
             </form>
           )}
 
-          <div className="p-3 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600">
+          <div className="p-3 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700">
             <strong className="text-[#010440]">Historical Data Protection:</strong>{" "}
             Deactivating or archiving any Campus, Division, Building, Room, or Batch stops new assignments while preserving 100% of past timetables, DPRs, floor logs, and reports.
           </div>

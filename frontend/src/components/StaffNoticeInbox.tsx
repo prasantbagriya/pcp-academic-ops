@@ -194,11 +194,11 @@ export function StaffNoticeInbox({
               <FileText className="w-4 h-4 text-[#3B4FBF] shrink-0" />
               <span>{heading}</span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+            <p className="text-xs text-slate-600 mt-0.5">{subtitle}</p>
           </div>
           {items.length > 0 && (
             <div className="relative w-full sm:w-56">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={query}
@@ -267,7 +267,7 @@ export function StaffNoticeInbox({
       {busy && items.length === 0 ? (
         <LoadingState label="Loading official notices..." compact />
       ) : filtered.length === 0 ? (
-        <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500 bg-white">
+        <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-600 bg-white">
           {query.trim() ? "No notices match your search." : "No official notices issued to your account yet."}
         </div>
       ) : (

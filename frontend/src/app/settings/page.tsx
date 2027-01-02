@@ -665,7 +665,7 @@ export default function SettingsPage() {
                 Active Operational Policy Summary
               </div>
               {policy?.updated_at && (
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600">
+                <span className="text-[10px] font-medium px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-700">
                   Last updated by {policy.updated_by?.name || "System"}
                 </span>
               )}
@@ -680,10 +680,10 @@ export default function SettingsPage() {
                   <div className="font-mono font-bold text-sm text-[#010440] mt-0.5 tabular-nums">
                     {dailyPublishTime} IST
                   </div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-[11px] text-slate-600">
                     Scheduler due: <strong className="font-mono text-[#010440]">{schedulerSubmissionCutoff} IST</strong>
                   </div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">
+                  <div className="text-[10px] text-slate-600 mt-0.5">
                     DPR Late Rule:{" "}
                     <strong className="text-[#3B4FBF]">
                       {eodDeadlineMode === "AFTER_LAST_CLASS"
@@ -700,7 +700,7 @@ export default function SettingsPage() {
                   <div className="font-mono font-bold text-sm text-[#010440] mt-0.5 tabular-nums">
                     {lunchBreakEnabled ? `${lunchStart}–${lunchEnd}` : "Banner Off"}
                   </div>
-                  <div className="text-[11px] text-slate-500">Transfer = Duty (tagged)</div>
+                  <div className="text-[11px] text-slate-600">Transfer = Duty (tagged)</div>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
@@ -710,7 +710,7 @@ export default function SettingsPage() {
                   <div className="font-mono font-bold text-sm text-[#010440] mt-0.5 tabular-nums">
                     ≥{singleLateFlag}m · {weeklyLateDays}d / {weeklyLateMins}m
                   </div>
-                  <div className="text-[11px] text-slate-500">Lunch late alert ≥ {lunchLateAlert}m</div>
+                  <div className="text-[11px] text-slate-600">Lunch late alert ≥ {lunchLateAlert}m</div>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
@@ -720,7 +720,7 @@ export default function SettingsPage() {
                   <div className="font-mono font-bold text-sm text-[#010440] mt-0.5 tabular-nums">
                     {defaultPeriodMinutes || 80}m / class
                   </div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-[11px] text-slate-600">
                     Floor window: {floorWindowMinutes || 30}m · {wingConfigs.length} wing(s)
                   </div>
                 </div>
@@ -1030,7 +1030,7 @@ export default function SettingsPage() {
                           const dur = slot.duration_minutes ?? getSlotDurationMins(slot.start_time, slot.end_time);
                           const isSuperseded = Boolean(slot.replaced_by_id || slot.effective_to);
                           return (
-                            <tr key={slot.id} className={isSuperseded ? "bg-slate-50/70 text-slate-500" : "hover:bg-[#F6F8FA]/60"}>
+                            <tr key={slot.id} className={isSuperseded ? "bg-slate-50/70 text-slate-600" : "hover:bg-[#F6F8FA]/60"}>
                               <td className="px-3 py-2 font-semibold text-[#010440]">
                                 {slot.label || `Slot #${slot.sort_order}`}
                                 {isSuperseded && (
@@ -1062,7 +1062,7 @@ export default function SettingsPage() {
                                   type="button"
                                   disabled={wingSlotsBusy}
                                   onClick={() => void handleDeleteWingSlot(slot)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-300 text-[11px] font-semibold"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 text-slate-600 hover:text-rose-700 hover:border-rose-300 text-[11px] font-semibold"
                                   title="Remove slot"
                                 >
                                   <Trash2 className="w-3 h-3" />
@@ -1073,7 +1073,7 @@ export default function SettingsPage() {
                         })}
                         {(activeWingCfg.time_slots || []).length === 0 && (
                           <tr>
-                            <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
+                            <td colSpan={5} className="px-3 py-6 text-center text-slate-600">
                               No wing time slots added yet for {activeWingCfg.code}. Add slots above so OCS Add Slot enforces strict wing-slot timing.
                             </td>
                           </tr>
@@ -1095,7 +1095,7 @@ export default function SettingsPage() {
                         <button
                           type="button"
                           onClick={() => setReplacingSlot(null)}
-                          className="text-[11px] font-semibold text-slate-600 hover:text-[#010440]"
+                          className="text-[11px] font-semibold text-slate-700 hover:text-[#010440]"
                         >
                           Cancel
                         </button>
@@ -1191,7 +1191,7 @@ export default function SettingsPage() {
                           <tbody className="divide-y divide-slate-100">
                             {(activeWingCfg.slot_replacements || []).map((rep) => (
                               <tr key={rep.id}>
-                                <td className="px-2.5 py-1.5 font-mono text-slate-600">
+                                <td className="px-2.5 py-1.5 font-mono text-slate-700">
                                   {rep.old_start_time}–{rep.old_end_time}
                                 </td>
                                 <td className="px-2.5 py-1.5 font-mono font-bold text-[#010440]">
@@ -1203,7 +1203,7 @@ export default function SettingsPage() {
                                 <td className="px-2.5 py-1.5">
                                   {rep.affected_ocs_slots_count} OCS · {rep.affected_dpr_tasks_count} DPR
                                 </td>
-                                <td className="px-2.5 py-1.5 text-slate-600">
+                                <td className="px-2.5 py-1.5 text-slate-700">
                                   {rep.reason || "—"}
                                   {rep.created_by_name ? ` (${rep.created_by_name})` : ""}
                                 </td>
@@ -1278,7 +1278,7 @@ export default function SettingsPage() {
                           required
                           className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
-                        <span className="block text-[10px] text-slate-500">
+                        <span className="block text-[10px] text-slate-600">
                           {eodDeadlineMode === "AFTER_LAST_CLASS"
                             ? "Fallback cutoff when a teacher has no classes on that day."
                             : "Used by Daily DPR Compliance to classify On Time vs Late Filled."}
@@ -1309,7 +1309,7 @@ export default function SettingsPage() {
                           />
                           <span>
                             <strong className="text-[#010440] block">Fixed Daily Time</strong>
-                            <span className="text-[10px] text-slate-500">
+                            <span className="text-[10px] text-slate-600">
                               All teachers file before {eodOnTimeCutoff} IST.
                             </span>
                           </span>
@@ -1331,7 +1331,7 @@ export default function SettingsPage() {
                           />
                           <span>
                             <strong className="text-[#010440] block">After Teacher&apos;s Last Class</strong>
-                            <span className="text-[10px] text-slate-500">
+                            <span className="text-[10px] text-slate-600">
                               File within X min after last class ends, else LATE.
                             </span>
                           </span>
@@ -1350,7 +1350,7 @@ export default function SettingsPage() {
                             onChange={(e) => setEodAfterLastClassMinutes(e.target.value)}
                             className="w-20 px-2 py-1 border border-slate-300 rounded-lg bg-white font-mono font-bold text-[#010440] tabular-nums"
                           />
-                          <span className="text-[10px] text-slate-600">
+                          <span className="text-[10px] text-slate-700">
                             (e.g., last class ends 4:30 PM + {eodAfterLastClassMinutes || 60}m → deadline updates automatically)
                           </span>
                         </div>
@@ -1368,14 +1368,14 @@ export default function SettingsPage() {
                         <strong className="text-[#010440]">
                           Auto-publish all pending wings at {dailyPublishTime} IST
                         </strong>
-                        <span className="block text-[10px] text-slate-500">
+                        <span className="block text-[10px] text-slate-600">
                           At {dailyPublishTime} IST every day, tomorrow&apos;s queued wing schedules and any remaining wing drafts automatically release to teachers.
                         </span>
                       </span>
                     </label>
                   </div>
 
-                  <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
+                  <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-700 leading-relaxed space-y-1">
                     <div className="font-bold text-[#010440]">How Wing Publish &amp; Notifications Work:</div>
                     <p>
                       • Adding, editing, or deleting individual slots in OCS / DPR sends <strong>zero auto-notifications</strong> to teachers.
@@ -1394,7 +1394,7 @@ export default function SettingsPage() {
                       <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       1. Cross-Wing Travel, Room Break &amp; Lunch Rules
                     </h2>
-                    <span className="text-[10px] font-medium text-slate-500">Global Defaults</span>
+                    <span className="text-[10px] font-medium text-slate-600">Global Defaults</span>
                   </div>
 
                   <div className="p-4 space-y-3">
@@ -1410,7 +1410,7 @@ export default function SettingsPage() {
                           Show Default Lunch Break Banner in UI &amp; Grids
                           {lunchBreakEnabled ? ` (${lunchStart}–${lunchEnd})` : ""}
                         </span>
-                        <span className="text-[11px] text-slate-600 block">
+                        <span className="text-[11px] text-slate-700 block">
                           When OFF, the automatic <span className="font-mono">LUNCH BREAK</span> row is hidden from the OCS Matrix, Division PDF, and Teacher Grids (each wing&apos;s custom lunch time and explicit Lunch / Room Break slots remain visible).
                         </span>
                       </span>
@@ -1485,7 +1485,7 @@ export default function SettingsPage() {
                       <Bell className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       2. Academic Head Late Flags &amp; Lunch Late Alert
                     </h2>
-                    <span className="text-[10px] font-medium text-slate-500">Punctuality Rules</span>
+                    <span className="text-[10px] font-medium text-slate-600">Punctuality Rules</span>
                   </div>
 
                   <div className="p-4 space-y-3">
@@ -1593,7 +1593,7 @@ export default function SettingsPage() {
                         <strong className="text-[#010440] block">
                           Enable CL Deduction from Fault Points (Teachers Only)
                         </strong>
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-[11px] text-slate-600">
                           When unchecked, teacher fault points keep recording normally with zero CL deduction and no automatic CL notices. Does not affect Floor, Building, or OCS Scheduler notices.
                         </span>
                       </span>
@@ -1613,7 +1613,7 @@ export default function SettingsPage() {
                       required={clDeductionEnabled}
                       className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white disabled:bg-slate-100 tabular-nums font-mono font-bold text-[#010440]"
                     />
-                    <span className="text-[10px] text-slate-500 block">
+                    <span className="text-[10px] text-slate-600 block">
                       Approved points from Notices &amp; Auto-Late trigger CL deduction at this total.
                     </span>
                   </label>
@@ -1740,7 +1740,7 @@ export default function SettingsPage() {
                         <span className="hidden group-open:inline">Hide Rules</span>
                       </span>
                     </div>
-                    <span className="text-[10px] font-medium text-slate-500">
+                    <span className="text-[10px] font-medium text-slate-600">
                       Click to view/edit Min–Max late minutes &amp; points
                     </span>
                   </summary>
@@ -1791,7 +1791,7 @@ export default function SettingsPage() {
                                   className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white text-xs text-[#010440]"
                                 />
                                 {rule.description && (
-                                  <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                                  <div className="text-[10px] text-slate-600 mt-0.5 leading-snug">
                                     {rule.description}
                                   </div>
                                 )}
@@ -1840,7 +1840,7 @@ export default function SettingsPage() {
                                       }}
                                       className="w-14 px-1.5 py-1 border border-slate-200 rounded-lg font-mono bg-white text-xs text-[#010440]"
                                     />
-                                    <span className="text-slate-400">–</span>
+                                    <span className="text-slate-500">–</span>
                                     <input
                                       type="number"
                                       min={1}
@@ -1859,10 +1859,10 @@ export default function SettingsPage() {
                                       }}
                                       className="w-14 px-1.5 py-1 border border-slate-200 rounded-lg font-mono bg-white text-xs text-[#010440]"
                                     />
-                                    <span className="text-[10px] text-slate-500">m</span>
+                                    <span className="text-[10px] text-slate-600">m</span>
                                   </div>
                                 ) : (
-                                  <span className="text-slate-400">—</span>
+                                  <span className="text-slate-500">—</span>
                                 )}
                               </td>
                               <td className="px-3 py-2">
@@ -2079,7 +2079,7 @@ export default function SettingsPage() {
                       required
                       className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white tabular-nums font-mono font-bold text-[#010440]"
                     />
-                    <span className="text-[10px] text-slate-500 block">
+                    <span className="text-[10px] text-slate-600 block">
                       5–1440 min (up to 24 hrs). Applies to Floor Manager entry/exit logging &amp; Building oversight defaults.
                     </span>
                   </label>
@@ -2107,7 +2107,7 @@ export default function SettingsPage() {
                     />
                     <span>
                       <strong className="text-[#010440]">Show EMP Code in Faculty PDFs</strong>
-                      <span className="block text-[11px] text-slate-500">
+                      <span className="block text-[11px] text-slate-600">
                         Hidden by default on printable teacher timetable cards and faculty reports.
                       </span>
                     </span>
@@ -2127,7 +2127,7 @@ export default function SettingsPage() {
                           <strong className="text-[#010440] block">
                             Enable CL Deduction for Staff (Floor / Building / OCS Scheduler)
                           </strong>
-                          <span className="text-[11px] text-slate-500">
+                          <span className="text-[11px] text-slate-600">
                             Separate from Teacher CL. Default OFF — fault rules &amp; CL PDF format stay ready so you can decide later whether and how much CL to deduct.
                           </span>
                         </span>
@@ -2230,7 +2230,7 @@ export default function SettingsPage() {
                               {staffPenaltyRules.map((sr) => (
                                 <tr key={sr.id}>
                                   <td className="px-2.5 py-1.5 font-mono font-semibold text-[#3B4FBF]">{sr.code}</td>
-                                  <td className="px-2.5 py-1.5 text-slate-600">{sr.target_role.replace(/_/g, " ")}</td>
+                                  <td className="px-2.5 py-1.5 text-slate-700">{sr.target_role.replace(/_/g, " ")}</td>
                                   <td className="px-2.5 py-1.5 font-medium text-[#010440]">{sr.name}</td>
                                   <td className="px-2.5 py-1.5 text-right">
                                     <input
@@ -2382,7 +2382,7 @@ export default function SettingsPage() {
                       <span className="group-open:hidden">Show Table</span>
                       <span className="hidden group-open:inline">Hide Table</span>
                     </span>
-                    <span className="text-[10px] font-medium text-slate-600">
+                    <span className="text-[10px] font-medium text-slate-700">
                       {wingPolicies.filter((w) => w.is_wing_override).length} custom override(s)
                     </span>
                   </div>
@@ -2414,7 +2414,7 @@ export default function SettingsPage() {
                             className={`inline-flex px-1.5 py-0.5 rounded-lg text-[10px] font-bold border ${
                               w.is_wing_override
                                 ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                : "bg-[#F6F8FA] border-slate-200 text-slate-700"
                             }`}
                           >
                             {w.is_wing_override ? "Custom Wing Rule" : "Inherits Global"}

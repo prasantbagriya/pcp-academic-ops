@@ -248,11 +248,11 @@ export function DspLectureTopicPicker({
               <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 tabular-nums font-bold text-amber-900">
                 Previous: {basePrevPct}%
               </span>
-              <span className="text-slate-400">+</span>
+              <span className="text-slate-500">+</span>
               <span className="px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 tabular-nums font-bold text-[#3B4FBF]">
                 Today: +{addedTodayPct}%
               </span>
-              <span className="text-slate-400">=</span>
+              <span className="text-slate-500">=</span>
               <span
                 className={`px-2 py-0.5 rounded-lg border tabular-nums font-bold ${
                   isCompleted
@@ -265,12 +265,12 @@ export function DspLectureTopicPicker({
             </div>
 
             <div className="md:col-span-6 flex flex-wrap items-center md:justify-end gap-1.5 text-[11px]">
-              <span className="text-[10px] font-bold uppercase text-slate-500 flex items-center gap-1">
+              <span className="text-[10px] font-bold uppercase text-slate-600 flex items-center gap-1">
                 <Clock className="w-3 h-3" />
                 {dprTimeBadge}:
               </span>
               {prevMinsSpent > 0 && (
-                <span className="tabular-nums text-slate-600">{prevMinsSpent}m +</span>
+                <span className="tabular-nums text-slate-700">{prevMinsSpent}m +</span>
               )}
               <input
                 type="number"
@@ -303,7 +303,7 @@ export function DspLectureTopicPicker({
                 <span className="font-semibold">
                   W{lec.week_no || 1} · L{lec.lecture_no}: {lec.lecture_name || lec.topic_name}
                 </span>
-                <span className="tabular-nums text-slate-600 font-medium">
+                <span className="tabular-nums text-slate-700 font-medium">
                   {rollup.completedLeaves}/{rollup.totalLeaves} Done · {rollup.overallPct}%
                 </span>
               </div>
@@ -318,7 +318,7 @@ export function DspLectureTopicPicker({
                 </div>
               )}
 
-              <div className="hidden sm:grid grid-cols-12 px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+              <div className="hidden sm:grid grid-cols-12 px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-600">
                 <div className="col-span-6">Topic (Tick = Complete)</div>
                 <div className="col-span-3">Progress</div>
                 <div className="col-span-3 text-right">% Completed</div>
@@ -407,7 +407,7 @@ export function DspLectureTopicPicker({
                             }}
                           />
                         </div>
-                        <span className="w-9 text-right tabular-nums text-[10px] font-bold text-slate-600">
+                        <span className="w-9 text-right tabular-nums text-[10px] font-bold text-slate-700">
                           {stat.totalPct}%
                         </span>
                       </div>
@@ -479,7 +479,7 @@ export function DspLectureTopicPicker({
                     ? "bg-[#99A637]/20 text-[#495113]"
                     : displayPct > 0
                       ? "bg-[#EEF2FF] text-[#3B4FBF]"
-                      : "bg-slate-100 text-slate-500"
+                      : "bg-slate-100 text-slate-600"
                 }`}
               >
                 {isCompleted ? "Done ✓" : displayPct > 0 ? "Running" : "Pending"}
@@ -490,7 +490,7 @@ export function DspLectureTopicPicker({
               <button
                 type="button"
                 onClick={() => setShowExtra((s) => !s)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#3B4FBF]"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-[#3B4FBF]"
               >
                 Notes / Delay Reason
                 <ChevronDown
@@ -503,7 +503,7 @@ export function DspLectureTopicPicker({
           {showExtra && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-lg bg-white border border-slate-200">
               <label className="block">
-                <span className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
+                <span className="text-[10px] font-bold uppercase text-slate-600 block mb-0.5">
                   Pending Topic (Next Class)
                 </span>
                 <input
@@ -516,7 +516,7 @@ export function DspLectureTopicPicker({
                 />
               </label>
               <label className="block">
-                <span className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
+                <span className="text-[10px] font-bold uppercase text-slate-600 block mb-0.5">
                   Delay Reason (Optional)
                 </span>
                 <select

@@ -97,7 +97,7 @@ const TARGET_LINKS: Array<{ path: string; label: string; sublabel: string; roles
   { path: "/qa", label: "Q & A Paper Desk", sublabel: "/qa", roles: ["QA_MANAGER", "ACADEMIC_HEAD", "ADMIN_HEAD"] },
   { path: "/floor", label: "Floor Monitoring", sublabel: "/floor", roles: ["FLOOR_INCHARGE", "BUILDING_INCHARGE", "ACADEMIC_HEAD", "ADMIN_HEAD"] },
   { path: "/calendar", label: "Academic Calendar", sublabel: "/calendar", roles: ["ALL"] },
-  { path: "/notices", label: "Notices & PDF", sublabel: "/notices", roles: ["ALL"] },
+  { path: "/notices", label: "Notices & PDF", sublabel: "/notices", roles: ["TEACHER", "FLOOR_INCHARGE", "BUILDING_INCHARGE", "SCHEDULER", "ACADEMIC_HEAD", "ADMIN_HEAD"] },
   { path: "/resolutions", label: "Resolutions", sublabel: "/resolutions", roles: ["TEACHER", "FLOOR_INCHARGE", "BUILDING_INCHARGE", "ACADEMIC_HEAD", "ADMIN_HEAD"] },
   { path: "/reports", label: "Reports", sublabel: "/reports", roles: ["TEACHER", "FLOOR_INCHARGE", "BUILDING_INCHARGE", "SCHEDULER", "ACADEMIC_HEAD", "ADMIN_HEAD"] },
   { path: "/governance", label: "Lecture Plans & Faults", sublabel: "/governance", roles: ["SCHEDULER", "ACADEMIC_HEAD", "ADMIN_HEAD"] },
@@ -369,12 +369,12 @@ export default function PushBroadcastsPage() {
                 ? "Mobile Alerts Ready"
                 : "Web Alerts Active · Mobile Pending"}
             </span>
-            <span className="text-slate-600 inline-flex items-center gap-1">
+            <span className="text-slate-700 inline-flex items-center gap-1">
               <Smartphone className="w-3.5 h-3.5 text-[#3B4FBF]" />
               <strong>{health?.total_active_devices ?? 0}</strong> devices ({health?.fcm_devices ?? 0}{" "}
               Mobile · {health?.web_push_devices ?? 0} Browser)
             </span>
-            <span className="text-slate-500">
+            <span className="text-slate-600">
               · <strong>{health?.users_with_push ?? 0}</strong> push-enabled users
             </span>
           </div>
@@ -431,13 +431,13 @@ export default function PushBroadcastsPage() {
         <div className="card-clean rounded-xl bg-white overflow-hidden">
           <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center justify-between gap-2">
             <span>Custom Push Broadcast Log ({items.length})</span>
-            <span className="text-[10px] font-medium text-slate-500">Auto-dispatch runs every minute (IST)</span>
+            <span className="text-[10px] font-medium text-slate-600">Auto-dispatch runs every minute (IST)</span>
           </div>
 
           {/* Mobile Stacked Cards */}
           <div className="sm:hidden divide-y divide-slate-100 text-xs">
             {items.length === 0 ? (
-              <div className="p-8 text-center text-slate-500">
+              <div className="p-8 text-center text-slate-600">
                 No custom notifications yet. Tap &ldquo;New Custom Push&rdquo; to compose one.
               </div>
             ) : (
@@ -448,7 +448,7 @@ export default function PushBroadcastsPage() {
                       <span className="font-mono font-bold text-[#3B4FBF] text-[10px] mr-1.5">
                         {b.campus_code}
                       </span>
-                      <span className="text-[10px] font-bold text-slate-500 uppercase">
+                      <span className="text-[10px] font-bold text-slate-600 uppercase">
                         {b.category}
                       </span>
                       <div className="font-bold text-[#010440] mt-0.5">{b.title}</div>
@@ -459,14 +459,14 @@ export default function PushBroadcastsPage() {
                           ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                           : b.status === "SCHEDULED"
                             ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
-                            : "bg-[#F6F8FA] border-slate-200 text-slate-500"
+                            : "bg-[#F6F8FA] border-slate-200 text-slate-600"
                       }`}
                     >
                       {b.status}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600">{b.body}</p>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono text-slate-500 tabular-nums">
+                  <p className="text-[11px] text-slate-700">{b.body}</p>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono text-slate-600 tabular-nums">
                     <span>{b.status === "SENT" ? b.sent_at_ist : b.scheduled_for_ist || b.created_at_ist}</span>
                     <span>
                       {b.push_delivered_count}/{b.recipients_count} delivered
@@ -514,7 +514,7 @@ export default function PushBroadcastsPage() {
               <tbody className="divide-y divide-slate-100">
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-10 text-center text-slate-500">
+                    <td colSpan={7} className="px-3 py-10 text-center text-slate-600">
                       No custom notifications yet. Click &ldquo;New Custom Push&rdquo; to compose one.
                     </td>
                   </tr>
@@ -527,15 +527,15 @@ export default function PushBroadcastsPage() {
                             ? b.sent_at_ist
                             : b.scheduled_for_ist || b.created_at_ist}
                         </div>
-                        <div className="text-[10px] text-slate-500">{b.created_by_name}</div>
+                        <div className="text-[10px] text-slate-600">{b.created_by_name}</div>
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
                         <div className="font-mono font-bold text-[#3B4FBF]">{b.campus_code}</div>
-                        <div className="text-[10px] text-slate-600">{b.category}</div>
+                        <div className="text-[10px] text-slate-700">{b.category}</div>
                       </td>
                       <td className="px-3 py-2 max-w-[280px]">
                         <div className="font-semibold text-[#010440]">{b.title}</div>
-                        <div className="text-[11px] text-slate-600 cell-2line">{b.body}</div>
+                        <div className="text-[11px] text-slate-700 cell-2line">{b.body}</div>
                       </td>
                       <td className="px-3 py-2 text-[11px] whitespace-nowrap">
                         {b.target_mode === "ALL_WING"
@@ -554,7 +554,7 @@ export default function PushBroadcastsPage() {
                               ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                               : b.status === "SCHEDULED"
                                 ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
-                                : "bg-[#F6F8FA] border-slate-200 text-slate-500"
+                                : "bg-[#F6F8FA] border-slate-200 text-slate-600"
                           }`}
                         >
                           {b.status}
@@ -576,14 +576,14 @@ export default function PushBroadcastsPage() {
                               type="button"
                               disabled={actionBusyId === b.id}
                               onClick={() => void handleCancel(b.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-600 hover:text-rose-700 text-[11px] font-semibold"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-700 hover:text-rose-700 text-[11px] font-semibold"
                             >
                               <XCircle className="w-3 h-3" />
                               Cancel
                             </button>
                           </div>
                         ) : (
-                          <span className="text-[10px] font-mono text-slate-400">
+                          <span className="text-[10px] font-mono text-slate-500">
                             {b.target_url}
                           </span>
                         )}
@@ -742,7 +742,7 @@ export default function PushBroadcastsPage() {
                       searchable={visibleLinks.length > 6}
                       onChange={(val) => setTargetUrl(val || "AUTO")}
                     />
-                    <span className="block text-[10px] text-slate-500">
+                    <span className="block text-[10px] text-slate-600">
                       Only pages allowed for the selected audience are shown. With{" "}
                       <strong>AUTO</strong>, each recipient opens their own authorized home page on tap.
                     </span>
@@ -790,7 +790,7 @@ export default function PushBroadcastsPage() {
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer text-[11px] ${
                           checked
                             ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#010440] font-semibold"
-                            : "bg-white border-slate-200 text-slate-600"
+                            : "bg-white border-slate-200 text-slate-700"
                         }`}
                       >
                         <input
@@ -822,7 +822,7 @@ export default function PushBroadcastsPage() {
                   />
                   <div className="max-h-44 overflow-y-auto ocs-scroll border border-slate-200 rounded-lg divide-y divide-slate-100">
                     {filteredAudience.length === 0 ? (
-                      <div className="p-3 text-center text-slate-500 text-[11px]">
+                      <div className="p-3 text-center text-slate-600 text-[11px]">
                         No users match filter.
                       </div>
                     ) : (
@@ -847,7 +847,7 @@ export default function PushBroadcastsPage() {
                               />
                               <span className="truncate">
                                 <strong>{u.name}</strong>{" "}
-                                <span className="text-slate-500 font-mono">
+                                <span className="text-slate-600 font-mono">
                                   ({u.faculty_code || u.role})
                                 </span>
                               </span>
@@ -856,7 +856,7 @@ export default function PushBroadcastsPage() {
                               className={`text-[9px] font-mono font-bold shrink-0 px-1.5 py-0.5 rounded-lg border ${
                                 u.devices_count > 0
                                   ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                  : "bg-[#F6F8FA] border-slate-200 text-slate-400"
+                                  : "bg-[#F6F8FA] border-slate-200 text-slate-500"
                               }`}
                             >
                               {u.devices_count > 0
@@ -868,7 +868,7 @@ export default function PushBroadcastsPage() {
                       })
                     )}
                   </div>
-                  <div className="text-[10px] text-slate-500">
+                  <div className="text-[10px] text-slate-600">
                     Selected: <strong>{targetUserIds.length}</strong> recipient(s)
                   </div>
                 </div>
@@ -908,7 +908,7 @@ export default function PushBroadcastsPage() {
               {dispatchMode === "SCHEDULED" && (
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1">
-                    <span className="text-[10px] text-slate-500 block">Date</span>
+                    <span className="text-[10px] text-slate-600 block">Date</span>
                     <input
                       type="date"
                       required
@@ -918,7 +918,7 @@ export default function PushBroadcastsPage() {
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[10px] text-slate-500 block">Time (IST)</span>
+                    <span className="text-[10px] text-slate-600 block">Time (IST)</span>
                     <input
                       type="time"
                       required

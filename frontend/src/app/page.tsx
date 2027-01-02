@@ -18,7 +18,7 @@ export default function HomePage() {
   }, [router]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-600">
       Loading PCP Academic Ops workspace...
     </div>
   );

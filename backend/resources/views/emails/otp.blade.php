@@ -46,7 +46,7 @@
                             </div>
                             @endif
 
-                            <p style="margin:0;font-size:12px;line-height:1.5;color:#64748b;">
+                            <p style="margin:0;font-size:12px;line-height:1.5;color: #334155;">
                                 If you did not request this verification code, please ignore this email or notify your Campus Academic Coordinator.
                             </p>
                         </td>

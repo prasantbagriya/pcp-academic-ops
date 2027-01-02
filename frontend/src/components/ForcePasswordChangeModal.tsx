@@ -82,7 +82,7 @@ export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
           </div>
           <div>
             <h2 id="force-pw-title" className="text-[15px] font-semibold text-[#010440]">Change Temporary Password</h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               First-login security step required to continue.
             </p>
           </div>
@@ -145,7 +145,7 @@ export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
               onClick={() => void handleSignOut()}
               className="w-full py-2 px-4 border border-slate-200 bg-white hover:bg-[#F6F8FA] text-[#010440] text-xs font-semibold rounded-md btn-tactile inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
-              <LogOut className="w-3.5 h-3.5 text-slate-500" />
+              <LogOut className="w-3.5 h-3.5 text-slate-600" />
               {loggingOut ? "Signing out..." : "Sign Out / Switch Account"}
             </button>
           </div>

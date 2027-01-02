@@ -913,7 +913,7 @@ export default function FloorQueuePage() {
         ? "Cancelled (Admin)"
         : "On Leave (Admin)";
       return (
-        <span className={`${padClass} inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 font-semibold whitespace-nowrap shrink-0`}>
+        <span className={`${padClass} inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 font-semibold whitespace-nowrap shrink-0`}>
           {readOnlyLabel}
         </span>
       );
@@ -1461,7 +1461,7 @@ export default function FloorQueuePage() {
                           </span>
                           {w.reason}
                         </div>
-                        <div className="text-[10px] text-slate-500">
+                        <div className="text-[10px] text-slate-600">
                           Issued by {w.issued_by_name || (isBuildingRole ? "System Policy" : "Building Incharge")}
                           {w.building_code ? ` · ${w.building_code}` : ""}
                         </div>
@@ -1514,7 +1514,7 @@ export default function FloorQueuePage() {
           {busy ? (
             <LoadingState label="Loading room & teacher queue..." compact />
           ) : visibleTasks.length === 0 ? (
-            <div className="card-clean rounded-xl p-10 text-center text-xs text-slate-500">
+            <div className="card-clean rounded-xl p-10 text-center text-xs text-slate-600">
               No active batches right now (batches appear 10 minutes before start time, plus any pending class exits).
             </div>
           ) : viewMode === "rooms" ? (
@@ -1526,11 +1526,11 @@ export default function FloorQueuePage() {
                       <span className="font-mono text-xs font-bold">
                         {roomGroup.buildingCode} · Room {roomGroup.roomNo}
                       </span>
-                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-medium">
+                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 font-medium">
                         {roomGroup.floorLabel}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">
+                    <span className="text-[10px] font-mono text-slate-600 tabular-nums shrink-0">
                       {roomGroup.tasks.length} slot(s)
                     </span>
                   </div>
@@ -1588,7 +1588,7 @@ export default function FloorQueuePage() {
                           </div>
 
                           {t.batch_display && (
-                            <div className="text-[11px] text-slate-600 truncate">
+                            <div className="text-[11px] text-slate-700 truncate">
                               Batch: <strong className="text-[#010440]">{t.batch_display}</strong>
                             </div>
                           )}
@@ -1626,7 +1626,7 @@ export default function FloorQueuePage() {
                                 }`}
                               >
                                 {locked ? (
-                                  <Lock className="w-3 h-3 text-slate-600" />
+                                  <Lock className="w-3 h-3 text-slate-700" />
                                 ) : t.exit_pending ? (
                                   <LogOut className="w-3 h-3 text-amber-700" />
                                 ) : (
@@ -1855,7 +1855,7 @@ export default function FloorQueuePage() {
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-slate-600 truncate">
+                      <div className="text-xs text-slate-700 truncate">
                         {t.batch_display || t.short_class_label || t.task_type}
                       </div>
                       {blockedPrior && t.blocked_by_prior_task && (
@@ -1969,13 +1969,13 @@ export default function FloorQueuePage() {
                           ({lv.building_code || lv.campus_code || "Wing"} · {lv.assigned_floor || "ALL"})
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-600 mt-0.5">
+                      <div className="text-[11px] text-slate-700 mt-0.5">
                         {lv.leave_type} · {lv.scope_label || lv.leave_scope}
                         {lv.start_time && lv.end_time ? ` (${lv.start_time}–${lv.end_time})` : ""} ·{" "}
                         <span className="font-mono">{lv.leave_date}</span>
                       </div>
                       {lv.reason && (
-                        <div className="text-[11px] text-slate-500 mt-0.5">Reason: {lv.reason}</div>
+                        <div className="text-[11px] text-slate-600 mt-0.5">Reason: {lv.reason}</div>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -2004,9 +2004,9 @@ export default function FloorQueuePage() {
               />
             </div>
             {covBusy && covUncoveredLeaves.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">Loading coverage status...</div>
+              <div className="p-6 text-center text-xs text-slate-600">Loading coverage status...</div>
             ) : covUncoveredLeaves.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+              <div className="p-6 text-center text-xs text-slate-600">
                 All approved Floor Incharge leaves on {covDate} have replacement coverage assigned.
               </div>
             ) : (
@@ -2023,7 +2023,7 @@ export default function FloorQueuePage() {
                           ON {item.leave_type}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-600 mt-0.5">
+                      <div className="text-[11px] text-slate-700 mt-0.5">
                         {item.building_code || item.campus_code || "Wing"} · Floor{" "}
                         <span className="font-mono font-semibold">{item.assigned_floor}</span> ·{" "}
                         <span className="font-mono">{item.leave_date}</span>
@@ -2070,7 +2070,7 @@ export default function FloorQueuePage() {
               Active Floor Replacements on {covDate} ({covOverrides.length})
             </div>
             {covOverrides.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+              <div className="p-6 text-center text-xs text-slate-600">
                 No replacement assignments recorded for {covDate}.
               </div>
             ) : (
@@ -2084,11 +2084,11 @@ export default function FloorQueuePage() {
                       <span className="font-semibold text-[#010440]">
                         {ov.replacement_floor_user_name || "Replacement"}
                       </span>{" "}
-                      <span className="text-slate-500">covering for</span>{" "}
+                      <span className="text-slate-600">covering for</span>{" "}
                       <span className="font-semibold text-[#010440]">
                         {ov.original_floor_user_name || "Original FI"}
                       </span>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
+                      <div className="text-[11px] text-slate-600 mt-0.5">
                         {ov.building_code || "Building"} · {ov.floor_label}
                         {ov.assigned_by_name ? ` · Assigned by ${ov.assigned_by_name}` : ""}
                       </div>
@@ -2118,7 +2118,7 @@ export default function FloorQueuePage() {
                 Weekly Floor Accountability ({weeklyReport?.week_label || "Loading..."})
               </div>
               {weeklyReport?.selected_incharge && (
-                <div className="text-[11px] text-slate-600">
+                <div className="text-[11px] text-slate-700">
                   Incharge: <strong className="text-[#010440]">{weeklyReport.selected_incharge.name}</strong>
                   {" · "}
                   {[
@@ -2308,7 +2308,7 @@ export default function FloorQueuePage() {
                 >
                   <option value="AS_SCHEDULED">As Scheduled</option>
                   {Boolean(substituteId) && (
-                    <option value="ARRANGEMENT">Arrangement (Set via Shift / Pre-Class)</option>
+                    <option value="ARRANGEMENT">Arrangement (Pre-Assigned / Admin Edit)</option>
                   )}
                   <option value="TEST">Test Duty</option>
                   <option value="SELF_STUDY">Self Study (0 credit)</option>
@@ -2319,12 +2319,12 @@ export default function FloorQueuePage() {
                 <label className="block text-xs font-semibold text-[#010440] mb-1">
                   Substitute / Shift (Read-Only)
                 </label>
-                <div className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] text-slate-600">
+                <div className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] text-slate-700">
                   {selectedTask.has_mid_lecture_shift && selectedTask.shift_segments?.length
                     ? `Shifted: ${selectedTask.shift_segments.map((sg) => `${sg.assigned_faculty_code || "Trim"} ${sg.start_time}–${sg.end_time}`).join(" → ")}`
                     : substituteId
                       ? `Assigned: ${(meta?.faculty || []).find((f) => String(f.id) === substituteId)?.faculty_code || selectedTask.scheduled_substitute_code || "Pre-assigned"}`
-                      : "Use Shift button while class runs"}
+                      : "Admin/Academic Head can edit started class"}
                 </div>
               </div>
             </div>
@@ -2384,7 +2384,7 @@ export default function FloorQueuePage() {
                     />
                     <span className="text-xs leading-snug text-[#010440]">
                       <strong>Teacher arrived on time (waiting for prior class / room)</strong>
-                      <span className="block text-[10px] text-slate-500 mt-0.5">
+                      <span className="block text-[10px] text-slate-600 mt-0.5">
                         Teacher report keeps scheduled join time &amp; full credit (0m late). Actual room delay &amp; reason appear only in Floor reports.
                       </span>
                     </span>

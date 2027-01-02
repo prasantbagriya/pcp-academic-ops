@@ -108,13 +108,13 @@ function TeacherLeaveFormInner({
     <form onSubmit={handleSubmit} className="space-y-3 text-xs">
       {fixedFaculty ? (
         <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[#010440]">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-600">
             Applying on Behalf of Teacher
           </div>
           <div className="mt-0.5 font-semibold">
             {fixedFaculty.faculty_code} — {fixedFaculty.name}
             {fixedFaculty.home_campus_code ? (
-              <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+              <span className="ml-1.5 text-[11px] font-normal text-slate-600">
                 ({fixedFaculty.home_campus_code})
               </span>
             ) : null}

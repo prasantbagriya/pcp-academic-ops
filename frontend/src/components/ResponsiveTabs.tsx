@@ -39,7 +39,7 @@ export function ResponsiveTabs<T extends string>({
               className={`relative inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] py-2 text-xs whitespace-nowrap shrink-0 border-0 transition-colors ${
                 active
                   ? "text-[#010440] font-semibold"
-                  : "text-slate-500 font-medium hover:text-[#010440]"
+                  : "text-slate-600 font-medium hover:text-[#010440]"
               }`}
             >
               {item.icon}
@@ -71,7 +71,7 @@ export function ResponsiveTabs<T extends string>({
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[34px] py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 btn-tactile ${
               active
                 ? "bg-white text-[#010440] font-semibold border border-[#CCD3D9]/65 shadow-[0_1px_2px_rgba(1,4,64,0.06)]"
-                : "bg-transparent text-slate-600 font-medium border-0 hover:text-[#010440] hover:bg-white/60"
+                : "bg-transparent text-slate-700 font-medium border-0 hover:text-[#010440] hover:bg-white/60"
             }`}
           >
             {item.icon}

@@ -70,21 +70,21 @@ export function AdminWingBreakReportPanel({
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {s.multi_wing_faculty_count} / {s.faculty_count}
             </div>
-            <div className="text-[10px] text-slate-500">Cross-wing faculty</div>
+            <div className="text-[10px] text-slate-600">Cross-wing faculty</div>
           </div>
           <div className="card-clean rounded-xl p-3 bg-white">
             <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Live Class Time</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {formatDurationMinutes(s.total_class_minutes)}
             </div>
-            <div className="text-[10px] text-slate-500">Actual scheduled duty</div>
+            <div className="text-[10px] text-slate-600">Actual scheduled duty</div>
           </div>
           <div className="card-clean rounded-xl p-3 bg-indigo-50/70 border-indigo-200">
             <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Lunch + Transfer</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">
               {formatDurationMinutes(s.total_lunch_travel_minutes ?? 0)}
             </div>
-            <div className="text-[10px] text-slate-600">Tagged · in Duty Time</div>
+            <div className="text-[10px] text-slate-700">Tagged · in Duty Time</div>
           </div>
           <div className="card-clean rounded-xl p-3 bg-sky-50/70 border-sky-200">
             <div className="text-[10px] font-bold uppercase text-sky-800">Direct Transfer</div>
@@ -101,11 +101,11 @@ export function AdminWingBreakReportPanel({
             <div className="text-[10px] text-[#495113]">Class + wing transfers</div>
           </div>
           <div className="card-clean rounded-xl p-3 bg-white">
-            <div className="text-[10px] font-bold uppercase text-slate-600">Free Gap</div>
+            <div className="text-[10px] font-bold uppercase text-slate-700">Free Gap</div>
             <div className="text-lg font-bold text-slate-700 mt-0.5">
               {formatDurationMinutes(s.total_free_gap_minutes ?? 0)}
             </div>
-            <div className="text-[10px] text-slate-500">Same-wing free time</div>
+            <div className="text-[10px] text-slate-600">Same-wing free time</div>
           </div>
         </div>
       )}
@@ -127,7 +127,7 @@ export function AdminWingBreakReportPanel({
           <tbody className="divide-y divide-[#CCD3D9]/60">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
+                <td colSpan={8} className="px-3 py-8 text-center text-slate-600">
                   No matching faculty cross-wing transfer rows found in selected range.
                 </td>
               </tr>
@@ -140,7 +140,7 @@ export function AdminWingBreakReportPanel({
                         <span className="font-mono text-[#3B4FBF] mr-1">{r.faculty_code}</span>
                         {r.faculty_name}
                       </div>
-                      <div className="text-[10px] text-slate-500 truncate">{r.days_count} active day(s)</div>
+                      <div className="text-[10px] text-slate-600 truncate">{r.days_count} active day(s)</div>
                     </div>
                   </td>
                   <td className="px-3 py-2">
@@ -169,11 +169,11 @@ export function AdminWingBreakReportPanel({
                   <td className="px-3 py-2 text-center font-bold text-[#010440]">
                     {formatDurationMinutes(r.admin_working_minutes)}
                   </td>
-                  <td className="px-3 py-2 text-center font-medium text-slate-600">
+                  <td className="px-3 py-2 text-center font-medium text-slate-700">
                     {formatDurationMinutes(r.free_gap_minutes ?? 0)}
                   </td>
                   <td className="px-3 py-2">
-                    <div className="cell-2line max-w-[270px] text-[10px] text-slate-600">
+                    <div className="cell-2line max-w-[270px] text-[10px] text-slate-700">
                       {r.gap_samples.length > 0
                         ? r.gap_samples
                             .slice(0, 2)
@@ -320,7 +320,7 @@ export function AdminPunctualityFlagsPanel({
             </strong>{" "}
             · Post-lunch late alert:{" "}
             {th.lunch_break_enabled === false ? (
-              <strong className="font-mono text-slate-600">OFF</strong>
+              <strong className="font-mono text-slate-700">OFF</strong>
             ) : (
               <>
                 ≥ <strong className="font-mono">{th.lunch_break_late_alert_minutes}m</strong>
@@ -431,7 +431,7 @@ export function AdminPunctualityFlagsPanel({
             <tbody className="divide-y divide-[#CCD3D9]/60">
               {governance.live_candidates.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
+                  <td colSpan={5} className="px-3 py-6 text-center text-slate-600">
                     No late-threshold breaches detected in this range.
                   </td>
                 </tr>
@@ -535,13 +535,13 @@ export function AdminPunctualityFlagsPanel({
                             type="button"
                             disabled={busyKey === `RES_${f.id}`}
                             onClick={() => void resolveFlag(f.id, "DISMISSED")}
-                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-600 whitespace-nowrap shrink-0 btn-tactile"
+                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 whitespace-nowrap shrink-0 btn-tactile"
                           >
                             Dismiss
                           </button>
                         </>
                       ) : (
-                        <span className="text-[10px] text-slate-500">
+                        <span className="text-[10px] text-slate-600">
                           {f.resolved_by_name || "Resolved"}
                         </span>
                       )}

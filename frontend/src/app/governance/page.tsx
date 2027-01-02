@@ -1252,7 +1252,7 @@ export default function GovernancePage() {
               type="button"
               onClick={() => setBanner(null)}
               aria-label="Dismiss notification"
-              className="p-0.5 rounded-md text-slate-600 hover:text-[#010440] hover:bg-black/5 shrink-0"
+              className="p-0.5 rounded-md text-slate-700 hover:text-[#010440] hover:bg-black/5 shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1297,7 +1297,7 @@ export default function GovernancePage() {
                     : "border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className="text-[11px] font-medium text-slate-500">Active Batch Plans</div>
+                <div className="text-[11px] font-medium text-slate-600">Active Batch Plans</div>
                 <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{dspAdherence.length}</div>
               </button>
               <button
@@ -1309,7 +1309,7 @@ export default function GovernancePage() {
                     : "border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className="text-[11px] font-medium text-slate-500">Master Plans</div>
+                <div className="text-[11px] font-medium text-slate-600">Master Plans</div>
                 <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{masterPlans.length}</div>
               </button>
               <button
@@ -1324,7 +1324,7 @@ export default function GovernancePage() {
                     : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className={`text-[11px] font-medium ${dspActionCount > 0 ? "text-amber-900" : "text-slate-500"}`}>
+                <div className={`text-[11px] font-medium ${dspActionCount > 0 ? "text-amber-900" : "text-slate-600"}`}>
                   Pending Approvals
                 </div>
                 <div className={`mt-1 text-xl font-bold tabular-nums ${dspActionCount > 0 ? "text-amber-950" : "text-[#010440]"}`}>
@@ -1343,7 +1343,7 @@ export default function GovernancePage() {
                     : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className={`text-[11px] font-medium ${dspAlertCount > 0 ? "text-rose-800" : "text-slate-500"}`}>
+                <div className={`text-[11px] font-medium ${dspAlertCount > 0 ? "text-rose-800" : "text-slate-600"}`}>
                   Behind / Flagged
                 </div>
                 <div className={`mt-1 text-xl font-bold tabular-nums ${dspAlertCount > 0 ? "text-rose-900" : "text-[#010440]"}`}>
@@ -1369,7 +1369,7 @@ export default function GovernancePage() {
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                       dspView === viewId
                         ? "bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/30"
-                        : "text-slate-600 hover:text-[#010440] border border-transparent"
+                        : "text-slate-700 hover:text-[#010440] border border-transparent"
                     }`}
                   >
                     {label}
@@ -1415,7 +1415,7 @@ export default function GovernancePage() {
                               </td>
                               <td className="px-3 py-2">
                                 <div>{p.title}</div>
-                                <div className="text-[10px] text-slate-500 font-mono">
+                                <div className="text-[10px] text-slate-600 font-mono">
                                   Starts: {p.start_date}
                                 </div>
                               </td>
@@ -1438,7 +1438,7 @@ export default function GovernancePage() {
                                     <button
                                       type="button"
                                       onClick={() => handleArchiveDsp(p.id, `${p.batch_display} · ${p.subject}`)}
-                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:text-rose-700"
                                     >
                                       Archive
                                     </button>
@@ -1470,7 +1470,7 @@ export default function GovernancePage() {
                               {rq.batch_display} · {rq.subject}
                               {rq.lecture_label ? ` (${rq.lecture_label})` : ""}
                             </div>
-                            <div className="text-[11px] text-slate-600">
+                            <div className="text-[11px] text-slate-700">
                               {rq.faculty_code} · {rq.request_type} (+{rq.requested_extra_sessions}s): {rq.reason}
                             </div>
                           </div>
@@ -1515,7 +1515,7 @@ export default function GovernancePage() {
                   </div>
                   <div className="px-4 py-2.5 border-b border-slate-100 bg-white grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs">
                     <div className="col-span-2 sm:flex-1 sm:min-w-[220px] relative">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
                       <input
                         type="text"
                         aria-label="Search batch plans"
@@ -1573,7 +1573,7 @@ export default function GovernancePage() {
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[11px] text-slate-600">
                                   {row.title}
                                   {planMeta?.master_plan_title ? ` · Master: ${planMeta.master_plan_title}` : ""}
                                 </div>
@@ -1584,7 +1584,7 @@ export default function GovernancePage() {
                                     {planMeta.owner_faculty_code}
                                   </span>
                                 ) : (
-                                  <span className="text-slate-400">Any</span>
+                                  <span className="text-slate-500">Any</span>
                                 )}
                               </td>
                               <td className="px-3 py-2 min-w-[175px]">
@@ -1617,7 +1617,7 @@ export default function GovernancePage() {
                                         ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                         : pct > 0
                                           ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-                                          : "bg-slate-50 border-slate-200 text-slate-600"
+                                          : "bg-slate-50 border-slate-200 text-slate-700"
                                   }`}
                                 >
                                   {flagged > 0
@@ -1655,7 +1655,7 @@ export default function GovernancePage() {
                                     <button
                                       type="button"
                                       onClick={() => handleArchiveDsp(row.id, `${row.batch_display} · ${row.subject}`)}
-                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:text-rose-700"
                                     >
                                       Archive
                                     </button>
@@ -1667,7 +1667,7 @@ export default function GovernancePage() {
                         })}
                         {filteredDspAdherence.length === 0 && (
                           <tr>
-                            <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                            <td colSpan={7} className="px-3 py-8 text-center text-slate-600">
                               {dspAdherence.length === 0 ? (
                                 <div className="space-y-2">
                                   <div>No active batch lecture plans yet.</div>
@@ -1724,7 +1724,7 @@ export default function GovernancePage() {
                                 {rq.batch_display} · {rq.subject}
                                 {rq.lecture_label ? ` (${rq.lecture_label})` : ""}
                               </span>
-                              <div className="text-[11px] text-slate-500">
+                              <div className="text-[11px] text-slate-600">
                                 {rq.faculty_code} · {rq.request_type} (+{rq.requested_extra_sessions}s): {rq.reason}
                               </div>
                             </div>
@@ -1766,7 +1766,7 @@ export default function GovernancePage() {
                 {masterPlans.length > 0 && (
                   <div className="px-4 py-2.5 border-b border-slate-100 bg-white">
                     <div className="relative max-w-sm">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
                       <input
                         type="text"
                         aria-label="Search master plans"
@@ -1802,14 +1802,14 @@ export default function GovernancePage() {
                           </td>
                           <td className="px-3 py-2">
                             <div className="font-semibold text-[#010440]">{mp.title}</div>
-                            <div className="text-[10px] text-slate-500">Start: {mp.start_date}</div>
+                            <div className="text-[10px] text-slate-600">Start: {mp.start_date}</div>
                           </td>
                           <td className="px-3 py-2 font-mono font-bold">{mp.total_lectures}</td>
                           <td className="px-3 py-2">
                             <span className="font-semibold text-[#010440]">
                               {mp.linked_batches_count ?? 0} batch(es)
                             </span>{" "}
-                            <span className="text-slate-500">
+                            <span className="text-slate-600">
                               · {mp.distinct_teachers_count ?? 0} teacher(s)
                             </span>
                           </td>
@@ -1863,7 +1863,7 @@ export default function GovernancePage() {
                                 <button
                                   type="button"
                                   onClick={() => handleArchiveDsp(mp.id, mp.title)}
-                                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:text-rose-700"
                                 >
                                   Archive
                                 </button>
@@ -1874,7 +1874,7 @@ export default function GovernancePage() {
                       ))}
                       {filteredMasterPlans.length === 0 && (
                         <tr>
-                          <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
+                          <td colSpan={6} className="px-3 py-8 text-center text-slate-600">
                             {masterPlans.length === 0 ? (
                               <div className="space-y-2">
                                 <div>No Subject + Class Master Plans created yet.</div>
@@ -1934,7 +1934,7 @@ export default function GovernancePage() {
                   )}
                 </div>
                 {filteredComparisonGroups.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-600">
                     {subjectComparisonGroups.length === 0
                       ? "No linked batches to compare yet. Assign a Master Plan to multiple batches to see progress comparison."
                       : "No comparison groups match your selected subject/class filters."}
@@ -1951,25 +1951,25 @@ export default function GovernancePage() {
                             <span className="font-bold text-[#010440]">
                               {grp.class_label} · {grp.subject}
                             </span>
-                            <span className="text-slate-500">{grp.title}</span>
+                            <span className="text-slate-600">{grp.title}</span>
                             {grp.is_linked_to_master && (
                               <span className="px-1.5 py-0.5 rounded-lg bg-[#99A637]/20 border border-[#99A637] text-[#495113] text-[10px] font-bold">
                                 Master Plan
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-600 tabular-nums">
+                          <div className="text-[11px] text-slate-700 tabular-nums">
                             {grp.assigned_batches_count} batch(es) · {grp.distinct_teachers_count} teacher(s) · Avg:{" "}
                             <strong className="text-[#010440]">{grp.avg_completion_pct}%</strong>
                             {grp.assigned_batches_count > 1 && (
-                              <span className="ml-1.5 text-slate-500">
+                              <span className="ml-1.5 text-slate-600">
                                 (Range: {grp.lowest_completion_pct}%–{grp.best_completion_pct}% · Gap {grp.spread_pct}%)
                               </span>
                             )}
                           </div>
                         </div>
                         {grp.batches.length === 0 ? (
-                          <div className="text-[11px] text-slate-500 px-2.5 py-2 bg-[#F6F8FA] rounded-lg">
+                          <div className="text-[11px] text-slate-600 px-2.5 py-2 bg-[#F6F8FA] rounded-lg">
                             No batches linked yet — open Master Plans to assign batches.
                           </div>
                         ) : (
@@ -1991,7 +1991,7 @@ export default function GovernancePage() {
                                     <td className="px-2.5 py-1.5 font-semibold text-[#010440]">
                                       {b.batch_display}
                                       {b.class_label && (
-                                        <span className="ml-1 text-[10px] font-normal text-slate-500">
+                                        <span className="ml-1 text-[10px] font-normal text-slate-600">
                                           ({b.class_label})
                                         </span>
                                       )}
@@ -2001,7 +2001,7 @@ export default function GovernancePage() {
                                         {b.owner_faculty_code ? `${b.owner_faculty_code} — ${b.owner_faculty_name || ""}` : "Shared / Unassigned"}
                                       </div>
                                       {b.teachers_taught.length > 0 && (
-                                        <div className="text-[10px] text-slate-500">
+                                        <div className="text-[10px] text-slate-600">
                                           Taught by: {b.teachers_taught.map((t) => `${t.faculty_code} (${t.sessions_count})`).join(", ")}
                                         </div>
                                       )}
@@ -2021,7 +2021,7 @@ export default function GovernancePage() {
                                     <td className="px-2.5 py-1.5 font-mono">
                                       {b.actual_minutes}m / {b.planned_minutes}m
                                     </td>
-                                    <td className="px-2.5 py-1.5 font-mono text-slate-600">
+                                    <td className="px-2.5 py-1.5 font-mono text-slate-700">
                                       {b.forecast_end_date || b.target_end_date || "—"}
                                     </td>
                                     <td className="px-2.5 py-1.5">
@@ -2071,7 +2071,7 @@ export default function GovernancePage() {
                   penaltyStatusFilter === "ALL" ? "border-[#3B4FBF]" : "border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className="text-[11px] font-medium text-slate-500">Total Entries ({billingMonth})</div>
+                <div className="text-[11px] font-medium text-slate-600">Total Entries ({billingMonth})</div>
                 <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{penaltyEntries.length}</div>
               </button>
               <button
@@ -2083,7 +2083,7 @@ export default function GovernancePage() {
                     : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className={`text-[11px] font-medium ${pendingPenalties.length > 0 ? "text-amber-900" : "text-slate-500"}`}>
+                <div className={`text-[11px] font-medium ${pendingPenalties.length > 0 ? "text-amber-900" : "text-slate-600"}`}>
                   Pending Approval
                 </div>
                 <div className={`mt-1 text-xl font-bold tabular-nums ${pendingPenalties.length > 0 ? "text-amber-950" : "text-[#010440]"}`}>
@@ -2097,11 +2097,11 @@ export default function GovernancePage() {
                   penaltyStatusFilter === "ACTIVE" ? "border-[#3B4FBF]" : "border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className="text-[11px] font-medium text-slate-500">Active Fault Points</div>
+                <div className="text-[11px] font-medium text-slate-600">Active Fault Points</div>
                 <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{activePenaltyPoints}</div>
               </button>
               <div className="p-3 rounded-md border border-slate-200 bg-white">
-                <div className="text-[11px] font-medium text-slate-500">Monthly CL Statements</div>
+                <div className="text-[11px] font-medium text-slate-600">Monthly CL Statements</div>
                 <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">
                   {monthlyLedgers.length}
                   {totalClDeducted > 0 && (
@@ -2241,7 +2241,7 @@ export default function GovernancePage() {
                               : ""}
                           </div>
                         )}
-                        <div className="text-[10px] text-slate-500">
+                        <div className="text-[10px] text-slate-600">
                           Submitted by: <strong>{pe.recorded_by_name || "System Auto"}</strong>
                         </div>
                       </div>
@@ -2290,11 +2290,11 @@ export default function GovernancePage() {
             <div className="card-clean rounded-xl bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>Fault Entries ({filteredPenaltyEntries.length}{filteredPenaltyEntries.length !== penaltyEntries.length ? ` of ${penaltyEntries.length}` : ""})</span>
-                <span className="text-[11px] font-normal text-slate-500">All approved, pending &amp; waived entries</span>
+                <span className="text-[11px] font-normal text-slate-600">All approved, pending &amp; waived entries</span>
               </div>
               <div className="px-4 py-2.5 border-b border-slate-100 bg-white grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs">
                 <div className="col-span-2 sm:flex-1 sm:min-w-[220px] relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
                   <input
                     type="text"
                     aria-label="Search fault entries"
@@ -2336,7 +2336,7 @@ export default function GovernancePage() {
                         <td className="px-3 py-2 font-semibold whitespace-nowrap">{pe.faculty_code} · {pe.faculty_name}</td>
                         <td className="px-3 py-2">
                           <div className="font-medium">{pe.rule_name} ({pe.source})</div>
-                          {pe.reason && <div className="text-[11px] text-slate-500">{pe.reason}</div>}
+                          {pe.reason && <div className="text-[11px] text-slate-600">{pe.reason}</div>}
                           {pe.notice_reference_no && (
                             <div className="text-[10px] font-mono font-semibold text-[#3B4FBF]">
                               Notice: {pe.notice_reference_no}
@@ -2344,7 +2344,7 @@ export default function GovernancePage() {
                             </div>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-[10px] text-slate-600 whitespace-nowrap">
+                        <td className="px-3 py-2 text-[10px] text-slate-700 whitespace-nowrap">
                           <div>By: <strong>{pe.recorded_by_name || "System"}</strong></div>
                           {pe.approved_by_name && (
                             <div className="text-[#4E5A14]">Approved: {pe.approved_by_name}</div>
@@ -2358,7 +2358,7 @@ export default function GovernancePage() {
                                 ? "bg-[#F3F5E4] text-[#4E5A14]"
                                 : pe.status === "PENDING_APPROVAL"
                                   ? "bg-amber-100 text-amber-950"
-                                  : "bg-slate-200 text-slate-600"
+                                  : "bg-slate-200 text-slate-700"
                             }`}
                           >
                             {pe.status}
@@ -2417,7 +2417,7 @@ export default function GovernancePage() {
                               {pe.waive_locked ? (
                                 <span
                                   title={pe.waive_lock_reason || "Month sent to CA. Waive is locked."}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 text-[10px] font-semibold cursor-not-allowed"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-100 text-slate-600 text-[10px] font-semibold cursor-not-allowed"
                                 >
                                   <Lock className="w-3 h-3" />
                                   Locked (CA)
@@ -2438,7 +2438,7 @@ export default function GovernancePage() {
                     ))}
                     {filteredPenaltyEntries.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="px-3 py-6 text-center text-slate-500">
+                        <td colSpan={7} className="px-3 py-6 text-center text-slate-600">
                           {penaltyEntries.length === 0
                             ? `No fault entries recorded for ${billingMonth}.`
                             : "No fault entries match your current search or filter."}
@@ -2463,7 +2463,7 @@ export default function GovernancePage() {
             {/* KPI Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div className="p-3 rounded-md border border-slate-200 bg-white">
-                <div className="text-[11px] font-medium text-slate-500">Leaves Marked</div>
+                <div className="text-[11px] font-medium text-slate-600">Leaves Marked</div>
                 <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{leaves.length}</div>
               </div>
               <div
@@ -2471,7 +2471,7 @@ export default function GovernancePage() {
                   pendingLeaves.length > 0 ? "bg-amber-50/70 border-amber-300" : "bg-white border-slate-200"
                 }`}
               >
-                <div className={`text-[11px] font-medium ${pendingLeaves.length > 0 ? "text-amber-900" : "text-slate-500"}`}>
+                <div className={`text-[11px] font-medium ${pendingLeaves.length > 0 ? "text-amber-900" : "text-slate-600"}`}>
                   Pending Requests
                 </div>
                 <div className={`mt-1 text-xl font-bold tabular-nums ${pendingLeaves.length > 0 ? "text-amber-950" : "text-[#010440]"}`}>
@@ -2483,7 +2483,7 @@ export default function GovernancePage() {
                   uncoveredTeacherSlots.length > 0 ? "bg-rose-50/70 border-rose-300" : "bg-white border-slate-200"
                 }`}
               >
-                <div className={`text-[11px] font-medium ${uncoveredTeacherSlots.length > 0 ? "text-rose-800" : "text-slate-500"}`}>
+                <div className={`text-[11px] font-medium ${uncoveredTeacherSlots.length > 0 ? "text-rose-800" : "text-slate-600"}`}>
                   Slots Need Sub
                 </div>
                 <div className={`mt-1 text-xl font-bold tabular-nums ${uncoveredTeacherSlots.length > 0 ? "text-rose-900" : "text-[#010440]"}`}>
@@ -2499,7 +2499,7 @@ export default function GovernancePage() {
               >
                 <div
                   className={`text-[11px] font-medium ${
-                    uncovered.length + uncoveredStaffLeaves.length > 0 ? "text-rose-800" : "text-slate-500"
+                    uncovered.length + uncoveredStaffLeaves.length > 0 ? "text-rose-800" : "text-slate-600"
                   }`}
                 >
                   Staff Need Cover
@@ -2566,12 +2566,12 @@ export default function GovernancePage() {
                       <span className="font-semibold text-[#010440]">
                         {l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}
                       </span>{" "}
-                      <span className="text-[11px] text-slate-600">
+                      <span className="text-[11px] text-slate-700">
                         ({l.role_snapshot || l.user_role || "TEACHER"}) · {l.leave_type} ·{" "}
                         {l.scope_label || l.leave_scope || "Full Day"}
                         {l.start_time && l.end_time ? ` (${l.start_time}–${l.end_time})` : ""}
                       </span>
-                      {l.reason && <div className="text-[11px] text-slate-600 mt-0.5">Reason: {l.reason}</div>}
+                      {l.reason && <div className="text-[11px] text-slate-700 mt-0.5">Reason: {l.reason}</div>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -2618,7 +2618,7 @@ export default function GovernancePage() {
                             ON LEAVE ({slot.leave_type})
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-600 mt-0.5">
+                        <div className="text-[11px] text-slate-700 mt-0.5">
                           {slot.campus_code} · {slot.building_code || "Bldg"} · Room {slot.room_no} ·{" "}
                           {slot.batch_display}
                           {slot.subject ? ` · ${slot.subject}` : ""}
@@ -2665,7 +2665,7 @@ export default function GovernancePage() {
                             Covered by {slot.substitute_faculty_code} — {slot.substitute_faculty_name}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-600">
+                        <div className="text-[11px] text-slate-700">
                           {slot.campus_code} · Room {slot.room_no} · {slot.batch_display}
                         </div>
                       </div>
@@ -2779,13 +2779,13 @@ export default function GovernancePage() {
                                 ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                                 : l.status === "PENDING"
                                   ? "bg-amber-50 text-amber-800 border border-amber-200"
-                                  : "bg-slate-100 text-slate-600"
+                                  : "bg-slate-100 text-slate-700"
                             }`}
                           >
                             {l.status}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
+                        <div className="text-[11px] text-slate-600 mt-0.5">
                           {l.leave_type} · {l.scope_label || l.leave_scope || "Full Day"}
                           {l.start_time && l.end_time ? ` (${l.start_time}–${l.end_time})` : ""} ·{" "}
                           {l.campus_code || ""}
@@ -2818,17 +2818,17 @@ export default function GovernancePage() {
                           <button
                             type="button"
                             onClick={() => void handleLeaveStatus(l.id, "CANCELLED")}
-                            className="px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
+                            className="px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-[10px] font-semibold"
                           >
                             Cancel
                           </button>
                         )}
-                        <span className="font-mono text-[10px] text-slate-400">{l.source}</span>
+                        <span className="font-mono text-[10px] text-slate-500">{l.source}</span>
                       </div>
                     </div>
                   ))}
                   {leaves.length === 0 && (
-                    <div className="p-6 text-center text-slate-500">No leaves marked for {leaveDate}.</div>
+                    <div className="p-6 text-center text-slate-600">No leaves marked for {leaveDate}.</div>
                   )}
                 </div>
               </div>
@@ -2844,13 +2844,13 @@ export default function GovernancePage() {
                         <div className="font-semibold text-[#010440]">
                           {ov.replacement_floor_user_name} covering {ov.building_code} ({ov.floor_label})
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-slate-600">
                           For {ov.original_floor_user_name} · Assigned by {ov.assigned_by_name}
                         </div>
                       </div>
                     ))}
                     {overrides.length === 0 && (
-                      <div className="p-4 text-center text-slate-500">
+                      <div className="p-4 text-center text-slate-600">
                         No floor overrides active for {leaveDate}.
                       </div>
                     )}
@@ -2869,7 +2869,7 @@ export default function GovernancePage() {
                             {ov.replacement_user_name} covering {ov.campus_code}
                             {ov.building_code ? ` · ${ov.building_code}` : ""} ({ov.role_type})
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-[11px] text-slate-600">
                             For {ov.original_user_name} · By {ov.assigned_by_name}
                           </div>
                         </div>
@@ -2883,7 +2883,7 @@ export default function GovernancePage() {
                       </div>
                     ))}
                     {staffOverrides.length === 0 && (
-                      <div className="p-4 text-center text-slate-500">
+                      <div className="p-4 text-center text-slate-600">
                         No scheduler / building cover active for {leaveDate}.
                       </div>
                     )}
@@ -2905,7 +2905,7 @@ export default function GovernancePage() {
                   complianceFilter === "ALL" ? "border-[#3B4FBF]" : "border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className="text-[11px] font-medium text-slate-500">Total Logs</div>
+                <div className="text-[11px] font-medium text-slate-600">Total Logs</div>
                 <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{complianceLogs.length}</div>
               </button>
               <button
@@ -2915,7 +2915,7 @@ export default function GovernancePage() {
                   complianceFilter === "ON_TIME" ? "border-[#3B4FBF]" : "border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className="text-[11px] font-medium text-slate-500">Early / On Time</div>
+                <div className="text-[11px] font-medium text-slate-600">Early / On Time</div>
                 <div className="mt-1 text-xl font-bold text-[#495113] tabular-nums">{complianceSummary.onTime}</div>
               </button>
               <button
@@ -2927,7 +2927,7 @@ export default function GovernancePage() {
                     : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className={`text-[11px] font-medium ${complianceSummary.late > 0 ? "text-amber-900" : "text-slate-500"}`}>
+                <div className={`text-[11px] font-medium ${complianceSummary.late > 0 ? "text-amber-900" : "text-slate-600"}`}>
                   Late Publish
                 </div>
                 <div className={`mt-1 text-xl font-bold tabular-nums ${complianceSummary.late > 0 ? "text-amber-950" : "text-[#010440]"}`}>
@@ -2943,7 +2943,7 @@ export default function GovernancePage() {
                     : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <div className={`text-[11px] font-medium ${complianceSummary.missed > 0 ? "text-rose-800" : "text-slate-500"}`}>
+                <div className={`text-[11px] font-medium ${complianceSummary.missed > 0 ? "text-rose-800" : "text-slate-600"}`}>
                   Missed Cutoff
                 </div>
                 <div className={`mt-1 text-xl font-bold tabular-nums ${complianceSummary.missed > 0 ? "text-rose-900" : "text-[#010440]"}`}>
@@ -2961,7 +2961,7 @@ export default function GovernancePage() {
               </div>
               <div className="px-4 py-2.5 border-b border-slate-100 bg-white grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs">
                 <div className="col-span-2 sm:flex-1 sm:min-w-[220px] relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
                   <input
                     type="text"
                     aria-label="Search compliance logs"
@@ -3024,13 +3024,13 @@ export default function GovernancePage() {
                                 ? "Exact"
                                 : `+${log.variance_minutes}m Late`}
                         </td>
-                        <td className="px-3 py-2 text-slate-600">{log.details}</td>
+                        <td className="px-3 py-2 text-slate-700">{log.details}</td>
                         <td className="px-3 py-2 font-mono text-[11px]">{log.submitted_at_ist || log.occurred_at}</td>
                       </tr>
                     ))}
                     {filteredComplianceLogs.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                        <td colSpan={7} className="px-3 py-8 text-center text-slate-600">
                           {complianceLogs.length === 0
                             ? "No publish compliance logs recorded yet."
                             : "No compliance logs match your search or filter."}
@@ -3116,7 +3116,7 @@ export default function GovernancePage() {
                       aria-label={`Remove batch row ${idx + 1}`}
                       disabled={assignRows.length <= 1}
                       onClick={() => setAssignRows((prev) => prev.filter((_, i) => i !== idx))}
-                      className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-rose-700 disabled:opacity-40"
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-700 disabled:opacity-40"
                     >
                       ×
                     </button>
@@ -3261,7 +3261,7 @@ export default function GovernancePage() {
               {/* Simple KPI Summary Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                  <div className="text-[10px] font-bold uppercase text-slate-500">Overall</div>
+                  <div className="text-[10px] font-bold uppercase text-slate-600">Overall</div>
                   <div className="tabular-nums font-bold text-base text-[#010440]">{overallPct}%</div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]/60">
@@ -3273,7 +3273,7 @@ export default function GovernancePage() {
                   <div className="tabular-nums font-bold text-base text-[#3B4FBF]">{runningCount}</div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200">
-                  <div className="text-[10px] font-bold uppercase text-slate-500">Pending</div>
+                  <div className="text-[10px] font-bold uppercase text-slate-600">Pending</div>
                   <div className="tabular-nums font-bold text-base text-slate-700">{pendingCount}</div>
                 </div>
               </div>
@@ -3296,7 +3296,7 @@ export default function GovernancePage() {
                       className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
                         topicFilter === k
                           ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
-                          : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
+                          : "bg-white border-slate-200 text-slate-700 hover:border-[#3B4FBF]"
                       }`}
                     >
                       {lbl}
@@ -3322,7 +3322,7 @@ export default function GovernancePage() {
 
               {/* Week-by-Week Lecture Cards */}
               {sortedWeeks.length === 0 ? (
-                <div className="p-6 text-center text-slate-500 border border-slate-200 rounded-lg">
+                <div className="p-6 text-center text-slate-600 border border-slate-200 rounded-lg">
                   No lectures added in this plan yet.
                 </div>
               ) : (
@@ -3356,7 +3356,7 @@ export default function GovernancePage() {
                                 <strong className="text-[#010440]">
                                   {lec.lecture_name || lec.topic_name}
                                 </strong>
-                                <div className="text-[11px] tabular-nums text-slate-500 mt-0.5">
+                                <div className="text-[11px] tabular-nums text-slate-600 mt-0.5">
                                   Planned: {lec.planned_start_date || "—"}
                                   {lec.planned_end_date && lec.planned_end_date !== lec.planned_start_date
                                     ? ` → ${lec.planned_end_date}`
@@ -3371,7 +3371,7 @@ export default function GovernancePage() {
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                       : lPct > 0
                                         ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-                                        : "bg-white border-slate-200 text-slate-500"
+                                        : "bg-white border-slate-200 text-slate-600"
                                   }`}
                                 >
                                   {lDone ? "100% Done" : lPct > 0 ? `${lPct}% Running` : "Pending"}

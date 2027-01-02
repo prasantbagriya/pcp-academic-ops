@@ -58,7 +58,7 @@ export function InfoHint({
         onBlur={() => setOpen(false)}
         aria-label={label}
         aria-expanded={open}
-        className="p-0.5 rounded-full text-slate-400 hover:text-[#3B4FBF] hover:bg-slate-100 focus:text-[#3B4FBF] focus:outline-none border-0 transition-colors inline-flex items-center justify-center"
+        className="p-0.5 rounded-full text-slate-500 hover:text-[#3B4FBF] hover:bg-slate-100 focus:text-[#3B4FBF] focus:outline-none border-0 transition-colors inline-flex items-center justify-center"
       >
         <Info className="w-3.5 h-3.5" strokeWidth={1.85} />
       </button>
@@ -73,7 +73,7 @@ export function InfoHint({
           <span className="block px-3 py-2 border-b border-[#CCD3D9]/50 bg-[#F6F8FA] text-[#010440] text-[11px] font-semibold">
             {title}
           </span>
-          <span className="block px-3 py-2.5 text-[11px] font-normal text-slate-600 leading-relaxed text-pretty normal-case tracking-normal">
+          <span className="block px-3 py-2.5 text-[11px] font-normal text-slate-700 leading-relaxed text-pretty normal-case tracking-normal">
             {text}
           </span>
         </span>

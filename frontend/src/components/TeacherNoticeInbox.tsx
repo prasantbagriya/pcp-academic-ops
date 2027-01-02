@@ -222,7 +222,7 @@ export function TeacherNoticeInbox({
               <FileText className="w-4 h-4 text-[#3B4FBF] shrink-0" />
               <span className="truncate">{heading}</span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+            <p className="text-xs text-slate-600 mt-0.5">{subtitle}</p>
           </div>
           <div className="flex flex-nowrap items-center gap-1.5 text-[11px] font-semibold max-w-full overflow-x-auto ocs-scroll shrink-0">
             <span className="px-2.5 py-1 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[#010440] whitespace-nowrap shrink-0">
@@ -275,7 +275,7 @@ export function TeacherNoticeInbox({
 
             {items.length >= 4 && (
               <div className="relative w-full lg:w-52 shrink-0">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={query}
@@ -307,11 +307,11 @@ export function TeacherNoticeInbox({
       {busy && items.length === 0 ? (
         <LoadingState label="Loading your official notices..." compact />
       ) : items.length === 0 ? (
-        <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500 bg-white">
+        <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-600 bg-white">
           No official notices or disciplinary circulars have been issued to your profile yet.
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="card-clean rounded-xl p-6 text-center text-xs text-slate-500 bg-white">
+        <div className="card-clean rounded-xl p-6 text-center text-xs text-slate-600 bg-white">
           No notices match the selected filter.
         </div>
       ) : (

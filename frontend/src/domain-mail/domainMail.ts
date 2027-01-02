@@ -220,7 +220,7 @@ export function buildSandboxedEmailSrcDoc(html: string, allowRemoteImages: boole
   th, td { border: 1px solid #e2e8f0; padding: 5px 8px; text-align: left; }
 </style>
 </head>
-<body>${safeHtml || "<p style='color:#64748b'>(Empty message body)</p>"}</body>
+<body>${safeHtml || "<p style='color:#475569'>(Empty message body)</p>"}</body>
 </html>`;
 }
 

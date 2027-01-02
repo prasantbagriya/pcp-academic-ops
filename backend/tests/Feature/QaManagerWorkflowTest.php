@@ -433,4 +433,101 @@ final class QaManagerWorkflowTest extends TestCase
             ->assertJsonPath('data.user.role', 'QA_MANAGER')
             ->assertJsonPath('data.user.role_label', 'Q & A Manager (Question Papers)');
     }
+
+    public function test_deep_audit_qa_notice_scope_active_tier_lock_and_staff_ledger_guards(): void
+    {
+        Carbon::setTestNow(Carbon::create(2027, 1, 2, 10, 0, 0, 'Asia/Kolkata'));
+
+        // 1. Academic Head in PARC creates a task for PARC teacher
+        Sanctum::actingAs($this->ahParc);
+        $taskRes = $this->postJson('/api/v1/question-papers', [
+            'faculty_id' => $this->facParc->id,
+            'title' => 'Audit Guard Paper',
+            'due_at' => '2027-01-02T09:00',
+        ])->assertCreated();
+        $taskId = (int) $taskRes->json('data.id');
+
+        // Overdue delay penalty queued (PAPER_DELAY)
+        $this->artisan('papers:flag-overdue')->assertExitCode(0);
+        $task = QuestionPaperTask::query()->findOrFail($taskId);
+        $this->assertNotNull($task->delay_penalty_entry_id);
+
+        // 2. Cross-wing Academic Head (PIRC) CANNOT link or bypass lock via PARC's question_paper_task_id
+        $ahPirc = $this->makeUser('PIRC AH', 'ah.pirc.qa@pcp.local', UserRole::ACADEMIC_HEAD, $this->pirc->id, 'WING_SCOPED');
+        Sanctum::actingAs($ahPirc);
+        $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc->id,
+            'question_paper_task_id' => $taskId,
+            'notice_date' => '2027-01-02',
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Cross-wing attempt',
+            'body_html' => '<p>Should fail.</p>',
+            'apply_fault_points' => false,
+        ])->assertForbidden();
+
+        // 3. AH logs 1 correction (PENDING_APPROVAL PAPER_CORRECTION) -> upgrading pending tier works cleanly
+        Sanctum::actingAs($this->ahParc);
+        $this->postJson("/api/v1/question-papers/{$taskId}/corrections", [
+            'correction_count' => 1,
+            'correction_note' => 'Single typo',
+        ])->assertOk();
+        $this->postJson("/api/v1/question-papers/{$taskId}/corrections", [
+            'correction_count' => 2,
+            'correction_note' => 'Two typos (pending upgrade)',
+        ])->assertOk()
+            ->assertJsonPath('data.correction_penalty.rule_code', 'PAPER_CORRECTION_2');
+
+        // Once approved (ACTIVE by Super Admin), silently changing error tier to 5+ returns 409 Conflict
+        $task->refresh();
+        FacultyPenaltyEntry::query()->whereKey($task->correction_penalty_entry_id)->update(['status' => 'ACTIVE']);
+        $this->postJson("/api/v1/question-papers/{$taskId}/corrections", [
+            'correction_count' => 5,
+            'correction_note' => 'Trying to silently overwrite active tier',
+        ])->assertStatus(409);
+
+        // 4. Issuing an untyped CORRECTION notice links ONLY correction_penalty_entry_id, NOT delay_penalty_entry_id
+        $task->refresh();
+        $noticeRes = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc->id,
+            'question_paper_task_id' => $taskId,
+            'question_paper_notice_type' => 'CORRECTION',
+            'notice_date' => '2027-01-02',
+            'category' => 'COMPLAINT',
+            'severity' => 'WARNING',
+            'title' => 'Correction Notice Scoped',
+            'body_html' => '<p>Correction only.</p>',
+            'apply_fault_points' => false,
+        ])->assertCreated();
+        $noticeId = (int) $noticeRes->json('data.id');
+        $this->assertSame($noticeId, FacultyPenaltyEntry::query()->findOrFail($task->correction_penalty_entry_id)->teacher_notice_id);
+        $this->assertNull(FacultyPenaltyEntry::query()->findOrFail($task->delay_penalty_entry_id)->teacher_notice_id);
+
+        // 5. Verified/cancelled task cannot be edited via PUT
+        $task->update(['status' => 'VERIFIED']);
+        $this->putJson("/api/v1/question-papers/{$taskId}", [
+            'title' => 'Mutate finalized',
+        ])->assertStatus(422);
+
+        // 6. StaffPenaltyLedgerService::generateMonthlyLedgers includes QA_MANAGER
+        \App\Models\StaffPenaltyEntry::query()->create([
+            'recipient_user_id' => $this->qaParc->id,
+            'recipient_role' => UserRole::QA_MANAGER->value,
+            'campus_id' => $this->parc->id,
+            'entry_date' => '2027-01-02',
+            'billing_month' => '2027-01',
+            'rule_code' => 'QA_DELAYED_REVIEW',
+            'rule_name' => 'Delayed Q & A Review',
+            'points' => 2,
+            'quantity' => 1,
+            'total_points' => 2,
+            'source' => 'MANUAL',
+            'status' => 'ACTIVE',
+            'reason' => 'Regression check for QA_MANAGER monthly ledger inclusion.',
+            'recorded_by_user_id' => $this->superAdmin->id,
+        ]);
+        $ledgers = app(\App\Services\StaffPenaltyLedgerService::class)->generateMonthlyLedgers('2027-01', $this->superAdmin, $this->parc->id);
+        $ledgerUserIds = array_map(static fn (array $l): int => (int) ($l['recipient_user_id'] ?? 0), $ledgers);
+        $this->assertContains($this->qaParc->id, $ledgerUserIds);
+    }
 }

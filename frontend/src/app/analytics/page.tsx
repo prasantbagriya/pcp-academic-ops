@@ -327,43 +327,43 @@ export default function AnalyticsPage() {
       {analytics?.wing_break_analysis?.summary && (
         <div className="mb-4 card-clean rounded-xl p-3.5 bg-white grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
           <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
-            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+            <div className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#4B71BF]" /> Live Class Time
             </div>
             <div className="text-base font-semibold text-[#010440] mt-0.5">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_class_minutes)}
             </div>
-            <div className="text-[11px] text-slate-500">Tracked separately</div>
+            <div className="text-[11px] text-slate-600">Tracked separately</div>
           </div>
           <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
-            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+            <div className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#3B4FBF]" /> Cross-Wing Travel
             </div>
             <div className="text-base font-semibold text-[#3B4FBF] mt-0.5">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_cross_wing_transit_minutes ?? 0)}
             </div>
-            <div className="text-[11px] text-slate-500">
+            <div className="text-[11px] text-slate-600">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_lunch_travel_minutes ?? 0)} lunch ·{" "}
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_direct_travel_minutes ?? 0)} direct
             </div>
           </div>
           <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
-            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+            <div className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Total Duty Time
             </div>
             <div className="text-base font-semibold text-[#010440] mt-0.5">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_admin_working_minutes)}
             </div>
-            <div className="text-[11px] text-slate-500">Live class + wing transfers</div>
+            <div className="text-[11px] text-slate-600">Live class + wing transfers</div>
           </div>
           <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
-            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+            <div className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" /> Free Gap
             </div>
             <div className="text-base font-semibold text-[#010440] mt-0.5">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_free_gap_minutes ?? 0)}
             </div>
-            <div className="text-[11px] text-slate-500">
+            <div className="text-[11px] text-slate-600">
               {analytics.wing_break_analysis.summary.multi_wing_faculty_count} multi-wing staff
             </div>
           </div>
@@ -376,13 +376,13 @@ export default function AnalyticsPage() {
             <h2 className="text-sm font-semibold text-[#010440]">
               Campus Execution Attribution Breakdown ({date})
             </h2>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-[11px] text-slate-600">
               Cross-campus recordings attributed to execution campus
             </span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
-              <thead className="bg-[#F6F8FA] text-slate-600 font-medium text-[11px]">
+              <thead className="bg-[#F6F8FA] text-slate-700 font-medium text-[11px]">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Campus</th>
                   <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -462,7 +462,7 @@ export default function AnalyticsPage() {
           {tab === "clashes" && analytics && (
             <div className="overflow-x-auto ocs-scroll">
               <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
-                <thead className="bg-[#F6F8FA] text-slate-600 text-[11px] font-medium">
+                <thead className="bg-[#F6F8FA] text-slate-700 text-[11px] font-medium">
                   <tr>
                     <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
                     <th className="px-3 py-2 whitespace-nowrap">EMP</th>
@@ -520,7 +520,7 @@ export default function AnalyticsPage() {
                   ))}
                   {analytics.clashes.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-500">
+                      <td colSpan={7} className="py-8 text-center text-slate-600">
                         Zero clashes detected on {date}.
                       </td>
                     </tr>
@@ -616,7 +616,7 @@ export default function AnalyticsPage() {
                       <FileSpreadsheet className="w-4 h-4 text-[#3B4FBF]" />
                       {run.source_filename} ({run.target_date})
                     </span>
-                    <span className="font-mono text-slate-600 tabular-nums">
+                    <span className="font-mono text-slate-700 tabular-nums">
                       {run.faculty_sheets_count} sheets · {run.tasks_imported_count} tasks ·{" "}
                       {(run.anomalies || []).length} anomalies
                     </span>
@@ -664,9 +664,9 @@ function KpiCard({
 
   return (
     <div className={`card-clean rounded-xl p-3.5 ${borderClass}`}>
-      <div className="text-[11px] font-medium text-slate-500">{label}</div>
+      <div className="text-[11px] font-medium text-slate-600">{label}</div>
       <div className={`text-xl font-bold mt-1 tabular-nums ${valClass}`}>{value}</div>
-      <div className="text-[11px] text-slate-400 mt-0.5 truncate">{sub}</div>
+      <div className="text-[11px] text-slate-500 mt-0.5 truncate">{sub}</div>
     </div>
   );
 }

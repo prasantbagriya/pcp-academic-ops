@@ -36,7 +36,7 @@ class SupportErrorBoundary extends React.Component<
             <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 font-mono text-rose-800">
               {this.state.message}
             </div>
-            <p className="text-slate-600">
+            <p className="text-slate-700">
               Use the floating <strong>Report Bug</strong> widget on the bottom-right to attach a
               screenshot and notify technical support.
             </p>

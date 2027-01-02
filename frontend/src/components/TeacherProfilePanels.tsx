@@ -179,24 +179,24 @@ export function ProfilePlansPanel({
       {plans.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 tabular-nums">
           <div className="card-clean rounded-xl p-3 bg-white">
-            <div className="text-[11px] font-medium text-slate-500">Active Plans</div>
+            <div className="text-[11px] font-medium text-slate-600">Active Plans</div>
             <div className="text-lg font-bold text-[#010440] mt-0.5">{metrics.activePlans}</div>
-            <div className="text-[10px] text-slate-500">{metrics.totalPlans} total</div>
+            <div className="text-[10px] text-slate-600">{metrics.totalPlans} total</div>
           </div>
           <div className="card-clean rounded-xl p-3 bg-white">
-            <div className="text-[11px] font-medium text-slate-500">Avg Progress</div>
+            <div className="text-[11px] font-medium text-slate-600">Avg Progress</div>
             <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">{metrics.avgPct}%</div>
-            <div className="text-[10px] text-slate-500">Across active plans</div>
+            <div className="text-[10px] text-slate-600">Across active plans</div>
           </div>
           <div className="card-clean rounded-xl p-3 bg-white">
-            <div className="text-[11px] font-medium text-slate-500">Lectures Done</div>
+            <div className="text-[11px] font-medium text-slate-600">Lectures Done</div>
             <div className="text-lg font-bold text-[#495113] mt-0.5">
               {metrics.doneLecs}/{metrics.totalLecs}
             </div>
-            <div className="text-[10px] text-slate-500">Completed lectures</div>
+            <div className="text-[10px] text-slate-600">Completed lectures</div>
           </div>
           <div className="card-clean rounded-xl p-3 bg-white">
-            <div className="text-[11px] font-medium text-slate-500">Flagged Lectures</div>
+            <div className="text-[11px] font-medium text-slate-600">Flagged Lectures</div>
             <div
               className={`text-lg font-bold mt-0.5 ${
                 metrics.flagged > 0 ? "text-rose-700" : "text-[#010440]"
@@ -204,7 +204,7 @@ export function ProfilePlansPanel({
             >
               {metrics.flagged}
             </div>
-            <div className="text-[10px] text-slate-500">Overtime / delayed</div>
+            <div className="text-[10px] text-slate-600">Overtime / delayed</div>
           </div>
         </div>
       )}
@@ -213,7 +213,7 @@ export function ProfilePlansPanel({
         <div className="card-clean rounded-xl p-8 bg-white text-center space-y-2">
           <BookOpenCheck className="w-7 h-7 text-[#3B4FBF] mx-auto opacity-80" />
           <div className="text-sm font-semibold text-[#010440]">No lecture plan assigned yet</div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
+          <p className="text-xs text-slate-600 max-w-md mx-auto">
             {mode === "admin"
               ? "Use 'Manage in DPR' above to create this teacher's Master Lecture Plan and connect it to OCS & EOD tracking."
               : "Once your Academic Head publishes a Master Lecture Plan for your batches, progress will appear here automatically."}
@@ -261,7 +261,7 @@ export function ProfilePlansPanel({
                           ? isDone
                             ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                             : "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
-                          : "bg-slate-100 border-slate-200 text-slate-600"
+                          : "bg-slate-100 border-slate-200 text-slate-700"
                       }`}
                     >
                       {isDone ? "COMPLETE" : p.status}
@@ -270,7 +270,7 @@ export function ProfilePlansPanel({
 
                   <div className="space-y-1 tabular-nums">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-600 font-medium">
+                      <span className="text-slate-700 font-medium">
                         {p.completed_lectures ?? 0}/{p.total_lectures} Lectures Done
                       </span>
                       <span className="font-bold text-[#010440]">{pct}%</span>
@@ -283,7 +283,7 @@ export function ProfilePlansPanel({
                     </div>
                   </div>
 
-                  <div className="text-[11px] text-slate-500 tabular-nums flex flex-wrap gap-x-3 gap-y-0.5">
+                  <div className="text-[11px] text-slate-600 tabular-nums flex flex-wrap gap-x-3 gap-y-0.5">
                     <span>Start: {p.start_date}</span>
                     {p.target_end_date && <span>Target: {p.target_end_date}</span>}
                     {p.forecast_end_date && <span>Forecast: {p.forecast_end_date}</span>}
@@ -296,7 +296,7 @@ export function ProfilePlansPanel({
                       </span>
                       {activeLec.lecture_name || activeLec.topic_name}
                       {(activeLec.completion_pct ?? 0) > 0 && (
-                        <span className="ml-1.5 text-slate-500 tabular-nums">
+                        <span className="ml-1.5 text-slate-600 tabular-nums">
                           ({activeLec.completion_pct}%)
                         </span>
                       )}
@@ -639,13 +639,13 @@ export function ProfileLeavesAndFaultsPanel({
         {loadingLeaves ? (
           <LoadingState label="Loading leave records..." compact />
         ) : leaves.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-500 border border-slate-200/80 rounded-md bg-[#F6F8FA]/60">
+          <div className="p-6 text-center text-xs text-slate-600 border border-slate-200/80 rounded-md bg-[#F6F8FA]/60">
             No leave requests recorded yet.
           </div>
         ) : (
           <div className="overflow-x-auto ocs-scroll rounded-md border border-slate-200">
             <table className="w-full text-xs text-left">
-              <thead className="bg-[#F6F8FA] text-[11px] font-semibold text-slate-600 border-b border-slate-200">
+              <thead className="bg-[#F6F8FA] text-[11px] font-semibold text-slate-700 border-b border-slate-200">
                 <tr>
                   <th className="px-3 py-2">Date</th>
                   <th className="px-3 py-2">Type</th>
@@ -661,7 +661,7 @@ export function ProfileLeavesAndFaultsPanel({
                       {lv.leave_date}
                     </td>
                     <td className="px-3 py-2 font-semibold whitespace-nowrap">{lv.leave_type}</td>
-                    <td className="px-3 py-2 whitespace-nowrap text-slate-600">
+                    <td className="px-3 py-2 whitespace-nowrap text-slate-700">
                       {lv.scope_label}
                       {lv.start_time && lv.end_time ? ` (${lv.start_time}–${lv.end_time})` : ""}
                     </td>
@@ -678,7 +678,7 @@ export function ProfileLeavesAndFaultsPanel({
                         {lv.status}
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-slate-600 max-w-xs">
+                    <td className="px-3 py-2 text-slate-700 max-w-xs">
                       <div className="truncate">{lv.reason || "—"}</div>
                       {lv.decision_note && (
                         <div className="text-[10px] text-[#3B4FBF] truncate">
@@ -741,13 +741,13 @@ export function ProfileLeavesAndFaultsPanel({
             <>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 tabular-nums">
                 <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200">
-                  <div className="text-[11px] text-slate-500 font-medium">Opening Carry-Fwd</div>
+                  <div className="text-[11px] text-slate-600 font-medium">Opening Carry-Fwd</div>
                   <div className="text-base font-bold text-[#010440] mt-0.5">
                     {penalty.opening_carry_forward_points} pt
                   </div>
                 </div>
                 <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200">
-                  <div className="text-[11px] text-slate-500 font-medium">Month Fault Points</div>
+                  <div className="text-[11px] text-slate-600 font-medium">Month Fault Points</div>
                   <div className="text-base font-bold text-[#010440] mt-0.5">
                     {penalty.month_fault_points} pt
                   </div>
@@ -757,12 +757,12 @@ export function ProfileLeavesAndFaultsPanel({
                   <div className="text-base font-bold text-[#010440] mt-0.5">
                     {penalty.gross_points} pt
                   </div>
-                  <div className="text-[10px] text-slate-500">
+                  <div className="text-[10px] text-slate-600">
                     Next carry: {penalty.projected_carry_forward_points} pt
                   </div>
                 </div>
                 <div className="p-3 rounded-md bg-white border border-slate-200">
-                  <div className="text-[11px] text-slate-500 font-medium">Projected CL Cut</div>
+                  <div className="text-[11px] text-slate-600 font-medium">Projected CL Cut</div>
                   <div
                     className={`text-base font-bold mt-0.5 ${
                       penalty.projected_cl_deduction > 0 ? "text-rose-700" : "text-[#495113]"
@@ -770,20 +770,20 @@ export function ProfileLeavesAndFaultsPanel({
                   >
                     {penalty.projected_cl_deduction} CL
                   </div>
-                  <div className="text-[10px] text-slate-500">
+                  <div className="text-[10px] text-slate-600">
                     CA: {penalty.monthly_ledger?.ca_status || "DRAFT"}
                   </div>
                 </div>
               </div>
 
               {penalty.entries.length === 0 ? (
-                <div className="p-5 text-center text-xs text-slate-500 border border-slate-200/80 rounded-md bg-[#F6F8FA]/60">
+                <div className="p-5 text-center text-xs text-slate-600 border border-slate-200/80 rounded-md bg-[#F6F8FA]/60">
                   Clean record — no fault entries for {billingMonth}.
                 </div>
               ) : (
                 <div className="overflow-x-auto ocs-scroll rounded-md border border-slate-200">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-[#F6F8FA] text-[11px] font-semibold text-slate-600 border-b border-slate-200">
+                    <thead className="bg-[#F6F8FA] text-[11px] font-semibold text-slate-700 border-b border-slate-200">
                       <tr>
                         <th className="px-3 py-2">Date</th>
                         <th className="px-3 py-2">Rule / Reason</th>
@@ -801,7 +801,7 @@ export function ProfileLeavesAndFaultsPanel({
                           <td className="px-3 py-2 max-w-sm">
                             <div className="font-semibold text-[#010440]">{entry.rule_name}</div>
                             {entry.reason && (
-                              <div className="text-[10px] text-slate-500 truncate">{entry.reason}</div>
+                              <div className="text-[10px] text-slate-600 truncate">{entry.reason}</div>
                             )}
                           </td>
                           <td className="px-3 py-2 font-mono tabular-nums font-bold text-right text-rose-700">
@@ -813,14 +813,14 @@ export function ProfileLeavesAndFaultsPanel({
                                 entry.status === "ACTIVE"
                                   ? "bg-rose-50 border-rose-200 text-rose-800"
                                   : entry.status === "WAIVED" || entry.status === "REJECTED"
-                                  ? "bg-slate-100 border-slate-200 text-slate-500 line-through"
+                                  ? "bg-slate-100 border-slate-200 text-slate-600 line-through"
                                   : "bg-amber-50 border-amber-200 text-amber-900"
                               }`}
                             >
                               {entry.status}
                             </span>
                           </td>
-                          <td className="px-3 py-2 whitespace-nowrap text-[10px] text-slate-500 font-mono">
+                          <td className="px-3 py-2 whitespace-nowrap text-[10px] text-slate-600 font-mono">
                             {entry.notice_reference_no || entry.source}
                           </td>
                         </tr>
@@ -898,7 +898,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
           <button
             type="button"
             onClick={() => setShowPass((v) => !v)}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#3B4FBF]"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-[#3B4FBF]"
           >
             {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             {showPass ? "Hide" : "Show"}
@@ -975,21 +975,21 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/80">
-              <div className="text-[11px] text-slate-500">Login Email</div>
+              <div className="text-[11px] text-slate-600">Login Email</div>
               <div className="font-semibold text-[#010440] mt-0.5 break-all">{user.email}</div>
             </div>
             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/80">
-              <div className="text-[11px] text-slate-500">Account Role</div>
+              <div className="text-[11px] text-slate-600">Account Role</div>
               <div className="font-semibold text-[#010440] mt-0.5">{user.role_label}</div>
             </div>
             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/80">
-              <div className="text-[11px] text-slate-500">Two-Factor Login OTP</div>
+              <div className="text-[11px] text-slate-600">Two-Factor Login OTP</div>
               <div className="font-semibold text-[#010440] mt-0.5">
                 {user.two_factor_otp_enabled ? "Enabled" : "Disabled"}
               </div>
             </div>
             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/80">
-              <div className="text-[11px] text-slate-500">Assigned Campus</div>
+              <div className="text-[11px] text-slate-600">Assigned Campus</div>
               <div className="font-semibold text-[#010440] mt-0.5">
                 {user.campus ? `${user.campus.code} — ${user.campus.name}` : "All Wings"}
               </div>
@@ -1002,7 +1002,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
             <Headset className="w-4 h-4 text-[#3B4FBF] shrink-0 mt-0.5" />
             <div>
               <div className="font-semibold text-[#010440]">Technical Support / Enquiry</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-600 mt-0.5">
                 Report any schedule mismatch, bug, or share a screenshot directly with Support.
               </div>
             </div>
@@ -1022,7 +1022,7 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
             <Shield className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
             <div>
               <div className="font-semibold text-[#010440]">Account Deletion &amp; Data Privacy</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-600 mt-0.5">
                 Request deactivation/deletion of your login &amp; push tokens, or view our Privacy Policy.
               </div>
             </div>
@@ -1146,7 +1146,7 @@ export function AdminDirectoryNoticesPanel({
       )}
 
       {notices.length === 0 ? (
-        <div className="card-clean rounded-xl p-8 bg-white text-center text-xs text-slate-500">
+        <div className="card-clean rounded-xl p-8 bg-white text-center text-xs text-slate-600">
           No official notices issued for this faculty member yet.
         </div>
       ) : (

@@ -401,7 +401,7 @@ export function FloatingSupportWidget() {
                   Submitted Successfully — Ticket{" "}
                   <span className="font-mono text-[#3B4FBF]">{submitted.ticketCode}</span>
                 </div>
-                <div className="text-slate-600">
+                <div className="text-slate-700">
                   Your screenshot &amp; report have been delivered directly to the Technical Owner.
                 </div>
               </div>
@@ -414,7 +414,7 @@ export function FloatingSupportWidget() {
                 </div>
                 <div>
                   <div className="font-bold text-sm text-[#010440]">{submitted.ownerName}</div>
-                  <div className="text-[11px] text-slate-600 font-mono">
+                  <div className="text-[11px] text-slate-700 font-mono">
                     {submitted.ownerPhone
                       ? `Direct Support: +91 ${submitted.ownerPhone}`
                       : "Support ticket logged successfully."}

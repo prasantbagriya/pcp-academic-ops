@@ -128,7 +128,7 @@ export function AccountDeletionRequestForm() {
       )}
 
       {loading ? (
-        <div className="text-xs text-slate-500">Checking sign-in status...</div>
+        <div className="text-xs text-slate-600">Checking sign-in status...</div>
       ) : !signedInUser ? (
         <div className="space-y-3 text-sm text-slate-700">
           <p>

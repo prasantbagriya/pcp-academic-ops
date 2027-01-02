@@ -329,66 +329,74 @@ final class QuestionPaperTaskService
             ? "Question Paper overdue (not submitted) — \"{$task->title}\" (+{$delayLabel} past deadline)."
             : "Question Paper submitted LATE — \"{$task->title}\" (+{$delayLabel} past deadline).";
 
-        if ($task->delay_penalty_entry_id !== null) {
-            $existing = FacultyPenaltyEntry::query()->find($task->delay_penalty_entry_id);
-            if ($existing !== null) {
-                if ($existing->status === 'PENDING_APPROVAL' && $existing->rule_code !== $rule->code) {
-                    $pts = max(1, (int) $rule->default_points);
-                    $existing->update([
-                        'penalty_rule_id' => $rule->id,
-                        'rule_code' => $rule->code,
-                        'rule_name' => $rule->name,
-                        'points' => $pts,
-                        'total_points' => $pts,
-                        'reason' => $reasonPrefix,
-                    ]);
-                }
-
-                return $existing;
+        return DB::transaction(function () use ($task, $lateMinutes, $actor, $isOverdueNotSubmitted, $rule, $faculty, $delayLabel, $entryDate, $reasonPrefix): ?FacultyPenaltyEntry {
+            $lockedTask = QuestionPaperTask::query()->whereKey($task->id)->lockForUpdate()->first();
+            if ($lockedTask === null || $lockedTask->status === 'CANCELLED') {
+                return null;
             }
-        }
 
-        $pts = max(1, (int) $rule->default_points);
-        $entry = FacultyPenaltyEntry::query()->create([
-            'faculty_id' => $faculty->id,
-            'campus_id' => $task->campus_id ?? $faculty->home_campus_id,
-            'penalty_rule_id' => $rule->id,
-            'entry_date' => $entryDate,
-            'billing_month' => substr($entryDate, 0, 7),
-            'rule_code' => $rule->code,
-            'rule_name' => $rule->name,
-            'points' => $pts,
-            'quantity' => 1,
-            'total_points' => $pts,
-            'source' => 'PAPER_TASK_DELAY',
-            'status' => 'PENDING_APPROVAL',
-            'reason' => $reasonPrefix,
-            'recorded_by_user_id' => $actor->id,
-        ]);
+            if ($lockedTask->delay_penalty_entry_id !== null) {
+                $existing = FacultyPenaltyEntry::query()->find($lockedTask->delay_penalty_entry_id);
+                if ($existing !== null) {
+                    if ($existing->status === 'PENDING_APPROVAL' && $existing->rule_code !== $rule->code) {
+                        $pts = max(1, (int) $rule->default_points);
+                        $existing->update([
+                            'penalty_rule_id' => $rule->id,
+                            'rule_code' => $rule->code,
+                            'rule_name' => $rule->name,
+                            'points' => $pts,
+                            'total_points' => $pts,
+                            'reason' => $reasonPrefix,
+                        ]);
+                    }
 
-        $task->update([
-            'delay_penalty_entry_id' => $entry->id,
-            'overdue_flagged_at' => $task->overdue_flagged_at ?? now(),
-        ]);
+                    return $existing;
+                }
+            }
 
-        $this->notifyAcademicHeads(
-            campusId: (int) ($task->campus_id ?? $faculty->home_campus_id ?? 0),
-            excludeUserId: (int) $actor->id,
-            scheduleDate: $entryDate,
-            eventType: 'PENALTY_PENDING_APPROVAL',
-            eventLabel: $isOverdueNotSubmitted ? 'Paper Overdue' : 'Paper Submitted Late',
-            title: ($isOverdueNotSubmitted ? 'Overdue Paper: ' : 'Late Paper: ')."{$faculty->faculty_code} — {$task->title} (+{$delayLabel})",
-            reason: $reasonPrefix." Queued {$rule->code} (+{$pts} pt) for AH approval.",
-            changes: [
-                ['field' => 'Paper', 'old' => '—', 'new' => $task->title],
-                ['field' => 'Delay', 'old' => 'Due', 'new' => "+{$delayLabel}"],
-                ['field' => 'Rule', 'old' => '—', 'new' => "{$rule->code} (+{$pts} pt)"],
-            ],
-            actor: $actor,
-            targetUrl: '/governance',
-        );
+            $pts = max(1, (int) $rule->default_points);
+            $entry = FacultyPenaltyEntry::query()->create([
+                'faculty_id' => $faculty->id,
+                'campus_id' => $lockedTask->campus_id ?? $faculty->home_campus_id,
+                'penalty_rule_id' => $rule->id,
+                'entry_date' => $entryDate,
+                'billing_month' => substr($entryDate, 0, 7),
+                'rule_code' => $rule->code,
+                'rule_name' => $rule->name,
+                'points' => $pts,
+                'quantity' => 1,
+                'total_points' => $pts,
+                'source' => 'PAPER_TASK_DELAY',
+                'status' => 'PENDING_APPROVAL',
+                'reason' => $reasonPrefix,
+                'recorded_by_user_id' => $actor->id,
+            ]);
 
-        return $entry;
+            $lockedTask->update([
+                'delay_penalty_entry_id' => $entry->id,
+                'overdue_flagged_at' => $lockedTask->overdue_flagged_at ?? now(),
+            ]);
+
+            $this->notifyAcademicHeads(
+                campusId: (int) ($lockedTask->campus_id ?? $faculty->home_campus_id ?? 0),
+                excludeUserId: (int) $actor->id,
+                scheduleDate: $entryDate,
+                eventType: 'PENALTY_PENDING_APPROVAL',
+                eventLabel: $isOverdueNotSubmitted ? 'Paper Overdue' : 'Paper Submitted Late',
+                title: ($isOverdueNotSubmitted ? 'Overdue Paper: ' : 'Late Paper: ')."{$faculty->faculty_code} — {$lockedTask->title} (+{$delayLabel})",
+                reason: $reasonPrefix." Queued {$rule->code} (+{$pts} pt) for AH approval.",
+                changes: [
+                    ['field' => 'Paper', 'old' => '—', 'new' => $lockedTask->title],
+                    ['field' => 'Delay', 'old' => 'Due', 'new' => "+{$delayLabel}"],
+                    ['field' => 'Rule', 'old' => '—', 'new' => "{$rule->code} (+{$pts} pt)"],
+                ],
+                actor: $actor,
+                targetUrl: '/governance',
+                includeQaManagers: false,
+            );
+
+            return $entry;
+        });
     }
 
     /**
@@ -408,12 +416,16 @@ final class QuestionPaperTaskService
         $entryDate = now(self::TZ)->toDateString();
 
         DB::transaction(function () use ($task, $count, $note, $rule, $faculty, $actor, $isDirectAh, $entryDate): void {
-            $corrEntryId = $task->correction_penalty_entry_id;
+            $lockedTask = QuestionPaperTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if ($lockedTask->status === 'CANCELLED') {
+                throw new \InvalidArgumentException('Cannot log corrections on a cancelled question paper task.');
+            }
+            $corrEntryId = $lockedTask->correction_penalty_entry_id;
             if ($rule !== null && $faculty !== null && Schema::hasTable('faculty_penalty_entries')) {
                 $pts = max(1, (int) $rule->default_points);
-                $reason = "Question Paper correction(s) ({$count}) on \"{$task->title}\": ".trim($note);
+                $reason = "Question Paper correction(s) ({$count}) on \"{$lockedTask->title}\": ".trim($note);
 
-                $existing = $corrEntryId !== null ? FacultyPenaltyEntry::query()->find($corrEntryId) : null;
+                $existing = $corrEntryId !== null ? FacultyPenaltyEntry::query()->lockForUpdate()->find($corrEntryId) : null;
                 if ($existing !== null && $existing->status === 'PENDING_APPROVAL') {
                     $existing->update([
                         'penalty_rule_id' => $rule->id,
@@ -424,10 +436,12 @@ final class QuestionPaperTaskService
                         'reason' => $reason,
                         'status' => $isDirectAh ? 'ACTIVE' : 'PENDING_APPROVAL',
                     ]);
+                } elseif ($existing !== null && $existing->status === 'ACTIVE' && $existing->rule_code !== $rule->code) {
+                    throw new \DomainException("An approved fault entry already exists at {$existing->rule_code} (+{$existing->total_points} pt). Waive or adjust it in Governance before changing the error tier.");
                 } elseif ($existing === null) {
                     $created = FacultyPenaltyEntry::query()->create([
                         'faculty_id' => $faculty->id,
-                        'campus_id' => $task->campus_id ?? $faculty->home_campus_id,
+                        'campus_id' => $lockedTask->campus_id ?? $faculty->home_campus_id,
                         'penalty_rule_id' => $rule->id,
                         'entry_date' => $entryDate,
                         'billing_month' => substr($entryDate, 0, 7),
@@ -455,19 +469,19 @@ final class QuestionPaperTaskService
             ];
             if (self::hasQaColumns()) {
                 $taskUpdates['qa_review_history_json'] = $this->appendHistory(
-                    $task,
+                    $lockedTask,
                     'CORRECTION_LOGGED',
-                    (string) ($task->qa_review_status ?: $task->status),
+                    (string) ($lockedTask->qa_review_status ?: $lockedTask->status),
                     $actor,
                     "{$count} correction(s) logged".($rule ? " ({$rule->code})" : '').': '.trim($note),
                 );
             }
-            $task->update($taskUpdates);
+            $lockedTask->update($taskUpdates);
 
             AuditTrail::query()->create([
                 'actor_user_id' => $actor->id,
                 'entity_type' => 'QuestionPaperTask',
-                'entity_id' => $task->id,
+                'entity_id' => $lockedTask->id,
                 'action' => 'PAPER_CORRECTION_LOGGED',
                 'old_values' => null,
                 'new_values' => [
@@ -475,7 +489,7 @@ final class QuestionPaperTaskService
                     'rule_code' => $rule?->code,
                     'correction_note' => trim($note),
                 ],
-                'reason' => "Logged {$count} correction error(s) on question paper \"{$task->title}\".",
+                'reason' => "Logged {$count} correction error(s) on question paper \"{$lockedTask->title}\".",
                 'created_at' => now(),
             ]);
         });
@@ -935,6 +949,15 @@ final class QuestionPaperTaskService
             ->where('is_active', true)
             ->where('id', '!=', $excludeUserId)
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
+            ->where(function ($q): void {
+                $q->whereIn('role', [
+                    UserRole::ADMIN_HEAD->value,
+                    UserRole::ACADEMIC_HEAD->value,
+                    UserRole::QA_MANAGER->value,
+                ])
+                    ->orWhere('is_super_admin', true)
+                    ->orWhere('permissions', 'like', '%qa_paper_manager%');
+            })
             ->get()
             ->filter(function (User $u) use ($campusId): bool {
                 $isQaOrHead = $u->isSuperAdmin()
@@ -972,7 +995,7 @@ final class QuestionPaperTaskService
      * Also links any matching unlinked PAPER_TASK_DELAY / PAPER_CORRECTION penalty entry (when the notice
      * did not create its own NOTICE_LINKED entry) so rejecting the notice clears the fault entry too.
      */
-    public function linkNotice(QuestionPaperTask $task, TeacherNotice $notice, ?User $actor = null): void
+    public function linkNotice(QuestionPaperTask $task, TeacherNotice $notice, ?User $actor = null, ?string $targetScope = null): void
     {
         $updates = ['linked_notice_id' => $notice->id];
         if (self::hasQaColumns()) {
@@ -1016,6 +1039,7 @@ final class QuestionPaperTaskService
         }
         $isCorrectionNoticeRule = PenaltyRule::isPaperCorrectionTierCode($noticeRuleCode);
         $isDelayNoticeRule = in_array($noticeRuleCode, ['PAPER_DELAY', 'PAPER_DELAY_OVER_1D'], true);
+        $normalizedScope = $targetScope !== null ? strtoupper(trim($targetScope)) : null;
 
         $entries = FacultyPenaltyEntry::query()
             ->whereIn('id', $candidateIds)
@@ -1028,9 +1052,10 @@ final class QuestionPaperTaskService
                 && (int) $entry->penalty_rule_id === (int) $notice->penalty_rule_id;
             $familyMatch = ($entry->source === 'PAPER_CORRECTION' && $isCorrectionNoticeRule)
                 || ($entry->source === 'PAPER_TASK_DELAY' && $isDelayNoticeRule);
-            $untypedFallback = $notice->penalty_rule_id === null && $noticeRuleCode === '';
+            $scopeMatch = ($normalizedScope === 'CORRECTION' && $entry->source === 'PAPER_CORRECTION')
+                || ($normalizedScope === 'DELAY' && $entry->source === 'PAPER_TASK_DELAY');
 
-            if ($exactRuleMatch || $familyMatch || $untypedFallback) {
+            if ($exactRuleMatch || $familyMatch || $scopeMatch) {
                 $entry->update(['teacher_notice_id' => $notice->id]);
             }
         }

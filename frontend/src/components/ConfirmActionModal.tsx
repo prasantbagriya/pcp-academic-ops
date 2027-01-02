@@ -322,7 +322,7 @@ function ConfirmActionModalInner({
             }}
             disabled={isBusy}
             aria-label="Close confirmation"
-            className="w-8 h-8 rounded-lg border-0 flex items-center justify-center text-slate-400 hover:text-[#010440] hover:bg-[#F1F4F7] transition-colors disabled:opacity-40"
+            className="w-8 h-8 rounded-lg border-0 flex items-center justify-center text-slate-500 hover:text-[#010440] hover:bg-[#F1F4F7] transition-colors disabled:opacity-40"
           >
             <X className="w-4 h-4" strokeWidth={1.7} />
           </button>
@@ -339,7 +339,7 @@ function ConfirmActionModalInner({
               </div>
             )}
             {safetyNote && (
-              <div className="flex items-start gap-2 rounded-lg bg-[#F6F8FA] px-3 py-2 text-[11px] text-slate-600 leading-relaxed">
+              <div className="flex items-start gap-2 rounded-lg bg-[#F6F8FA] px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#99A637] mt-0.5" strokeWidth={1.6} />
                 <span>{safetyNote}</span>
               </div>

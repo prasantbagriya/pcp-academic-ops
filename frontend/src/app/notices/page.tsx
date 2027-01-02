@@ -74,8 +74,7 @@ export default function NoticesPage() {
     !canAdminView &&
     (user?.role === "FLOOR_INCHARGE" ||
       user?.role === "BUILDING_INCHARGE" ||
-      user?.role === "SCHEDULER" ||
-      user?.role === "QA_MANAGER");
+      user?.role === "SCHEDULER");
   const todayIst = getTodayIstYmd();
 
   const [date, setDate] = useState(() => getTodayIstYmd());
@@ -117,10 +116,32 @@ export default function NoticesPage() {
       const taskId = Number(sp.get("task_id") || 0);
       const templateSlug = sp.get("template_slug") || undefined;
       const penaltyRuleCode = sp.get("penalty_rule_code") || undefined;
+      const rawNoticeScope = (sp.get("paper_notice_scope") || "").toUpperCase();
+      const paperNoticeScope: QuestionPaperNoticePrefill["paperNoticeScope"] =
+        rawNoticeScope === "CORRECTION" || rawNoticeScope === "DELAY"
+          ? rawNoticeScope
+          : undefined;
+      const noticeTitle = sp.get("notice_title") || undefined;
       const paperTitle = sp.get("paper_title") || undefined;
       const paperBatch = sp.get("batch_label") || undefined;
-      const paperCategory = sp.get("paper_category") as QuestionPaperNoticePrefill["category"] | null;
-      const paperSeverity = sp.get("paper_severity") as QuestionPaperNoticePrefill["severity"] | null;
+      const rawCorrCount = Number(sp.get("correction_count") || 0);
+      const correctionCount = Number.isFinite(rawCorrCount) && rawCorrCount > 0 ? Math.min(100, Math.round(rawCorrCount)) : undefined;
+      const correctionNote = sp.get("correction_note") || undefined;
+      const rawLoggedPts = sp.get("already_logged_penalty_points");
+      const alreadyLoggedPenaltyPoints =
+        rawLoggedPts !== null && rawLoggedPts !== "" && Number.isFinite(Number(rawLoggedPts))
+          ? Number(rawLoggedPts)
+          : null;
+      const rawCat = (sp.get("paper_category") || "").toUpperCase();
+      const paperCategory: QuestionPaperNoticePrefill["category"] | undefined =
+        rawCat === "NOTICE" || rawCat === "COMPLAINT" || rawCat === "COMPLIANCE_WARNING" || rawCat === "CUSTOM"
+          ? rawCat
+          : undefined;
+      const rawSev = (sp.get("paper_severity") || "").toUpperCase();
+      const paperSeverity: QuestionPaperNoticePrefill["severity"] | undefined =
+        rawSev === "INFO" || rawSev === "WARNING" || rawSev === "URGENT"
+          ? rawSev
+          : undefined;
       Promise.resolve().then(() => {
         if (
           rParam === "FLOOR_INCHARGE" ||
@@ -139,10 +160,15 @@ export default function NoticesPage() {
             taskId,
             templateSlug,
             penaltyRuleCode,
+            paperNoticeScope,
             batchLabel: paperBatch,
-            title: paperTitle,
-            category: paperCategory || undefined,
-            severity: paperSeverity || undefined,
+            title: noticeTitle,
+            paperTitle: paperTitle || undefined,
+            correctionCount,
+            correctionNote,
+            alreadyLoggedPenaltyPoints,
+            category: paperCategory,
+            severity: paperSeverity,
           });
         }
         setStudioOpen(true);
@@ -564,7 +590,7 @@ export default function NoticesPage() {
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
                   activeTab === "rejected"
                     ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
-                    : "bg-white text-slate-600 border-slate-200"
+                    : "bg-white text-slate-700 border-slate-200"
                 }`}
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
@@ -589,7 +615,7 @@ export default function NoticesPage() {
             <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
               {activeTab !== "templates" && (
                 <div className="relative flex-1 sm:flex-none sm:w-60">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={searchQuery}
@@ -735,16 +761,16 @@ export default function NoticesPage() {
                         </span>
                       )}
                       {tpl.campus?.code && (
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-[10px] font-mono text-slate-600">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-[10px] font-mono text-slate-700">
                           {tpl.campus.code}
                         </span>
                       )}
                     </div>
                     <h3 className="text-xs font-bold text-[#010440] truncate">{tpl.name}</h3>
-                    <div className="text-[11px] text-slate-500 truncate">
+                    <div className="text-[11px] text-slate-600 truncate">
                       Subject: {tpl.default_subject}
                     </div>
-                    <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
+                    <p className="text-[11px] text-slate-700 line-clamp-2 leading-relaxed">
                       {stripHtmlToText(tpl.body_html)}
                     </p>
                   </div>
@@ -790,7 +816,7 @@ export default function NoticesPage() {
         ) : busy && notices.length === 0 ? (
           <LoadingState label="Loading notices..." compact />
         ) : displayedNotices.length === 0 ? (
-          <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500">
+          <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-600">
             {searchQuery.trim()
               ? "No notices match your search query."
               : activeTab === "objections"

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\MonitoringStatus;
+use App\Enums\ScheduleStatus;
 use App\Models\AuditTrail;
 use App\Models\FacultyDprTask;
 use App\Models\FacultyPenaltyEntry;
+use App\Models\MonitoringLog;
 use App\Models\OcsSlot;
 use App\Models\TaskTypeOption;
 use App\Models\TeacherPunctualityFlag;
@@ -152,17 +154,18 @@ final class OcsToDprSyncService
                 if ($actualIn !== null && $actualOut !== null && $actualOut > $actualIn) {
                     $clampedStart = max($actualIn, $schedStart);
                     $clampedEnd = min($actualOut, $schedEnd);
-                    $creditMins = $clampedEnd > $clampedStart
-                        ? ($clampedEnd - $clampedStart)
-                        : min($maxDuration, max(0, $actualOut - $actualIn));
+                    $creditMins = max(0, $clampedEnd - $clampedStart);
                 } elseif ($maxDuration > 0 && $creditMins > $maxDuration) {
                     $creditMins = $maxDuration;
                 }
                 $lateRoomJoin = $actualIn !== null ? max(0, $actualIn - $schedStart) : 0;
                 $effectiveCreditOwner = $log->substitute_faculty_id ?? $task->substitute_faculty_id ?? $newFacultyId;
                 $creditFacultyId = $creditMins > 0 ? $effectiveCreditOwner : null;
-                $arrivedOnTime = ($actualIn !== null && $actualIn <= $schedStart)
-                    ? true
+                $effectiveArrival = $log->teacher_arrived_at
+                    ? $this->clashService->toMinutes((string) $log->teacher_arrived_at)
+                    : $actualIn;
+                $arrivedOnTime = $effectiveArrival !== null
+                    ? $effectiveArrival <= $schedStart
                     : (bool) $log->teacher_arrived_on_time;
             }
 
@@ -246,19 +249,15 @@ final class OcsToDprSyncService
             reason: "Auto-waived after Admin cancelled started class: {$reason}",
             actor: $actor,
         );
-        if ($task->faculty_id !== null) {
-            TeacherPunctualityFlag::query()
-                ->where('faculty_id', (int) $task->faculty_id)
-                ->whereIn('flag_scope', ['SINGLE_LATE', 'LUNCH_LATE'])
-                ->where('trigger_mode', 'AUTO_DETECTED')
-                ->where('status', 'OPEN')
-                ->tap(fn ($q) => DateFilter::eq($q, 'flag_date', $taskDate))
-                ->update([
-                    'status' => 'DISMISSED',
-                    'resolution_note' => mb_substr("Auto-dismissed after Admin cancelled class: {$reason}", 0, 250),
-                    'resolved_by_user_id' => $actor->id,
-                    'resolved_at' => now(),
-                ]);
+        $effectiveFacultyId = $log?->substitute_faculty_id ?? $task->substitute_faculty_id ?? $task->faculty_id;
+        if ($effectiveFacultyId !== null) {
+            $this->dismissAutoLateFlagsIfNoOtherLateClass(
+                facultyId: (int) $effectiveFacultyId,
+                excludedTaskId: (int) $task->id,
+                taskDate: $taskDate,
+                reason: "Auto-dismissed after Admin cancelled class: {$reason}",
+                actor: $actor,
+            );
         }
 
         app(DspTrackingEngineService::class)->syncFromMonitoringLog($task->fresh());
@@ -273,20 +272,65 @@ final class OcsToDprSyncService
     ): void {
         $this->waiveTaskAutoLatePenalties($taskId, $facultyId, $reason, $actor);
 
-        if (Schema::hasTable('teacher_punctuality_flags')) {
-            TeacherPunctualityFlag::query()
-                ->where('faculty_id', $facultyId)
-                ->whereIn('flag_scope', ['SINGLE_LATE', 'LUNCH_LATE'])
-                ->where('trigger_mode', 'AUTO_DETECTED')
-                ->where('status', 'OPEN')
-                ->tap(fn ($q) => DateFilter::eq($q, 'flag_date', $taskDate))
-                ->update([
-                    'status' => 'DISMISSED',
-                    'resolution_note' => mb_substr($reason, 0, 250),
-                    'resolved_by_user_id' => $actor->id,
-                    'resolved_at' => now(),
-                ]);
+        $this->dismissAutoLateFlagsIfNoOtherLateClass(
+            facultyId: $facultyId,
+            excludedTaskId: $taskId,
+            taskDate: $taskDate,
+            reason: $reason,
+            actor: $actor,
+        );
+    }
+
+    private function dismissAutoLateFlagsIfNoOtherLateClass(
+        int $facultyId,
+        int $excludedTaskId,
+        string $taskDate,
+        string $reason,
+        User $actor,
+    ): void {
+        if (! Schema::hasTable('teacher_punctuality_flags')) {
+            return;
         }
+
+        // Preserve open day-level late flags if this teacher still has another non-cancelled late class today.
+        $hasOtherLateClass = MonitoringLog::query()
+            ->where('status', MonitoringStatus::HELD->value)
+            ->where('late_room_join_minutes', '>', 0)
+            ->where('dpr_task_id', '!=', $excludedTaskId)
+            ->whereHas('dprTask', function ($q) use ($taskDate, $facultyId): void {
+                $q->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                    ->tap(fn ($dq) => DateFilter::eq($dq, 'schedule_date', $taskDate))
+                    ->where(function ($fq) use ($facultyId): void {
+                        $fq->where('faculty_id', $facultyId)
+                            ->orWhere('substitute_faculty_id', $facultyId);
+                    });
+            })
+            ->where(function ($q) use ($facultyId): void {
+                $q->where('credit_faculty_id', $facultyId)
+                    ->orWhere('substitute_faculty_id', $facultyId)
+                    ->orWhere(function ($oq) use ($facultyId): void {
+                        $oq->whereNull('substitute_faculty_id')
+                            ->whereHas('dprTask', fn ($tq) => $tq->where('faculty_id', $facultyId));
+                    });
+            })
+            ->exists();
+
+        if ($hasOtherLateClass) {
+            return;
+        }
+
+        TeacherPunctualityFlag::query()
+            ->where('faculty_id', $facultyId)
+            ->whereIn('flag_scope', ['SINGLE_LATE', 'LUNCH_LATE'])
+            ->where('trigger_mode', 'AUTO_DETECTED')
+            ->where('status', 'OPEN')
+            ->tap(fn ($q) => DateFilter::eq($q, 'flag_date', $taskDate))
+            ->update([
+                'status' => 'DISMISSED',
+                'resolution_note' => mb_substr($reason, 0, 250),
+                'resolved_by_user_id' => $actor->id,
+                'resolved_at' => now(),
+            ]);
     }
 
     private function waiveTaskAutoLatePenalties(

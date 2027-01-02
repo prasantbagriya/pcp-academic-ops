@@ -554,7 +554,7 @@ export default function AcademicCalendarPage() {
             </p>
             <p className="text-xl font-bold text-[#010440] tabular-nums mt-1">
               {sum?.net_working_days ?? 0}d
-              <span className="text-xs font-medium text-slate-500 ml-1">
+              <span className="text-xs font-medium text-slate-600 ml-1">
                 / {sum?.total_calendar_days ?? 0}d
               </span>
             </p>
@@ -565,7 +565,7 @@ export default function AcademicCalendarPage() {
             </p>
             <p className="text-xl font-bold text-amber-800 tabular-nums mt-1">
               {sum?.total_holiday_days ?? 0}d
-              <span className="text-[11px] font-normal text-slate-500 ml-1.5">
+              <span className="text-[11px] font-normal text-slate-600 ml-1.5">
                 + {sum?.sunday_off_days ?? 0} Sun off ({sum?.sunday_duty_count ?? 0} duty)
               </span>
             </p>
@@ -576,7 +576,7 @@ export default function AcademicCalendarPage() {
             </p>
             <p className="text-xl font-bold text-[#3B4FBF] tabular-nums mt-1">
               {sum?.exam_days_count ?? 0}
-              <span className="text-xs font-medium text-slate-500 ml-1">
+              <span className="text-xs font-medium text-slate-600 ml-1">
                 exam · {sum?.event_days_count ?? 0} event
               </span>
             </p>
@@ -587,7 +587,7 @@ export default function AcademicCalendarPage() {
             </p>
             <p className="text-xl font-bold text-[#010440] tabular-nums mt-1">
               {sum?.total_personal_leave_days ?? 0}d
-              <span className="text-[11px] font-normal text-slate-500 ml-1.5">
+              <span className="text-[11px] font-normal text-slate-600 ml-1.5">
                 ({sum?.people_with_leaves_count ?? 0} staff · {sum?.pending_leave_requests ?? 0} pend)
               </span>
             </p>
@@ -652,7 +652,7 @@ export default function AcademicCalendarPage() {
                   onChange={(e) => setDateFrom(e.target.value)}
                   className="px-2 py-1.5 border border-slate-200 rounded-lg font-mono text-[11px] bg-white"
                 />
-                <span className="text-slate-400">to</span>
+                <span className="text-slate-500">to</span>
                 <input
                   type="date"
                   value={dateTo}
@@ -690,7 +690,7 @@ export default function AcademicCalendarPage() {
                     </option>
                   ))}
                 </select>
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={includeArchived}
@@ -717,7 +717,7 @@ export default function AcademicCalendarPage() {
                   <CalendarDays className="w-3.5 h-3.5" />
                   {monthInfo.label} — Visual Schedule Calendar
                 </span>
-                <span className="text-[11px] font-normal text-slate-500">
+                <span className="text-[11px] font-normal text-slate-600">
                   {canManage ? "Click any date cell to add a holiday / exam day" : "Read-only calendar view"}
                 </span>
               </div>
@@ -801,7 +801,7 @@ export default function AcademicCalendarPage() {
                                   );
                                 })}
                                 {cell.items.length > 3 && (
-                                  <span className="text-[9px] text-slate-500 font-semibold">
+                                  <span className="text-[9px] text-slate-600 font-semibold">
                                     +{cell.items.length - 3} more
                                   </span>
                                 )}
@@ -830,7 +830,7 @@ export default function AcademicCalendarPage() {
                 </button>
               </div>
               {days.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
+                <div className="p-6 text-center text-xs text-slate-600">
                   No holidays or exam days declared for this month. Use &ldquo;Load Fixed Holidays&rdquo; or &ldquo;Add Holiday / Exam Day&rdquo;.
                 </div>
               ) : (
@@ -850,7 +850,7 @@ export default function AcademicCalendarPage() {
                               {d.day_type}
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-700">
                             <span>{d.campus_code}</span>
                             <span>· {d.applies_to}</span>
                             <span>· {d.is_half_day ? "Half Day (0.5d)" : `${d.day_weight}d`}</span>
@@ -917,10 +917,10 @@ export default function AcademicCalendarPage() {
                               <td className="px-3 py-2 min-w-[200px]">
                                 <div className="font-semibold text-[#010440]">{d.title}</div>
                                 {d.description && (
-                                  <div className="text-[10px] text-slate-500 mt-0.5">{d.description}</div>
+                                  <div className="text-[10px] text-slate-600 mt-0.5">{d.description}</div>
                                 )}
                               </td>
-                              <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-600">{d.applies_to}</td>
+                              <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-700">{d.applies_to}</td>
                               <td className="px-3 py-2 whitespace-nowrap tabular-nums font-semibold">
                                 {d.is_half_day ? "0.5d (Half)" : `${d.day_weight}d`}
                               </td>
@@ -930,7 +930,7 @@ export default function AcademicCalendarPage() {
                                     <Lock className="w-3 h-3" /> Locked
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600">
                                     <Unlock className="w-3 h-3" /> Open
                                   </span>
                                 )}
@@ -941,7 +941,7 @@ export default function AcademicCalendarPage() {
                               <td className="px-3 py-2 whitespace-nowrap">
                                 <span
                                   className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
-                                    d.is_active ? "bg-[#F3F5E4] text-[#4E5A14]" : "bg-slate-200 text-slate-600"
+                                    d.is_active ? "bg-[#F3F5E4] text-[#4E5A14]" : "bg-slate-200 text-slate-700"
                                   }`}
                                 >
                                   {d.is_active ? "ACTIVE" : "ARCHIVED"}
@@ -977,7 +977,7 @@ export default function AcademicCalendarPage() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <span className="text-[10px] text-slate-400">Global / Read-only</span>
+                                    <span className="text-[10px] text-slate-500">Global / Read-only</span>
                                   )}
                                 </td>
                               )}
@@ -1000,7 +1000,7 @@ export default function AcademicCalendarPage() {
                   <div key={w.campus_id} className="card-clean rounded-xl bg-white p-3.5 text-xs space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-[#010440]">{w.campus_code}</span>
-                      <span className="text-[10px] text-slate-500 truncate ml-2">{w.campus_name}</span>
+                      <span className="text-[10px] text-slate-600 truncate ml-2">{w.campus_name}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums text-[11px]">
                       <div>
@@ -1054,7 +1054,7 @@ export default function AcademicCalendarPage() {
                 </div>
               </div>
               {filteredPeople.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
+                <div className="p-6 text-center text-xs text-slate-600">
                   No staff or leave records found for the selected period.
                 </div>
               ) : (
@@ -1081,27 +1081,27 @@ export default function AcademicCalendarPage() {
                         <tr key={p.person_key} className="hover:bg-[#F6F8FA]/60">
                           <td className="px-3 py-2 whitespace-nowrap">
                             <div className="font-semibold text-[#010440]">{p.name}</div>
-                            <div className="text-[10px] font-mono text-slate-500">{p.code}</div>
+                            <div className="text-[10px] font-mono text-slate-600">{p.code}</div>
                           </td>
-                          <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-600">
+                          <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-700">
                             {p.role_label} · <span className="font-semibold text-[#4B71BF]">{p.campus_code}</span>
                           </td>
                           <td className="px-3 py-2 text-right font-semibold text-amber-800">{p.wing_holiday_days}d</td>
                           <td className="px-3 py-2 text-right font-bold text-[#010440]">{p.approved_leave_days}d</td>
-                          <td className="px-3 py-2 text-right text-[11px] text-slate-600">
+                          <td className="px-3 py-2 text-right text-[11px] text-slate-700">
                             {p.cl_days} / {p.sl_days} / {p.el_days} / {p.od_days}
                           </td>
-                          <td className="px-3 py-2 text-right text-slate-600">{p.half_days_count}</td>
+                          <td className="px-3 py-2 text-right text-slate-700">{p.half_days_count}</td>
                           <td className="px-3 py-2 text-right text-amber-700">{p.pending_leave_days}d</td>
                           <td className="px-3 py-2 text-right font-bold text-rose-700">{p.total_days_off}d</td>
-                          <td className="px-3 py-2 text-right text-slate-600">{p.sunday_off_days ?? 0}</td>
+                          <td className="px-3 py-2 text-right text-slate-700">{p.sunday_off_days ?? 0}</td>
                           <td className="px-3 py-2 text-right font-bold text-[#3B4FBF]">
                             {(p.sunday_duty_days ?? 0) > 0
                               ? `${p.sunday_duty_days}d (${Math.round(((p.sunday_duty_minutes ?? 0) / 60) * 10) / 10}h)`
                               : "—"}
                           </td>
                           <td className="px-3 py-2 text-right font-bold text-[#4E5A14]">{p.net_working_days}d</td>
-                          <td className="px-3 py-2 text-[10px] text-slate-600 max-w-[240px]">
+                          <td className="px-3 py-2 text-[10px] text-slate-700 max-w-[240px]">
                             {p.leave_dates.length > 0 ? p.leave_dates.join(", ") : "—"}
                           </td>
                         </tr>
@@ -1118,12 +1118,12 @@ export default function AcademicCalendarPage() {
                 <span>
                   Sunday Duty Log — Faculty Called on Weekly Off ({report?.sunday_duty_records?.length ?? 0})
                 </span>
-                <span className="text-[11px] font-normal text-slate-500 tabular-nums">
+                <span className="text-[11px] font-normal text-slate-600 tabular-nums">
                   {sum?.sunday_off_days ?? 0} Sunday off(s) · {sum?.sunday_duty_hours ?? 0}h duty logged
                 </span>
               </div>
               {(report?.sunday_duty_records?.length ?? 0) === 0 ? (
-                <div className="p-5 text-center text-xs text-slate-500">
+                <div className="p-5 text-center text-xs text-slate-600">
                   No faculty were called for Sunday duty in this date range.
                 </div>
               ) : (
@@ -1157,7 +1157,7 @@ export default function AcademicCalendarPage() {
                             {sd.duty_hours}h ({sd.duty_minutes}m)
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap text-[11px]">{sd.task_types}</td>
-                          <td className="px-3 py-2 text-[11px] text-slate-600">{sd.override_note}</td>
+                          <td className="px-3 py-2 text-[11px] text-slate-700">{sd.override_note}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1198,7 +1198,7 @@ export default function AcademicCalendarPage() {
                             )}
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap font-semibold text-[#010440]">
-                            {lv.name} <span className="text-[10px] font-mono text-slate-500">({lv.code})</span>
+                            {lv.name} <span className="text-[10px] font-mono text-slate-600">({lv.code})</span>
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap text-[#4B71BF] font-semibold">{lv.campus_code}</td>
                           <td className="px-3 py-2 whitespace-nowrap text-[11px]">
@@ -1218,10 +1218,10 @@ export default function AcademicCalendarPage() {
                               {lv.status}
                             </span>
                           </td>
-                          <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-600">
+                          <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-700">
                             {lv.replacement_name || "—"}
                           </td>
-                          <td className="px-3 py-2 text-[11px] text-slate-600 max-w-[260px]">{lv.reason || "—"}</td>
+                          <td className="px-3 py-2 text-[11px] text-slate-700 max-w-[260px]">{lv.reason || "—"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1361,7 +1361,7 @@ export default function AcademicCalendarPage() {
               />
               <span>
                 <strong className="text-[#010440]">Half Day (0.5 day weight)</strong>
-                <span className="block text-[10px] text-slate-500">
+                <span className="block text-[10px] text-slate-600">
                   Counts as 0.5 day in holiday/leave totals and allows partial scheduling.
                 </span>
               </span>
@@ -1375,7 +1375,7 @@ export default function AcademicCalendarPage() {
               />
               <span>
                 <strong className="text-[#010440]">Lock Schedule on this Holiday</strong>
-                <span className="block text-[10px] text-slate-500">
+                <span className="block text-[10px] text-slate-600">
                   Existing OCS slots are never deleted — only new adds, edits, and removals are blocked until unlocked or overridden.
                 </span>
               </span>

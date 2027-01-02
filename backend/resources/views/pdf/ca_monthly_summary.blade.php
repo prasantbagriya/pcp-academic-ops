@@ -77,13 +77,13 @@
                         <td>
                             {{ $row['ca_remarks'] ?? ($row['custom_ah_note'] ?? '—') }}
                             @if(!empty($row['ca_reviewed_by_name']))
-                                <br /><span style="color: #64748b;">({{ $row['ca_reviewed_by_name'] }})</span>
+                                <br /><span style="color: #334155;">({{ $row['ca_reviewed_by_name'] }})</span>
                             @endif
                         </td>
                     @endif
                 </tr>
             @empty
-                <tr><td colspan="10" style="text-align: center; color: #64748b;">No statements available for {{ $overview['billing_month'] }}.</td></tr>
+                <tr><td colspan="10" style="text-align: center; color: #334155;">No statements available for {{ $overview['billing_month'] }}.</td></tr>
             @endforelse
         </tbody>
     </table>

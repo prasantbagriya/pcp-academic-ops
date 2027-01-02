@@ -748,7 +748,7 @@ export function AppShell({
                 <div className="text-[13px] font-semibold tracking-[-0.01em] text-[#010440] truncate">
                   PCP Ops
                 </div>
-                <div className="text-[11px] text-slate-400 truncate">
+                <div className="text-[11px] text-slate-500 truncate">
                   Prince Eduhub
                 </div>
               </div>
@@ -760,7 +760,7 @@ export function AppShell({
               type="button"
               onClick={() => setMobileNavOpen(false)}
               aria-label="Close navigation menu"
-              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 text-slate-500 hover:text-[#010440] hover:bg-[#F1F4F7] btn-tactile"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 text-slate-600 hover:text-[#010440] hover:bg-[#F1F4F7] btn-tactile"
             >
               <X className="w-4 h-4" strokeWidth={1.6} />
             </button>
@@ -771,7 +771,7 @@ export function AppShell({
                 onClick={() => setCollapsed(true)}
                 title="Collapse sidebar"
                 aria-label="Collapse sidebar"
-                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border-0 text-slate-400 hover:text-[#010440] hover:bg-[#F1F4F7] btn-tactile"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border-0 text-slate-500 hover:text-[#010440] hover:bg-[#F1F4F7] btn-tactile"
               >
                 <ChevronLeft className="w-4 h-4" strokeWidth={1.6} />
               </button>
@@ -787,7 +787,7 @@ export function AppShell({
                 onClick={() => setCollapsed(false)}
                 title="Expand sidebar"
                 aria-label="Expand sidebar"
-                className="w-9 h-9 inline-flex items-center justify-center rounded-lg border-0 text-slate-400 hover:text-[#010440] hover:bg-[#F1F4F7] btn-tactile"
+                className="w-9 h-9 inline-flex items-center justify-center rounded-lg border-0 text-slate-500 hover:text-[#010440] hover:bg-[#F1F4F7] btn-tactile"
               >
                 <ChevronRight className="w-4 h-4" strokeWidth={1.6} />
               </button>
@@ -796,7 +796,7 @@ export function AppShell({
           {groups.map((grp) => (
             <div key={grp}>
               {!isSlim && (
-                <div className="px-2.5 mb-1.5 text-[10.5px] font-medium tracking-[0.02em] text-slate-400">
+                <div className="px-2.5 mb-1.5 text-[10.5px] font-medium tracking-[0.02em] text-slate-500">
                   {grp}
                 </div>
               )}
@@ -820,13 +820,13 @@ export function AppShell({
                         } rounded-lg text-[13px] border-0 btn-tactile ${
                           active
                             ? "bg-[#3B4FBF]/[0.09] text-[#010440] font-semibold"
-                            : "text-slate-600 font-medium hover:text-[#010440] hover:bg-[#F1F4F7]/80"
+                            : "text-slate-700 font-medium hover:text-[#010440] hover:bg-[#F1F4F7]/80"
                         }`}
                       >
                         {active && !isSlim && (
                           <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[#3B4FBF]" />
                         )}
-                        <span className={active ? "text-[#3B4FBF]" : "text-slate-400"}>
+                        <span className={active ? "text-[#3B4FBF]" : "text-slate-500"}>
                           {item.icon}
                         </span>
                         {!isSlim && <span className="truncate">{item.label}</span>}
@@ -850,7 +850,7 @@ export function AppShell({
                 className={`w-10 h-10 inline-flex items-center justify-center rounded-xl border-0 btn-tactile overflow-hidden ${
                   pathname === "/profile"
                     ? "bg-[#3B4FBF]/[0.12] text-[#3B4FBF]"
-                    : "bg-[#F6F8FA] hover:bg-[#F1F4F7] text-slate-600"
+                    : "bg-[#F6F8FA] hover:bg-[#F1F4F7] text-slate-700"
                 }`}
               >
                 {user.avatar_url ? (
@@ -866,7 +866,7 @@ export function AppShell({
                 onClick={handleLogout}
                 title="Sign Out"
                 aria-label="Sign Out"
-                className="w-10 h-10 inline-flex items-center justify-center rounded-xl border-0 bg-transparent text-slate-500 hover:text-rose-600 hover:bg-rose-50 btn-tactile disabled:opacity-50"
+                className="w-10 h-10 inline-flex items-center justify-center rounded-xl border-0 bg-transparent text-slate-600 hover:text-rose-600 hover:bg-rose-50 btn-tactile disabled:opacity-50"
               >
                 <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.6} />
               </button>
@@ -905,7 +905,7 @@ export function AppShell({
                     {user.name}
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                    <span className="text-[11px] text-slate-500 truncate">
+                    <span className="text-[11px] text-slate-600 truncate">
                       {user.role_label}
                     </span>
                     {user.campus && (
@@ -923,7 +923,7 @@ export function AppShell({
                 onClick={handleLogout}
                 title="Sign Out"
                 aria-label="Sign Out"
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-transparent border-0 text-slate-500 hover:text-rose-600 hover:bg-rose-50/70 btn-tactile text-xs font-medium disabled:opacity-50"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-transparent border-0 text-slate-600 hover:text-rose-600 hover:bg-rose-50/70 btn-tactile text-xs font-medium disabled:opacity-50"
               >
                 <LogOut className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
                 <span>{loggingOut ? "Signing out" : "Sign out"}</span>
@@ -990,7 +990,7 @@ export function AppShell({
                   {title}
                 </h1>
                 {subtitle && (
-                  <p className="text-xs text-slate-500 truncate hidden md:block text-pretty mt-0.5">{subtitle}</p>
+                  <p className="text-xs text-slate-600 truncate hidden md:block text-pretty mt-0.5">{subtitle}</p>
                 )}
               </div>
             </div>
@@ -1001,11 +1001,11 @@ export function AppShell({
                   type="button"
                   onClick={() => setCmdOpen(true)}
                   aria-label="Quick jump faculty"
-                  className="inline-flex items-center justify-center gap-2 min-w-[36px] h-9 px-3 rounded-lg bg-[#F6F8FA] hover:bg-[#F1F4F7] border border-[#CCD3D9]/55 text-xs text-slate-500 hover:text-[#010440] btn-tactile"
+                  className="inline-flex items-center justify-center gap-2 min-w-[36px] h-9 px-3 rounded-lg bg-[#F6F8FA] hover:bg-[#F1F4F7] border border-[#CCD3D9]/55 text-xs text-slate-600 hover:text-[#010440] btn-tactile"
                 >
-                  <Search className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.7} />
+                  <Search className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.7} />
                   <span className="hidden sm:inline">Search faculty</span>
-                  <kbd className="hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono bg-white rounded-md text-slate-400">
+                  <kbd className="hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono bg-white rounded-md text-slate-500">
                     <Command className="w-2.5 h-2.5" strokeWidth={1.6} />K
                   </kbd>
                 </button>
@@ -1022,9 +1022,9 @@ export function AppShell({
                   void loadNotifications({ markSeen: true });
                 }}
                 aria-label="Notifications & Change Audit"
-                className="relative inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg bg-transparent hover:bg-[#F1F4F7] border-0 text-xs font-medium text-slate-600 hover:text-[#010440] btn-tactile"
+                className="relative inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg bg-transparent hover:bg-[#F1F4F7] border-0 text-xs font-medium text-slate-700 hover:text-[#010440] btn-tactile"
               >
-                <Bell className="w-4 h-4 text-slate-500" strokeWidth={1.6} />
+                <Bell className="w-4 h-4 text-slate-600" strokeWidth={1.6} />
                 {unreadNotifCount > 0 && (
                   <span className="px-1.5 min-w-[18px] h-[18px] inline-flex items-center justify-center rounded-full bg-[#3B4FBF] text-white font-mono text-[10px] font-semibold tabular-nums">
                     {unreadNotifCount}
@@ -1103,7 +1103,7 @@ export function AppShell({
                 className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl border-0 text-[10px] leading-tight btn-tactile ${
                   active
                     ? "bg-[#3B4FBF]/[0.1] text-[#3B4FBF] font-semibold"
-                    : "text-slate-500 font-medium hover:bg-[#F1F4F7]"
+                    : "text-slate-600 font-medium hover:bg-[#F1F4F7]"
                 }`}
               >
                 <span>{item.icon}</span>
@@ -1142,7 +1142,7 @@ export function AppShell({
                 type="button"
                 aria-label="Close notifications panel"
                 onClick={() => setNotifOpen(false)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 hover:bg-[#F1F4F7] bg-transparent text-slate-500 hover:text-[#010440] btn-tactile"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 hover:bg-[#F1F4F7] bg-transparent text-slate-600 hover:text-[#010440] btn-tactile"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1183,7 +1183,7 @@ export function AppShell({
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#CCD3D9]/65 text-xs font-medium text-[#010440] btn-tactile"
                 >
                   {soundMuted ? (
-                    <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                    <VolumeX className="w-3.5 h-3.5 text-slate-500" />
                   ) : (
                     <Volume2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
                   )}
@@ -1207,7 +1207,7 @@ export function AppShell({
                   type="button"
                   disabled={notifClearingAll}
                   onClick={() => void clearAllNotifications()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border-0 bg-transparent hover:bg-rose-50 text-xs font-medium text-slate-500 hover:text-rose-600 btn-tactile disabled:opacity-50"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border-0 bg-transparent hover:bg-rose-50 text-xs font-medium text-slate-600 hover:text-rose-600 btn-tactile disabled:opacity-50"
                 >
                   <X className="w-3.5 h-3.5" />
                   {notifClearingAll ? "Clearing..." : `Clear (${notifLogs.length})`}
@@ -1232,7 +1232,7 @@ export function AppShell({
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-600 text-pretty">{notifPubStatus.auto_stage_reason}</p>
+                  <p className="text-[11px] text-slate-700 text-pretty">{notifPubStatus.auto_stage_reason}</p>
                   {notifPubStatus.unpublished_changes_count > 0 && (
                     <div className="text-[11px] font-semibold text-amber-900">
                       {notifPubStatus.unpublished_changes_count} unpublished schedule change(s) pending.
@@ -1269,7 +1269,7 @@ export function AppShell({
                             })
                           : pub.stage}
                       </span>
-                      <span className="font-mono text-slate-500 tabular-nums">
+                      <span className="font-mono text-slate-600 tabular-nums">
                         {pub.schedule_date} ({pub.slots_count} slots · {pub.notified_teachers_count} alerts)
                       </span>
                     </div>
@@ -1278,7 +1278,7 @@ export function AppShell({
               )}
 
               {notifLoading ? (
-                <div className="py-10 text-center text-xs text-slate-500">
+                <div className="py-10 text-center text-xs text-slate-600">
                   Loading notifications
                 </div>
               ) : (
@@ -1307,20 +1307,20 @@ export function AppShell({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3.5 border-b border-[#CCD3D9]/50 flex items-center gap-2.5">
-              <Search className="w-4 h-4 text-slate-400" strokeWidth={1.6} />
+              <Search className="w-4 h-4 text-slate-500" strokeWidth={1.6} />
               <input
                 type="text"
                 autoFocus
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
                 placeholder="Search faculty code, EMP ID, or name"
-                className="flex-1 text-sm bg-transparent border-0 focus:outline-none text-[#010440] placeholder:text-slate-400"
+                className="flex-1 text-sm bg-transparent border-0 focus:outline-none text-[#010440] placeholder:text-slate-500"
               />
               <button
                 type="button"
                 aria-label="Close quick jump"
                 onClick={() => setCmdOpen(false)}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border-0 text-slate-400 hover:bg-[#F1F4F7]"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border-0 text-slate-500 hover:bg-[#F1F4F7]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1344,17 +1344,17 @@ export function AppShell({
                       {f.faculty_code}
                     </span>
                     <span className="font-medium text-[#010440]">{f.name}</span>
-                    <span className="text-slate-400 ml-1.5">
+                    <span className="text-slate-500 ml-1.5">
                       ({f.subject || "General"})
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#F1F4F7] text-slate-600 tabular-nums shrink-0">
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#F1F4F7] text-slate-700 tabular-nums shrink-0">
                     {f.home_campus_code || "NA"} {f.emp_code ? `· ${f.emp_code}` : ""}
                   </span>
                 </button>
               ))}
               {cmdMatches.length === 0 && (
-                <div className="py-8 text-center text-xs text-slate-500">
+                <div className="py-8 text-center text-xs text-slate-600">
                   No matching faculty found.
                 </div>
               )}

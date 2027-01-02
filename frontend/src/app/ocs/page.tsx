@@ -597,9 +597,9 @@ export default function OcsMatrixPage() {
       setMatrix(res.data);
       const pendingId = pendingEditSlotIdRef.current;
       if (pendingId && res.data.slots) {
+        pendingEditSlotIdRef.current = null;
         const match = res.data.slots.find((sl) => sl.id === pendingId);
         if (match) {
-          pendingEditSlotIdRef.current = null;
           setEditingSlot(match);
           setDrawerPreset({});
           setDrawerOpen(true);
@@ -1628,7 +1628,7 @@ export default function OcsMatrixPage() {
           <button
             type="button"
             onClick={() => setStatusBanner(null)}
-            className="text-slate-500 hover:text-slate-800"
+            className="text-slate-600 hover:text-slate-800"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1880,7 +1880,7 @@ export default function OcsMatrixPage() {
                   </div>
                 </div>
 
-                <div className="px-4 py-2 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                <div className="px-4 py-2 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700">
                   <span className="inline-flex items-center gap-1.5 font-medium text-[#010440]">
                     <span>Timetable Grid</span>
                     <InfoHint text="Click any cell to edit Faculty, Room, or Time, or click + to assign a slot. Edited / unpublished cells appear in soft amber." />
@@ -1913,7 +1913,7 @@ export default function OcsMatrixPage() {
 
               {/* OCS Division Morning & Evening Shift Tables */}
               {(matrix?.pdf_divisions || []).length === 0 ? (
-                <div className="card-clean rounded-xl p-10 text-center text-xs text-slate-500 bg-white">
+                <div className="card-clean rounded-xl p-10 text-center text-xs text-slate-600 bg-white">
                   No OCS division schedule slots found for {scheduleDate}.
                 </div>
               ) : (
@@ -1932,7 +1932,7 @@ export default function OcsMatrixPage() {
                           {divBlock.division_code}
                         </span>
                         <span className="text-xs sm:text-sm font-bold">{divBlock.division_name}</span>
-                        <span className="text-[11px] font-medium text-slate-500">
+                        <span className="text-[11px] font-medium text-slate-600">
                           ({divBlock.campus_code} · {divBlock.stream} · {divBlock.slots_count} slots)
                         </span>
                       </div>
@@ -1968,7 +1968,7 @@ export default function OcsMatrixPage() {
                                 <span>
                                   {divBlock.division_name} — {label} ({shift.slots_count} slots)
                                 </span>
-                                <span className="text-slate-500 font-medium normal-case">
+                                <span className="text-slate-600 font-medium normal-case">
                                   {shift.columns.length} Room Columns
                                 </span>
                               </div>
@@ -1978,7 +1978,7 @@ export default function OcsMatrixPage() {
                                   <thead className="sticky top-0 z-20">
                                     {/* Row 1: OCS Division + Building + Floor */}
                                     <tr className="bg-[#F6F8FA] text-[#010440]">
-                                      <th className="sticky left-0 z-20 bg-[#F6F8FA] border-b border-r border-[#CCD3D9]/65 px-2.5 py-2 text-left font-mono text-[10px] font-semibold text-slate-500 w-[105px] min-w-[105px]">
+                                      <th className="sticky left-0 z-20 bg-[#F6F8FA] border-b border-r border-[#CCD3D9]/65 px-2.5 py-2 text-left font-mono text-[10px] font-semibold text-slate-600 w-[105px] min-w-[105px]">
                                         DIV / BLDG
                                       </th>
                                       {shift.columns
@@ -2002,7 +2002,7 @@ export default function OcsMatrixPage() {
                                               <span className="truncate text-slate-700">
                                                 {divBlock.division_code} · {col.building_code}
                                               </span>
-                                              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white text-slate-500 whitespace-nowrap">
+                                              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white text-slate-600 whitespace-nowrap">
                                                 {col.floor_label}
                                               </span>
                                             </div>
@@ -2012,7 +2012,7 @@ export default function OcsMatrixPage() {
 
                                     {/* Row 2: Room No */}
                                     <tr className="bg-white text-[#010440]">
-                                      <th className="sticky left-0 z-20 bg-white border-b border-r border-[#CCD3D9]/65 px-2.5 py-1.5 text-left font-mono text-[10px] text-slate-500 font-medium">
+                                      <th className="sticky left-0 z-20 bg-white border-b border-r border-[#CCD3D9]/65 px-2.5 py-1.5 text-left font-mono text-[10px] text-slate-600 font-medium">
                                         Room No.
                                       </th>
                                       {shift.columns
@@ -2127,7 +2127,7 @@ export default function OcsMatrixPage() {
                                                           : undefined
                                                       )
                                                     }
-                                                    className="no-print w-full py-1.5 rounded text-slate-300 hover:text-[#3B4FBF] hover:bg-[#F6F8FA] inline-flex items-center justify-center"
+                                                    className="no-print w-full py-1.5 rounded text-slate-500 hover:text-[#3B4FBF] hover:bg-[#F6F8FA] inline-flex items-center justify-center"
                                                     title="Add slot in this cell"
                                                   >
                                                     <Plus className="w-3 h-3" />
@@ -2274,7 +2274,7 @@ export default function OcsMatrixPage() {
                                                               setDeleteConfirmOpen(true);
                                                             }}
                                                             title="Remove slot"
-                                                            className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 p-0.5 rounded bg-white/90 hover:bg-rose-50 text-slate-400 hover:text-rose-700 border border-slate-200/80"
+                                                            className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 p-0.5 rounded bg-white/90 hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200/80"
                                                           >
                                                             <Trash2 className="w-2.5 h-2.5" />
                                                           </button>
@@ -2295,7 +2295,7 @@ export default function OcsMatrixPage() {
                                                           : undefined
                                                       )
                                                     }
-                                                    className="no-print w-full py-0.5 rounded text-[10px] text-slate-400 hover:text-[#3B4FBF] hover:bg-[#F6F8FA] inline-flex items-center justify-center border border-dashed border-transparent hover:border-slate-200"
+                                                    className="no-print w-full py-0.5 rounded text-[10px] text-slate-500 hover:text-[#3B4FBF] hover:bg-[#F6F8FA] inline-flex items-center justify-center border border-dashed border-transparent hover:border-slate-200"
                                                     title="Add another slot in this time window"
                                                   >
                                                     <Plus className="w-2.5 h-2.5" />
@@ -2328,7 +2328,7 @@ export default function OcsMatrixPage() {
                         Buildings View — Floor-by-Floor Room Status &amp; Floor Incharge Coverage
                       </h3>
                     </div>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-[11px] text-slate-600">
                       Morning vs Evening Occupancy (Scheduled vs Free Room)
                     </span>
                   </div>
@@ -2396,11 +2396,11 @@ export default function OcsMatrixPage() {
                                         {rm.room_no}
                                       </div>
                                       <div className="flex items-center justify-between gap-1">
-                                        <span className="text-slate-400">AM:</span>
+                                        <span className="text-slate-500">AM:</span>
                                         <span
                                           className={`px-1 rounded font-semibold ${
                                             rm.morning_status === "FREE"
-                                              ? "bg-slate-100 text-slate-500"
+                                              ? "bg-slate-100 text-slate-600"
                                               : rm.morning_status === "RECORDING"
                                               ? "bg-[#99A637]/20 text-[#495113]"
                                               : "bg-[#3B4FBF]/15 text-[#3B4FBF]"
@@ -2412,11 +2412,11 @@ export default function OcsMatrixPage() {
                                         </span>
                                       </div>
                                       <div className="flex items-center justify-between gap-1">
-                                        <span className="text-slate-400">PM:</span>
+                                        <span className="text-slate-500">PM:</span>
                                         <span
                                           className={`px-1 rounded font-semibold ${
                                             rm.evening_status === "FREE"
-                                              ? "bg-slate-100 text-slate-500"
+                                              ? "bg-slate-100 text-slate-600"
                                               : rm.evening_status === "RECORDING"
                                               ? "bg-[#99A637]/20 text-[#495113]"
                                               : "bg-[#3B4FBF]/15 text-[#3B4FBF]"
@@ -2446,7 +2446,7 @@ export default function OcsMatrixPage() {
                     <span className="font-bold">
                       Self Study Duty (SSM), Doubt Clearing &amp; Auxiliary / Extra Duties
                     </span>
-                    <span className="font-mono text-[11px] text-slate-500">
+                    <span className="font-mono text-[11px] text-slate-600">
                       {(matrix?.auxiliary_and_ssm_duties || []).length} entries
                     </span>
                   </div>
@@ -2472,7 +2472,7 @@ export default function OcsMatrixPage() {
                                 <span className="font-mono font-bold text-[#010440]">
                                   {d.faculty_code}
                                 </span>{" "}
-                                <span className="text-slate-600">{d.faculty_name}</span>
+                                <span className="text-slate-700">{d.faculty_name}</span>
                               </div>
                             </td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
@@ -2518,7 +2518,7 @@ export default function OcsMatrixPage() {
         <div className="card-clean rounded-xl overflow-hidden">
           <div className="px-3.5 sm:px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-col gap-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-600 tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-700 tabular-nums">
                 <span className="whitespace-nowrap">
                   <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong> slots
                 </span>
@@ -2551,7 +2551,7 @@ export default function OcsMatrixPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1.5 border-t border-slate-200/60 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1.5 border-t border-slate-200/60 text-[11px] text-slate-700">
               {ocsTaskTypeOptions.map((tt) => {
                 const cTok = resolveTaskColorTokens(tt.code, tt.color);
                 return (
@@ -2612,7 +2612,7 @@ export default function OcsMatrixPage() {
                   </div>
                 )}
                 <div className="p-12 text-center space-y-3">
-                  <p className="text-sm font-medium text-slate-600">
+                  <p className="text-sm font-medium text-slate-700">
                     No populated rooms match the current filter on {scheduleDate}.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-3">
@@ -2625,7 +2625,7 @@ export default function OcsMatrixPage() {
                         ? `Show ${emptyRoomsCount} empty room(s) to assign new slots`
                         : "Show empty rooms to assign new slots"}
                     </button>
-                    <span className="text-slate-300">·</span>
+                    <span className="text-slate-500">·</span>
                     <button
                       type="button"
                       onClick={() => openCreateDrawer()}
@@ -2641,7 +2641,7 @@ export default function OcsMatrixPage() {
               <table className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 z-20 bg-[#F6F8FA] text-[#010440]">
                   <tr>
-                    <th className="sticky left-0 z-30 bg-[#F6F8FA] border-b border-r border-[#CCD3D9]/65 px-3 py-2.5 text-left font-mono text-[10.5px] font-semibold text-slate-500 w-[112px] min-w-[112px]">
+                    <th className="sticky left-0 z-30 bg-[#F6F8FA] border-b border-r border-[#CCD3D9]/65 px-3 py-2.5 text-left font-mono text-[10.5px] font-semibold text-slate-600 w-[112px] min-w-[112px]">
                       <div className="flex items-center justify-between gap-1.5">
                         <span>TIME</span>
                         <button
@@ -2654,7 +2654,7 @@ export default function OcsMatrixPage() {
                             setHoverInfoBox(null);
                             setTableInfoOpen(true);
                           }}
-                          className="w-[18px] h-[18px] rounded-full bg-white border border-[#CCD3D9]/80 hover:border-[#3B4FBF]/50 text-[10px] font-semibold leading-none text-slate-500 hover:text-[#3B4FBF] inline-flex items-center justify-center"
+                          className="w-[18px] h-[18px] rounded-full bg-white border border-[#CCD3D9]/80 hover:border-[#3B4FBF]/50 text-[10px] font-semibold leading-none text-slate-600 hover:text-[#3B4FBF] inline-flex items-center justify-center"
                           aria-label="Inspect schedule overview & legend"
                         >
                           ?
@@ -2671,7 +2671,7 @@ export default function OcsMatrixPage() {
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[10px] text-slate-500 font-medium truncate">
+                            <span className="text-[10px] text-slate-600 font-medium truncate">
                               {col.building_code}
                               {col.floor_label ? ` · ${col.floor_label}` : ""}
                             </span>
@@ -2687,7 +2687,7 @@ export default function OcsMatrixPage() {
                                   setHoverInfoBox(null);
                                   setInspectingCol(col);
                                 }}
-                                className="w-4 h-4 rounded-full bg-white border border-[#CCD3D9]/80 hover:border-[#3B4FBF]/50 text-[10px] font-semibold leading-none text-slate-500 hover:text-[#3B4FBF] inline-flex items-center justify-center"
+                                className="w-4 h-4 rounded-full bg-white border border-[#CCD3D9]/80 hover:border-[#3B4FBF]/50 text-[10px] font-semibold leading-none text-slate-600 hover:text-[#3B4FBF] inline-flex items-center justify-center"
                                 aria-label={`Inspect ${col.room_no} details`}
                               >
                                 ?
@@ -2939,7 +2939,7 @@ export default function OcsMatrixPage() {
                                           setDeleteConfirmOpen(true);
                                         }}
                                         title="Remove this slot"
-                                        className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1.5 right-1.5 p-0.5 rounded bg-white/90 hover:bg-rose-50 text-slate-400 hover:text-rose-700 border border-slate-200/80"
+                                        className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1.5 right-1.5 p-0.5 rounded bg-white/90 hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200/80"
                                       >
                                         <Trash2 className="w-3 h-3" />
                                       </button>
@@ -2953,7 +2953,7 @@ export default function OcsMatrixPage() {
                                 onClick={() =>
                                   openCreateDrawer(timeKey, col.room_id, col.building_id)
                                 }
-                                className={`no-print w-full rounded-lg border border-dashed border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white text-[#94A3B8] hover:text-[#3B4FBF] flex items-center justify-center gap-1 btn-tactile ${
+                                className={`no-print w-full rounded-lg border border-dashed border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white text-slate-500 hover:text-[#3B4FBF] flex items-center justify-center gap-1 btn-tactile ${
                                   cellSlots.length === 0 ? "h-11" : "py-1 text-[10px] font-semibold"
                                 }`}
                                 title="Assign class in this cell"
@@ -3140,7 +3140,7 @@ export default function OcsMatrixPage() {
                       className="w-full flex-1 min-h-[240px] p-3 font-mono text-[11px] leading-relaxed border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-[#F6F8FA]/70 focus:bg-white text-[#010440] whitespace-pre overflow-auto ocs-scroll focus:outline-none"
                     />
                   )}
-                  <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                  <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
                     <span>Text Editor Format</span>
                     <InfoHint
                       title="Text Editor Tip"
@@ -3194,7 +3194,7 @@ export default function OcsMatrixPage() {
 
                   {(user.role === "ADMIN_HEAD" || Boolean(user.is_super_admin)) && (
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                      <div className="flex-1 text-[11px] text-slate-600 font-medium">
+                      <div className="flex-1 text-[11px] text-slate-700 font-medium">
                         {matrix?.publication_meta?.initial_dispatched
                           ? "Initial timetable dispatched — Save & Publish alerts ONLY teachers whose slots changed."
                           : `Follows Super Admin ${matrix?.publication_meta?.daily_publish_time || "18:00"} IST cutoff policy (queues alerts before cutoff).`}
@@ -3252,14 +3252,14 @@ export default function OcsMatrixPage() {
                   </div>
 
                   {cloneTargetMode === "day" ? (
-                    <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 text-xs text-slate-600">
+                    <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 text-xs text-slate-700">
                       Copy a complete working day&apos;s schedule set to another date as an editable{" "}
                       <strong className="text-[#010440]">DRAFT</strong>. You can adjust any slot in
                       the Matrix Grid or Text Editor before clicking{" "}
                       <strong className="text-[#010440]">Publish &amp; Alert</strong>.
                     </div>
                   ) : (
-                    <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 text-xs text-slate-600">
+                    <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 text-xs text-slate-700">
                       Copy an entire week&apos;s schedule (day by day) into a target week as editable{" "}
                       <strong className="text-[#010440]">DRAFT</strong> slots. Empty source days and locked
                       target holidays are automatically skipped. Planned lecture links are cleared so each
@@ -3406,7 +3406,7 @@ export default function OcsMatrixPage() {
                         <div className="rounded-lg border border-slate-200 overflow-hidden bg-white">
                           <div className="px-3 py-1.5 bg-[#F6F8FA] border-b border-slate-200 font-bold text-[11px] text-[#010440] flex items-center justify-between">
                             <span>Per-Day Summary</span>
-                            <span className="font-mono text-[10px] text-slate-600">
+                            <span className="font-mono text-[10px] text-slate-700">
                               +{cloneWeekResult.created_count} created · {cloneWeekResult.skipped_count} skipped
                             </span>
                           </div>
@@ -3425,7 +3425,7 @@ export default function OcsMatrixPage() {
                                       ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#495113]"
                                       : dr.status === "SKIPPED_HOLIDAY" || dr.status === "SKIPPED_CONFLICT"
                                         ? "bg-amber-50 border-amber-300 text-amber-900"
-                                        : "bg-slate-50 border-slate-200 text-slate-600"
+                                        : "bg-slate-50 border-slate-200 text-slate-700"
                                   }`}
                                   title={dr.reason || ""}
                                 >
@@ -3525,7 +3525,7 @@ export default function OcsMatrixPage() {
                   <h3 className="text-sm font-bold">
                     {inspectingCol.room_no} — Room Details
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-600">
                     {inspectingCol.building_code} · {inspectingCol.floor_label || "Unassigned Floor"}
                   </p>
                 </div>
@@ -3563,7 +3563,7 @@ export default function OcsMatrixPage() {
                     <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Room Type</div>
                     <div className="font-bold text-[#010440] mt-0.5">
                       {roomTypeNameByCode.get(inspectingCol.room_type) || inspectingCol.room_type}{" "}
-                      <span className="text-[10px] font-mono text-slate-500">
+                      <span className="text-[10px] font-mono text-slate-600">
                         ({inspectingCol.room_type})
                       </span>
                     </div>
@@ -3599,7 +3599,7 @@ export default function OcsMatrixPage() {
                       ))}
                     </div>
                   ) : (
-                    <div className="text-slate-500">No floor incharge linked yet.</div>
+                    <div className="text-slate-600">No floor incharge linked yet.</div>
                   )}
                 </div>
 
@@ -3641,7 +3641,7 @@ export default function OcsMatrixPage() {
                 </div>
 
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                  <div className="text-slate-600 tabular-nums">
+                  <div className="text-slate-700 tabular-nums">
                     <strong className="text-[#010440]">{colSlots.length}</strong> scheduled slots
                     {pendingColEdits > 0 && (
                       <span className="ml-2 font-bold text-amber-800">
@@ -3691,7 +3691,7 @@ export default function OcsMatrixPage() {
             <div className="px-4 py-3 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold">Schedule Table Overview</h3>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-600">
                   OCS Matrix Details for {scheduleDate}
                 </p>
               </div>
@@ -3797,32 +3797,32 @@ export default function OcsMatrixPage() {
             >
               <div className="px-3.5 py-2.5 bg-[#F6F8FA] border-b border-[#CCD3D9]/50 text-[#010440] flex items-center justify-between gap-2">
                 <span className="font-bold">General Schedule Info</span>
-                <span className="text-[10px] font-mono text-slate-500">{scheduleDate}</span>
+                <span className="text-[10px] font-mono text-slate-600">{scheduleDate}</span>
               </div>
               <div className="p-2.5 space-y-2 text-[11px]">
                 <div className="grid grid-cols-2 gap-1.5 tabular-nums">
                   <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200">
-                    <span className="text-slate-500">Total Slots:</span>{" "}
+                    <span className="text-slate-600">Total Slots:</span>{" "}
                     <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong>
                   </div>
                   <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200">
-                    <span className="text-slate-500">Rooms:</span>{" "}
+                    <span className="text-slate-600">Rooms:</span>{" "}
                     <strong className="text-[#010440]">
                       {visibleColumns.length}/{matrix?.columns.length || 0}
                     </strong>
                   </div>
                   <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200">
-                    <span className="text-slate-500">Windows:</span>{" "}
+                    <span className="text-slate-600">Windows:</span>{" "}
                     <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong>
                   </div>
                   <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200">
-                    <span className="text-slate-500">Clashes:</span>{" "}
+                    <span className="text-slate-600">Clashes:</span>{" "}
                     <strong className={clashCount > 0 ? "text-rose-700" : "text-[#010440]"}>
                       {clashCount}
                     </strong>
                   </div>
                 </div>
-                <div className="text-[10px] text-slate-500 border-t border-slate-100 pt-1.5">
+                <div className="text-[10px] text-slate-600 border-t border-slate-100 pt-1.5">
                   Click any cell to edit/assign slot · Draft edits appear amber · Click{" "}
                   <strong>?</strong> for full legend.
                 </div>
@@ -3848,7 +3848,7 @@ export default function OcsMatrixPage() {
             <div className="px-3.5 py-2.5 bg-[#F6F8FA] border-b border-[#CCD3D9]/50 text-[#010440] flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-bold truncate">{c.room_no} — General Info</div>
-                <div className="text-[10px] text-slate-500 truncate">
+                <div className="text-[10px] text-slate-600 truncate">
                   {c.campus_code ? `${c.campus_code} · ` : ""}
                   {c.building_code} · {c.floor_label || "Unassigned Floor"}
                 </div>
@@ -3860,23 +3860,23 @@ export default function OcsMatrixPage() {
             <div className="p-2.5 space-y-1.5 text-[11px]">
               <div className="grid grid-cols-2 gap-1.5">
                 <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
-                  <span className="text-slate-500 block text-[9px] uppercase">Division</span>
+                  <span className="text-slate-600 block text-[9px] uppercase">Division</span>
                   <strong className="text-[#010440]">
                     {c.ocs_division_name || c.ocs_division_code || "—"}
                   </strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
-                  <span className="text-slate-500 block text-[9px] uppercase">Room Type</span>
+                  <span className="text-slate-600 block text-[9px] uppercase">Room Type</span>
                   <strong className="text-[#010440]">
                     {roomTypeNameByCode.get(c.room_type) || c.room_type}
                   </strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
-                  <span className="text-slate-500 block text-[9px] uppercase">Primary Batch</span>
+                  <span className="text-slate-600 block text-[9px] uppercase">Primary Batch</span>
                   <strong className="text-[#010440]">{c.primary_batch || "—"}</strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
-                  <span className="text-slate-500 block text-[9px] uppercase">Class Label</span>
+                  <span className="text-slate-600 block text-[9px] uppercase">Class Label</span>
                   <strong className="text-[#010440]">{c.primary_class || "—"}</strong>
                 </div>
               </div>
@@ -3886,7 +3886,7 @@ export default function OcsMatrixPage() {
                   {flView.floor_incharges.map((fi) => fi.name).join(", ")}
                 </div>
               )}
-              <div className="text-[10px] text-slate-500 border-t border-slate-100 pt-1">
+              <div className="text-[10px] text-slate-600 border-t border-slate-100 pt-1">
                 Click <strong>?</strong> for full room modal details.
               </div>
             </div>

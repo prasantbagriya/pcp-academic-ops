@@ -116,7 +116,7 @@ function PromptConfirmDialogInner({
             disabled={busy}
             onClick={onClose}
             aria-label="Close dialog"
-            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 text-slate-400 hover:text-[#010440] hover:bg-[#F1F4F7] disabled:opacity-50"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 text-slate-500 hover:text-[#010440] hover:bg-[#F1F4F7] disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>

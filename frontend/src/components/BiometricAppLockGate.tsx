@@ -248,7 +248,7 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
                 <h2 className="text-base font-bold text-[#010440] tracking-tight">
                   Protect with {offerPrompt.label}
                 </h2>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                <p className="text-xs text-slate-700 mt-1 leading-relaxed">
                   Stay signed in on this phone and unlock quickly using your{" "}
                   {offerPrompt.label.toLowerCase()} or device PIN whenever you reopen the app.
                 </p>
@@ -293,7 +293,7 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
             </div>
             <div>
               <h2 className="text-lg font-bold tracking-tight text-[#010440]">App Locked</h2>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                 Verify your fingerprint, face unlock, or device PIN to continue.
               </p>
             </div>
@@ -315,7 +315,7 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
               type="button"
               disabled={signingOut}
               onClick={() => void handleSignOutFallback()}
-              className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 hover:text-[#010440] bg-transparent border-0 disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#010440] bg-transparent border-0 disabled:opacity-60"
             >
               <LogOut className="w-3.5 h-3.5" />
               {signingOut ? "Signing out..." : "Sign out & use password"}

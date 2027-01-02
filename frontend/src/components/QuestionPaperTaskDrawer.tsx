@@ -43,7 +43,7 @@ function statusChip(eff: string): string {
     case "VERIFIED":
       return "bg-[#99A637]/20 border-[#99A637] text-[#010440]";
     case "CANCELLED":
-      return "bg-slate-100 border-slate-200 text-slate-500";
+      return "bg-slate-100 border-slate-200 text-slate-600";
     default:
       return "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]";
   }
@@ -380,11 +380,13 @@ export function QuestionPaperTaskDrawer({
     const delayLabel = t.late_by_label || "past deadline";
     onOpenNoticeStudio({
       taskId: t.id,
+      paperNoticeScope: "DELAY",
       category: "COMPLIANCE_WARNING",
       severity: "WARNING",
       title: `Question Paper Submission Delay — ${t.title}`,
       batchLabel: t.batch_label || undefined,
       penaltyRuleCode: ruleCode,
+      alreadyLoggedPenaltyPoints: t.delay_penalty?.total_points ?? null,
       bodyHtml: [
         `<p>I am writing to bring to your attention that the assigned question paper task <strong>&ldquo;${escapeHtmlBasic(t.title)}&rdquo;</strong> (${escapeHtmlBasic(t.exam_type)}${t.batch_label ? ` · ${escapeHtmlBasic(t.batch_label)}` : ""}) with deadline <strong>${escapeHtmlBasic(t.due_at_label)}</strong> was delayed by <strong>${escapeHtmlBasic(delayLabel)}</strong>.</p>`,
         `<p>Timely paper preparation is critical for test-cell review, proofreading, and printing schedules. You are advised to adhere strictly to allotted submission timelines going forward.</p>`,
@@ -408,6 +410,7 @@ export function QuestionPaperTaskDrawer({
               : "PAPER_CORRECTION";
     onOpenNoticeStudio({
       taskId: t.id,
+      paperNoticeScope: "CORRECTION",
       templateSlug: "pcp-question-paper-correction",
       batchLabel: t.batch_label || undefined,
       penaltyRuleCode: ruleCode,
@@ -455,7 +458,7 @@ export function QuestionPaperTaskDrawer({
               className={`px-2 py-0.5 rounded-lg border font-bold ${
                 summary.overdue > 0
                   ? "bg-rose-50 border-rose-300 text-rose-800"
-                  : "bg-white border-slate-200 text-slate-600"
+                  : "bg-white border-slate-200 text-slate-700"
               }`}
             >
               Overdue: {summary.overdue}
@@ -488,7 +491,7 @@ export function QuestionPaperTaskDrawer({
           >
             <div className="font-bold text-[#010440] flex items-center justify-between gap-2">
               <span>{editingTaskId ? "Edit Question Paper Task" : "Assign New Question Paper Task"}</span>
-              <span className="text-[10px] font-normal text-slate-600">
+              <span className="text-[10px] font-normal text-slate-700">
                 Pushes direct task alert to teacher (independent of timetable)
               </span>
             </div>
@@ -544,12 +547,12 @@ export function QuestionPaperTaskDrawer({
                     onChange={(val) => setSelectedCampusId(Number(val))}
                   />
                 ) : (
-                  <div className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600">
+                  <div className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700">
                     Home Wing
                   </div>
                 )}
                 {selectedCampusObj?.academic_head_name && (
-                  <div className="text-[10px] text-slate-600">
+                  <div className="text-[10px] text-slate-700">
                     AH: <strong className="text-[#010440]">{selectedCampusObj.academic_head_name}</strong>
                     {selectedCampusObj.academic_head_phone ? ` (${selectedCampusObj.academic_head_phone})` : ""}
                   </div>
@@ -614,7 +617,7 @@ export function QuestionPaperTaskDrawer({
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-600"
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700"
               >
                 Cancel
               </button>
@@ -632,9 +635,9 @@ export function QuestionPaperTaskDrawer({
 
         {/* Task List */}
         {busy && tasks.length === 0 ? (
-          <div className="p-6 text-center text-slate-500">Loading question paper tasks...</div>
+          <div className="p-6 text-center text-slate-600">Loading question paper tasks...</div>
         ) : tasks.length === 0 ? (
-          <div className="p-6 rounded-lg border border-dashed border-slate-300 text-center text-slate-500">
+          <div className="p-6 rounded-lg border border-dashed border-slate-300 text-center text-slate-600">
             No standalone question paper tasks assigned to {facultyCode} yet. Click{" "}
             <strong>Assign Question Paper</strong> above to assign one.
           </div>
@@ -683,10 +686,10 @@ export function QuestionPaperTaskDrawer({
                           </span>
                         )}
                         {t.subject && (
-                          <span className="text-[10px] text-slate-600">· {t.subject}</span>
+                          <span className="text-[10px] text-slate-700">· {t.subject}</span>
                         )}
                         {t.question_count && (
-                          <span className="text-[10px] font-mono text-slate-500">· {t.question_count} Qs</span>
+                          <span className="text-[10px] font-mono text-slate-600">· {t.question_count} Qs</span>
                         )}
                       </div>
                       <div className="font-bold text-[#010440] text-sm">{t.title}</div>
@@ -710,7 +713,7 @@ export function QuestionPaperTaskDrawer({
                   </div>
 
                   {t.instructions && (
-                    <div className="text-[11px] text-slate-600 bg-[#F6F8FA] px-2.5 py-1.5 rounded-lg border border-slate-200/70">
+                    <div className="text-[11px] text-slate-700 bg-[#F6F8FA] px-2.5 py-1.5 rounded-lg border border-slate-200/70">
                       <strong className="text-[#010440]">Instructions:</strong> {t.instructions}
                     </div>
                   )}
@@ -841,7 +844,7 @@ export function QuestionPaperTaskDrawer({
                         <button
                           type="button"
                           onClick={() => void handleCancel(t)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-500 text-[11px] font-semibold ml-auto"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-600 text-[11px] font-semibold ml-auto"
                         >
                           <Archive className="w-3 h-3" /> Archive
                         </button>

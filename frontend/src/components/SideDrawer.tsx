@@ -62,14 +62,14 @@ export function SideDrawer({
               {title}
             </h2>
             {subtitle && (
-              <p className="text-xs text-slate-500 mt-0.5 text-pretty truncate">{subtitle}</p>
+              <p className="text-xs text-slate-600 mt-0.5 text-pretty truncate">{subtitle}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 bg-transparent hover:bg-[#F1F4F7] text-slate-500 hover:text-[#010440] btn-tactile shrink-0"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 bg-transparent hover:bg-[#F1F4F7] text-slate-600 hover:text-[#010440] btn-tactile shrink-0"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>

@@ -101,7 +101,7 @@
         .footer {
             margin-top: 14px;
             font-size: 8.5px;
-            color: #64748b;
+            color: #334155;
             border-top: 1px solid #ccd3d9;
             padding-top: 6px;
         }

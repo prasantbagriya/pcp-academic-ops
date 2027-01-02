@@ -652,7 +652,36 @@ final class FacultyDprController extends Controller
         $allowClash = (bool) ($data['allow_clash'] ?? false);
         $lockDates = array_values(array_unique([$oldDate, $newDate]));
         sort($lockDates);
-        $runUpdate = function () use ($request, $task, $faculty, $data, $wingCampusId, $oldDate, $newDate, $taskType, $startTime, $endTime, $subFacId, $creditCampusId, $batchDisplay, $allowClash, $isStartedEdit, $changeReason): JsonResponse {
+        $runUpdate = function () use ($request, $task, $faculty, $data, $wingCampusId, $oldDate, $newDate, $taskType, $startTime, $endTime, $subFacId, $creditCampusId, $batchDisplay, $allowClash, $authUser, $changeReason, &$isStartedEdit): JsonResponse {
+            $lockedTask = FacultyDprTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if ($lockedTask->status === ScheduleStatus::CANCELLED) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'SLOT_ALREADY_CANCELLED',
+                    'message' => 'Cannot edit a cancelled slot. Add a new slot instead.',
+                ], 422);
+            }
+            $isStartedEdit = $lockedTask->hasStartedInIst();
+            $canManageStartedLocked = $authUser->isAdminHead() || $authUser->isAcademicHead() || $authUser->isSuperAdmin();
+            if ($isStartedEdit && ! $canManageStartedLocked) {
+                $startLabel = $lockedTask->startAtIst()?->format('d M Y, H:i') ?? ($oldDate.' '.substr((string) $lockedTask->start_time, 0, 5));
+
+                return response()->json([
+                    'success' => false,
+                    'code' => 'SLOT_ALREADY_STARTED',
+                    'message' => "Cannot edit this slot because the class has already started ({$startLabel} IST). Only Admin or Academic Head can edit a started class with a reason.",
+                ], 422);
+            }
+            if ($isStartedEdit && $canManageStartedLocked && mb_strlen($changeReason) < 5) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'CHANGE_REASON_REQUIRED',
+                    'message' => 'Change reason (min 5 characters) is required when editing a started class.',
+                    'errors' => ['change_reason' => ['Change reason (min 5 characters) is required.']],
+                ], 422);
+            }
+            $task = $lockedTask;
+
             $clash = $this->clashService->detectForCandidate(
                 scheduleDate: $newDate,
                 facultyId: $faculty->id,
@@ -844,6 +873,16 @@ final class FacultyDprController extends Controller
         }
 
         return \Illuminate\Support\Facades\Cache::lock("ocs_slot_write_{$taskDateStr}", 10)->block(5, function () use ($request, $task, $taskDateStr): JsonResponse {
+            $lockedTask = FacultyDprTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if ($lockedTask->status === ScheduleStatus::CANCELLED) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'SLOT_ALREADY_CANCELLED',
+                    'message' => 'This slot is already cancelled.',
+                ], 422);
+            }
+            $task = $lockedTask;
+
             $user = $request->user();
             $canCancelStarted = $user->isAdminHead() || $user->isAcademicHead() || $user->isSuperAdmin();
             $cancelReason = trim((string) ($request->input('reason') ?? $request->query('reason') ?? ''));

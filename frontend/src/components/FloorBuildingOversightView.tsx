@@ -204,7 +204,7 @@ export function FloorBuildingOversightView({
               </span>
             ))}
             {report.assigned_buildings.length > 6 && (
-              <span className="text-[10px] font-semibold text-slate-600">
+              <span className="text-[10px] font-semibold text-slate-700">
                 +{report.assigned_buildings.length - 6} more
               </span>
             )}
@@ -365,7 +365,7 @@ export function FloorBuildingOversightView({
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.total_assigned_slots}
           </div>
-          <div className="text-[10px] text-slate-500">
+          <div className="text-[10px] text-slate-600">
             Elapsed: {report.kpis.elapsed_slots}
           </div>
         </div>
@@ -387,7 +387,7 @@ export function FloorBuildingOversightView({
           <div className="text-xl font-bold text-rose-700 mt-1 tabular-nums">
             {report.kpis.not_submitted_count}
           </div>
-          <div className="text-[10px] text-slate-500">Missed · zero log</div>
+          <div className="text-[10px] text-slate-600">Missed · zero log</div>
         </div>
 
         <div className="card-clean rounded-xl p-3 bg-white">
@@ -395,7 +395,7 @@ export function FloorBuildingOversightView({
           <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">
             {report.kpis.missing_exit_count}
           </div>
-          <div className="text-[10px] text-slate-500">Class exit not submitted</div>
+          <div className="text-[10px] text-slate-600">Class exit not submitted</div>
         </div>
 
         <div className="card-clean rounded-xl p-3 bg-white">
@@ -403,7 +403,7 @@ export function FloorBuildingOversightView({
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.floor_defaults_count ?? 0}
           </div>
-          <div className="text-[10px] text-slate-500">
+          <div className="text-[10px] text-slate-600">
             {report.kpis.missed_entry_defaults_count ?? 0} Entry · {report.kpis.missed_exit_defaults_count ?? 0} Exit · {report.kpis.warnings_issued_count ?? 0} Warn
           </div>
         </div>
@@ -451,7 +451,7 @@ export function FloorBuildingOversightView({
           <div className="font-bold text-[#010440]">Submission Accuracy &amp; Review Status</div>
           <div className="grid grid-cols-3 gap-2">
             <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-center">
-              <div className="text-xs font-medium text-slate-600 inline-flex items-center justify-center gap-1.5">
+              <div className="text-xs font-medium text-slate-700 inline-flex items-center justify-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Accuracy
               </div>
               <div className="text-base font-semibold text-[#010440] tabular-nums mt-0.5">
@@ -459,7 +459,7 @@ export function FloorBuildingOversightView({
               </div>
             </div>
             <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-center">
-              <div className="text-xs font-medium text-slate-600 inline-flex items-center justify-center gap-1.5">
+              <div className="text-xs font-medium text-slate-700 inline-flex items-center justify-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Under Review
               </div>
               <div className="text-base font-semibold text-[#010440] tabular-nums mt-0.5">
@@ -467,7 +467,7 @@ export function FloorBuildingOversightView({
               </div>
             </div>
             <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-center">
-              <div className="text-xs font-medium text-slate-600 inline-flex items-center justify-center gap-1.5">
+              <div className="text-xs font-medium text-slate-700 inline-flex items-center justify-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-600" /> Errors
               </div>
               <div className="text-base font-semibold text-[#010440] tabular-nums mt-0.5">
@@ -542,7 +542,7 @@ export function FloorBuildingOversightView({
                             />
                             <span className="truncate">{s.label}</span>
                           </span>
-                          <span className="font-mono text-slate-600 shrink-0">
+                          <span className="font-mono text-slate-700 shrink-0">
                             {s.count} ({s.pct}%)
                           </span>
                         </div>
@@ -560,14 +560,14 @@ export function FloorBuildingOversightView({
                   <TrendingUp className="w-3.5 h-3.5 text-[#3B4FBF]" />
                   Daily Oversight Compliance &amp; Missed Trend ({report.week_label})
                 </span>
-                <span className="text-[10px] font-semibold text-slate-500">
+                <span className="text-[10px] font-semibold text-slate-600">
                   Olive: Completed · Rose: Missed/Pending
                 </span>
               </div>
               {(() => {
                 const pts = report.visual_series.daily_trend || [];
                 if (pts.length === 0) {
-                  return <div className="text-xs text-slate-400 py-8 text-center">No daily oversight points.</div>;
+                  return <div className="text-xs text-slate-500 py-8 text-center">No daily oversight points.</div>;
                 }
                 const W = 540;
                 const H = 136;
@@ -749,7 +749,7 @@ export function FloorBuildingOversightView({
                     <td className="px-3 py-2">
                       <div className="max-w-[200px]">
                         <div className="font-bold text-[#010440] truncate">{row.incharge.name}</div>
-                        <div className="text-[10px] text-slate-500 truncate">
+                        <div className="text-[10px] text-slate-600 truncate">
                           {row.incharge.is_active ? "Active Building Incharge" : "Inactive"}
                         </div>
                       </div>
@@ -761,7 +761,7 @@ export function FloorBuildingOversightView({
                             ? row.assigned_buildings.map((b) => b.code).join(", ")
                             : "No buildings assigned"}
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate">
+                        <div className="text-[10px] text-slate-600 truncate">
                           {row.assigned_buildings.length} building(s)
                         </div>
                       </div>
@@ -778,7 +778,7 @@ export function FloorBuildingOversightView({
                       {row.kpis.missing_exit_count}
                     </td>
                     <td className="px-3 py-2 text-center font-semibold whitespace-nowrap">
-                      <span className={(row.kpis.floor_defaults_count ?? 0) > 0 ? "text-rose-700 font-bold" : "text-slate-600"}>
+                      <span className={(row.kpis.floor_defaults_count ?? 0) > 0 ? "text-rose-700 font-bold" : "text-slate-700"}>
                         {row.kpis.floor_defaults_count ?? 0}D
                       </span>{" "}
                       <span className="text-[#3B4FBF]">· {row.kpis.warnings_issued_count ?? 0}W</span>
@@ -887,7 +887,7 @@ export function FloorBuildingOversightView({
                             {b.campus_code ? `${b.campus_code} · ` : ""}
                             {b.building_code}
                           </div>
-                          <div className="text-[10px] text-slate-500 truncate">{b.building_name}</div>
+                          <div className="text-[10px] text-slate-600 truncate">{b.building_name}</div>
                         </div>
                       </td>
                       <td className="px-3 py-2 text-center font-semibold">{b.floor_incharges_count}</td>
@@ -967,7 +967,7 @@ export function FloorBuildingOversightView({
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] text-slate-500 truncate">
+                          <div className="text-[10px] text-slate-600 truncate">
                             {[row.incharge.campus_code, row.incharge.building_code, row.incharge.floor_label]
                               .filter(Boolean)
                               .join(" · ")}
@@ -985,7 +985,7 @@ export function FloorBuildingOversightView({
                         {row.kpis.missing_exit_count}
                       </td>
                       <td className="px-3 py-2 text-center font-semibold">
-                        <span className={(row.kpis.floor_defaults_count ?? 0) > 0 ? "text-rose-700 font-bold" : "text-slate-600"}>
+                        <span className={(row.kpis.floor_defaults_count ?? 0) > 0 ? "text-rose-700 font-bold" : "text-slate-700"}>
                           {row.kpis.floor_defaults_count ?? 0}
                         </span>
                         {(row.kpis.warnings_issued_count ?? 0) > 0 && (
@@ -1087,7 +1087,7 @@ export function FloorBuildingOversightView({
                       )}
                     </div>
                     {(d.covered_by_name || d.covering_for_names) && (
-                      <div className="text-[10px] font-normal text-slate-600">
+                      <div className="text-[10px] font-normal text-slate-700">
                         {d.covered_by_name ? `Covered by ${d.covered_by_name}` : ""}
                         {d.covered_by_name && d.covering_for_names ? " · " : ""}
                         {d.covering_for_names ? `Covering ${d.covering_for_names}` : ""}
@@ -1135,7 +1135,7 @@ export function FloorBuildingOversightView({
                   <tr key={item.task_id} className="hover:bg-[#F6F8FA]">
                     <td className="px-3 py-2 whitespace-nowrap">
                       <div className="font-mono font-semibold text-[#010440]">{item.date}</div>
-                      <div className="text-[10px] font-mono text-slate-500">{item.time}</div>
+                      <div className="text-[10px] font-mono text-slate-600">{item.time}</div>
                     </td>
                     <td className="px-3 py-2">
                       <div className="max-w-[190px]">
@@ -1143,7 +1143,7 @@ export function FloorBuildingOversightView({
                           {item.building_code ? `${item.building_code} · ` : ""}
                           {item.room_no}
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate">{item.floor_label}</div>
+                        <div className="text-[10px] text-slate-600 truncate">{item.floor_label}</div>
                       </div>
                     </td>
                     <td className="px-3 py-2 max-w-[190px]">
@@ -1170,7 +1170,7 @@ export function FloorBuildingOversightView({
                             {item.actual_in_time || "--:--"} → {item.actual_out_time || "--:--"}
                           </span>
                         </div>
-                        <div className="text-[10px] truncate text-slate-500">
+                        <div className="text-[10px] truncate text-slate-600">
                           {item.teacher_arrived_on_time && (item.late_room_join_minutes ?? 0) > 0
                             ? `+${item.late_room_join_minutes}m wait · ${item.delay_reason || "Room wait"}`
                             : item.missed_before_next_class
@@ -1185,7 +1185,7 @@ export function FloorBuildingOversightView({
                           {item.objections_count} ({item.timing_objections_count}T)
                         </span>
                       ) : (
-                        <span className="text-slate-400">0</span>
+                        <span className="text-slate-500">0</span>
                       )}
                     </td>
                   </tr>
@@ -1218,7 +1218,7 @@ export function FloorBuildingOversightView({
                   <tr key={ev.task_id} className="hover:bg-[#F6F8FA]">
                     <td className="px-3 py-2 whitespace-nowrap">
                       <div className="font-mono font-semibold text-[#010440]">{ev.date}</div>
-                      <div className="text-[10px] font-mono text-slate-500">{ev.scheduled_slot}</div>
+                      <div className="text-[10px] font-mono text-slate-600">{ev.scheduled_slot}</div>
                     </td>
                     <td className="px-3 py-2">
                       <div className="max-w-[180px]">
@@ -1226,7 +1226,7 @@ export function FloorBuildingOversightView({
                           {ev.building_code ? `${ev.building_code} · ` : ""}
                           {ev.room_no}
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate">{ev.floor_label}</div>
+                        <div className="text-[10px] text-slate-600 truncate">{ev.floor_label}</div>
                       </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
@@ -1281,7 +1281,7 @@ export function FloorBuildingOversightView({
                   <tr key={ev.task_id} className="hover:bg-[#F6F8FA]">
                     <td className="px-3 py-2 whitespace-nowrap">
                       <div className="font-mono font-semibold text-[#010440]">{ev.date}</div>
-                      <div className="text-[10px] font-mono text-slate-500">{ev.scheduled_slot}</div>
+                      <div className="text-[10px] font-mono text-slate-600">{ev.scheduled_slot}</div>
                     </td>
                     <td className="px-3 py-2">
                       <div className="max-w-[180px]">
@@ -1289,7 +1289,7 @@ export function FloorBuildingOversightView({
                           {ev.building_code ? `${ev.building_code} · ` : ""}
                           {ev.room_no}
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate">{ev.floor_label}</div>
+                        <div className="text-[10px] text-slate-600 truncate">{ev.floor_label}</div>
                       </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
@@ -1307,7 +1307,7 @@ export function FloorBuildingOversightView({
                         {ev.logged_by_name}
                       </div>
                       {ev.corrected_by_name && (
-                        <div className="text-[10px] text-slate-500 truncate max-w-[160px]">
+                        <div className="text-[10px] text-slate-600 truncate max-w-[160px]">
                           Fixed: {ev.corrected_by_name}
                         </div>
                       )}
@@ -1348,7 +1348,7 @@ export function FloorBuildingOversightView({
                             )}
                           </div>
                         ) : (
-                          <span className="text-[10px] text-slate-400">—</span>
+                          <span className="text-[10px] text-slate-500">—</span>
                         )}
                       </td>
                     )}
@@ -1392,7 +1392,7 @@ export function FloorBuildingOversightView({
                       <div className="font-semibold text-[#010440]">
                         {isAnonymousSelf ? "Assigned to You" : w.floor_user_name || "Floor Incharge"}
                       </div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] text-slate-600">
                         By {w.issued_by_name || "Building Incharge"} {w.building_code ? `· ${w.building_code}` : ""}
                       </div>
                     </td>

@@ -16,7 +16,7 @@ export function NotificationFeedList({
 }) {
   if (items.length === 0) {
     return (
-      <div className="p-8 rounded-2xl border-[0.5px] border-[#CCD3D9]/60 bg-white text-center text-xs text-slate-500">
+      <div className="p-8 rounded-2xl border-[0.5px] border-[#CCD3D9]/60 bg-white text-center text-xs text-slate-600">
         {emptyText}
       </div>
     );
@@ -58,7 +58,7 @@ export function NotificationFeedList({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#F6F8FA] text-slate-500">
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#F6F8FA] text-slate-600">
                   {n.status}
                 </span>
                 {onDismiss && (
@@ -67,7 +67,7 @@ export function NotificationFeedList({
                     onClick={() => onDismiss(n.id)}
                     aria-label="Dismiss notification"
                     title="Dismiss notification"
-                    className="w-6 h-6 inline-flex items-center justify-center rounded-md border-0 hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"
+                    className="w-6 h-6 inline-flex items-center justify-center rounded-md border-0 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition-colors"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -77,14 +77,14 @@ export function NotificationFeedList({
 
             <div>
               <div className="text-[13px] font-semibold text-[#010440]">{n.title}</div>
-              <div className="text-xs text-slate-600 mt-0.5 text-pretty">
+              <div className="text-xs text-slate-700 mt-0.5 text-pretty">
                 <span className="font-medium text-[#010440]">Why:</span> {reason}
               </div>
             </div>
 
             {changes.length > 0 && (
               <div className="rounded-lg bg-[#F6F8FA] p-2.5 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500">
+                <div className="text-[11px] font-medium text-slate-600">
                   Changes recorded
                 </div>
                 {changes.map((c, idx) => (
@@ -93,7 +93,7 @@ export function NotificationFeedList({
                     className="text-[11px] flex flex-wrap items-center gap-1.5 text-[#010440]"
                   >
                     <span className="font-medium">{c.field}:</span>
-                    <span className="px-1.5 py-0.5 rounded-md bg-white text-slate-500 line-through">
+                    <span className="px-1.5 py-0.5 rounded-md bg-white text-slate-600 line-through">
                       {c.old}
                     </span>
                     <span className="text-[#4B71BF] font-semibold">→</span>
@@ -106,7 +106,7 @@ export function NotificationFeedList({
             )}
 
             {!compact && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] text-slate-600">
                 <span>
                   {actorName ? `Changed by: ${actorName}` : "Automated Update"} · To:{" "}
                   <span className="font-mono">{n.recipient}</span>

@@ -335,7 +335,7 @@ export function SupportOwnerDashboard() {
               <tbody className="divide-y divide-[#CCD3D9]/60">
                 {(data?.tickets || []).length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-600">
                       No tickets recorded for selected filter.
                     </td>
                   </tr>
@@ -344,7 +344,7 @@ export function SupportOwnerDashboard() {
                     <tr key={t.id} className="hover:bg-[#F6F8FA]">
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <div className="font-mono font-bold text-[#3B4FBF]">{t.ticket_code}</div>
-                        <div className="inline-flex items-center gap-1 text-[10px] text-slate-600 mt-0.5">
+                        <div className="inline-flex items-center gap-1 text-[10px] text-slate-700 mt-0.5">
                           {t.source_type === "RUNTIME_BUG" ? (
                             <>
                               <Bug className="w-3 h-3 text-rose-600" /> Runtime Bug
@@ -361,7 +361,7 @@ export function SupportOwnerDashboard() {
                           <div className="font-bold text-[#010440] truncate">
                             {t.reporter_name || "Guest"}
                           </div>
-                          <div className="text-[10px] text-slate-500 truncate">
+                          <div className="text-[10px] text-slate-600 truncate">
                             {t.reporter_role || "USER"} · {[t.reporter_phone, t.reporter_email].filter(Boolean).join(" · ") || "—"}
                           </div>
                         </div>
@@ -369,7 +369,7 @@ export function SupportOwnerDashboard() {
                       <td className="px-3 py-2.5">
                         <div className="max-w-[260px]">
                           <div className="font-semibold text-[#010440] truncate">{t.error_title}</div>
-                          <div className="text-[10px] font-mono text-slate-500 truncate">
+                          <div className="text-[10px] font-mono text-slate-600 truncate">
                             {t.page_url || "/"}
                           </div>
                         </div>
@@ -380,7 +380,7 @@ export function SupportOwnerDashboard() {
                             Attached
                           </span>
                         ) : (
-                          <span className="text-slate-400">None</span>
+                          <span className="text-slate-500">None</span>
                         )}
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
@@ -441,11 +441,11 @@ export function SupportOwnerDashboard() {
             <div className="card-clean rounded-xl p-3.5 bg-white space-y-2">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <span className="text-[10px] uppercase text-slate-500 block">Reporter</span>
+                  <span className="text-[10px] uppercase text-slate-600 block">Reporter</span>
                   <strong>{selected.reporter_name || "Guest"}</strong> ({selected.reporter_role})
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase text-slate-500 block">Phone / Email</span>
+                  <span className="text-[10px] uppercase text-slate-600 block">Phone / Email</span>
                   <strong>{[selected.reporter_phone, selected.reporter_email].filter(Boolean).join(" · ") || "—"}</strong>
                 </div>
               </div>
@@ -456,7 +456,7 @@ export function SupportOwnerDashboard() {
                   </div>
                   {Object.entries(selected.technical_context).map(([k, v]) => (
                     <div key={k} className="break-all">
-                      <span className="text-slate-500">{k}:</span> {String(v)}
+                      <span className="text-slate-600">{k}:</span> {String(v)}
                     </div>
                   ))}
                 </div>
@@ -489,7 +489,7 @@ export function SupportOwnerDashboard() {
                     className="w-full max-h-[380px] object-contain rounded-lg border border-slate-200 bg-[#F6F8FA]"
                   />
                 ) : (
-                  <div className="text-slate-500">Screenshot preview unavailable.</div>
+                  <div className="text-slate-600">Screenshot preview unavailable.</div>
                 )}
               </div>
             )}

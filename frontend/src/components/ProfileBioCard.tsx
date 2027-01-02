@@ -145,11 +145,11 @@ function BioItem({
   return (
     <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/80 min-w-0 flex items-start justify-between gap-2">
       <div className="min-w-0 flex-1">
-        <div className="text-[11px] font-medium text-slate-500 flex flex-wrap items-center gap-1">
+        <div className="text-[11px] font-medium text-slate-600 flex flex-wrap items-center gap-1">
           {icon}
           <span>{label}</span>
           {isPrivate && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200/70 text-[9px] font-semibold uppercase text-slate-600 leading-none">
+            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200/70 text-[9px] font-semibold uppercase text-slate-700 leading-none">
               <Lock className="w-2.5 h-2.5" />
               Private
             </span>
@@ -172,7 +172,7 @@ function BioItem({
               value
             )
           ) : (
-            <span className="text-slate-400 font-normal">Not set</span>
+            <span className="text-slate-500 font-normal">Not set</span>
           )}
         </div>
       </div>
@@ -183,7 +183,7 @@ function BioItem({
           onClick={handleCopy}
           title={`Copy ${label}`}
           aria-label={`Copy ${label}`}
-          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-slate-500 hover:text-[#3B4FBF] shrink-0 transition-colors"
+          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-slate-600 hover:text-[#3B4FBF] shrink-0 transition-colors"
         >
           {copied ? (
             <Check className="w-3.5 h-3.5 text-[#5c6619]" />
@@ -505,7 +505,7 @@ export function ProfileBioCard({
                     onClick={() => void handlePhotoRemove()}
                     title="Remove Profile Photo"
                     aria-label="Remove Profile Photo"
-                    className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-slate-600 hover:text-rose-700 text-xs btn-tactile disabled:opacity-60"
+                    className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-slate-700 hover:text-rose-700 text-xs btn-tactile disabled:opacity-60"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -663,7 +663,7 @@ export function ProfileBioCard({
             </div>
             {completeness.missing.length > 0 && (
               <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
-                <span className="text-slate-500 mr-0.5">Missing:</span>
+                <span className="text-slate-600 mr-0.5">Missing:</span>
                 {completeness.missing.slice(0, 6).map((label) => (
                   <span
                     key={label}
@@ -673,7 +673,7 @@ export function ProfileBioCard({
                   </span>
                 ))}
                 {completeness.missing.length > 6 && (
-                  <span className="text-slate-500">+{completeness.missing.length - 6} more</span>
+                  <span className="text-slate-600">+{completeness.missing.length - 6} more</span>
                 )}
               </div>
             )}
@@ -1071,7 +1071,7 @@ export function ProfileBioCard({
 
             {profile.assigned_campuses.length > 0 && (
               <div className="pt-2 border-t border-slate-100">
-                <div className="text-[11px] font-medium text-slate-500 mb-2 flex items-center gap-1">
+                <div className="text-[11px] font-medium text-slate-600 mb-2 flex items-center gap-1">
                   <Building2 className="w-3 h-3" strokeWidth={1.6} />
                   Assigned Campuses &amp; Divisions
                 </div>
@@ -1095,7 +1095,7 @@ export function ProfileBioCard({
             )}
 
             {profile.legacy_name_variants.length > 1 && (
-              <div className="text-[11px] text-slate-600 pt-1">
+              <div className="text-[11px] text-slate-700 pt-1">
                 Sheet Variants:{" "}
                 <span className="font-mono text-[#010440]">
                   {profile.legacy_name_variants.join(" / ")}
@@ -1147,7 +1147,7 @@ export function ProfileBioCard({
             </div>
 
             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/80">
-              <div className="text-[11px] font-medium text-slate-500">Bio / Summary Notes</div>
+              <div className="text-[11px] font-medium text-slate-600">Bio / Summary Notes</div>
               <p className="text-xs text-[#010440] mt-1 whitespace-pre-line leading-relaxed">
                 {profile.bio_notes ||
                   `${profile.name} (${profile.role_label}) — active at ${
@@ -1205,7 +1205,7 @@ export function ProfileBioCard({
             title="Emergency & Residential Safety"
             icon={<HeartPulse className="w-3.5 h-3.5 text-[#3B4FBF]" strokeWidth={1.75} />}
             badge={
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-600">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700">
                 <Lock className="w-2.5 h-2.5" />
                 Owner &amp; AH Only
               </span>
@@ -1237,8 +1237,8 @@ export function ProfileBioCard({
                 </div>
               </div>
             ) : (
-              <div className="px-3.5 py-4 rounded-md bg-[#F6F8FA] border border-slate-200/80 text-xs text-slate-500 flex items-start gap-2.5">
-                <CalendarOff className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+              <div className="px-3.5 py-4 rounded-md bg-[#F6F8FA] border border-slate-200/80 text-xs text-slate-600 flex items-start gap-2.5">
+                <CalendarOff className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                 <span>
                   Personal Date of Birth, blood group, emergency contacts, and home address are restricted to the profile owner and Academic Head.
                 </span>

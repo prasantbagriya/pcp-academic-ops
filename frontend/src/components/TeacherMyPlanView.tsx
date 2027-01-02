@@ -237,7 +237,7 @@ export function TeacherMyPlanView({
                 className={`px-2.5 py-1 rounded-md font-bold ${
                   scopeFilter === "MINE"
                     ? "bg-[#3B4FBF]/[0.10] text-[#010440]"
-                    : "text-slate-600 hover:text-[#010440]"
+                    : "text-slate-700 hover:text-[#010440]"
                 }`}
               >
                 My Plans
@@ -248,7 +248,7 @@ export function TeacherMyPlanView({
                 className={`px-2.5 py-1 rounded-md font-bold ${
                   scopeFilter === "ALL"
                     ? "bg-[#3B4FBF]/[0.10] text-[#010440]"
-                    : "text-slate-600 hover:text-[#010440]"
+                    : "text-slate-700 hover:text-[#010440]"
                 }`}
               >
                 All Wing ({plans.length})
@@ -270,7 +270,7 @@ export function TeacherMyPlanView({
       </div>
 
       {visiblePlans.length === 0 ? (
-        <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
+        <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-600">
           {emptyText || "Academy Head has not published an active Master Lecture Plan for you yet."}
         </div>
       ) : (
@@ -294,7 +294,7 @@ export function TeacherMyPlanView({
                     <div className="font-semibold">
                       {p.batch_display} · {p.subject}
                     </div>
-                    <div className={`text-[10.5px] tabular-nums ${isSel ? "text-[#3B4FBF]" : "text-slate-500"}`}>
+                    <div className={`text-[10.5px] tabular-nums ${isSel ? "text-[#3B4FBF]" : "text-slate-600"}`}>
                       {p.completed_lectures ?? 0}/{p.total_lectures} done · {p.title}
                     </div>
                   </button>
@@ -373,7 +373,7 @@ export function TeacherMyPlanView({
                   ))}
                 </div>
                 <div className="relative min-w-[200px]">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchTerm}
@@ -387,7 +387,7 @@ export function TeacherMyPlanView({
               {/* Week-by-Week Lecture Cards (Matches Admin Governance View Identically) */}
               <div className="p-4 space-y-4">
                 {groupedByWeek.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-slate-500 border border-slate-200 rounded-lg">
+                  <div className="py-8 text-center text-xs text-slate-600 border border-slate-200 rounded-lg">
                     No lectures match this filter or search.
                   </div>
                 ) : (
@@ -405,7 +405,7 @@ export function TeacherMyPlanView({
                       <div key={weekNo} className="space-y-2.5">
                         <div className="px-3.5 py-2.5 rounded-xl bg-[#F1F4F7] text-[#010440] flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-semibold">Week {weekNo}</span>
-                          <span className="tabular-nums text-[11px] font-medium text-slate-600">
+                          <span className="tabular-nums text-[11px] font-medium text-slate-700">
                             {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
                           </span>
                         </div>
@@ -438,7 +438,7 @@ export function TeacherMyPlanView({
                                       {l.lecture_name || l.topic_name}
                                     </strong>
                                   </div>
-                                  <div className="text-[11px] tabular-nums text-slate-500 mt-1">
+                                  <div className="text-[11px] tabular-nums text-slate-600 mt-1">
                                     Planned:{" "}
                                     {l.planned_start_date
                                       ? l.planned_end_date && l.planned_end_date !== l.planned_start_date
@@ -458,7 +458,7 @@ export function TeacherMyPlanView({
                                         ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                         : isRunning
                                           ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-                                          : "bg-white border-slate-200 text-slate-500"
+                                          : "bg-white border-slate-200 text-slate-600"
                                     }`}
                                   >
                                     {isDone ? "100% Done" : isRunning ? `${pct}% Running` : "Pending"}
@@ -624,7 +624,7 @@ export function TeacherMyPlanView({
                       {rq.plan_label}
                       {rq.lecture_label ? ` · ${rq.lecture_label}` : ""}
                     </div>
-                    <div className="text-slate-500 truncate">{rq.reason}</div>
+                    <div className="text-slate-600 truncate">{rq.reason}</div>
                   </div>
                   <span className="px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 bg-white">
                     {rq.status}

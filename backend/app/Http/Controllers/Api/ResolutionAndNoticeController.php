@@ -970,7 +970,30 @@ final class ResolutionAndNoticeController extends Controller
             ], 422);
         }
 
-        $hasPaperTaskContext = isset($data['question_paper_task_id']) && $data['question_paper_task_id'] !== null;
+        $qpTask = null;
+        $hasPaperTaskContext = false;
+        if (isset($data['question_paper_task_id']) && $data['question_paper_task_id'] !== null) {
+            $qpTask = \App\Models\QuestionPaperTask::query()->find((int) $data['question_paper_task_id']);
+            if ($qpTask === null || $qpTask->status === 'CANCELLED') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Referenced question paper task was not found or is cancelled.',
+                ], 422);
+            }
+            if ($wingCampusId !== null && (int) $qpTask->campus_id !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: question paper task belongs to another wing.',
+                ], 403);
+            }
+            if (count($orderedFaculties) !== 1 || (int) $qpTask->faculty_id !== (int) $orderedFaculties[0]->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Question paper task does not match the selected teacher recipient.',
+                ], 422);
+            }
+            $hasPaperTaskContext = true;
+        }
 
         foreach ($orderedFaculties as $faculty) {
             if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
@@ -1062,10 +1085,16 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $count = count($issued);
-        if ($hasPaperTaskContext && $issued !== [] && \Illuminate\Support\Facades\Schema::hasTable('question_paper_tasks')) {
-            $qpTask = \App\Models\QuestionPaperTask::query()->find((int) $data['question_paper_task_id']);
-            if ($qpTask !== null && $qpTask->faculty_id === $issued[0]->faculty_id) {
-                app(\App\Services\QuestionPaperTaskService::class)->linkNotice($qpTask, $issued[0], $request->user());
+        if ($hasPaperTaskContext && $qpTask !== null && $issued !== []) {
+            $freshQpTask = \App\Models\QuestionPaperTask::query()->find($qpTask->id);
+            if ($freshQpTask !== null && $freshQpTask->status !== 'CANCELLED' && (int) $freshQpTask->faculty_id === (int) $issued[0]->faculty_id) {
+                $noticeScope = isset($data['question_paper_notice_type']) ? strtoupper(trim((string) $data['question_paper_notice_type'])) : null;
+                app(\App\Services\QuestionPaperTaskService::class)->linkNotice(
+                    $freshQpTask,
+                    $issued[0],
+                    $request->user(),
+                    in_array($noticeScope, ['CORRECTION', 'DELAY'], true) ? $noticeScope : null,
+                );
             }
         }
         $serialized = array_map(
@@ -1284,6 +1313,7 @@ final class ResolutionAndNoticeController extends Controller
             'send_push' => ['nullable', 'boolean'],
             'include_daily_report_pdf' => ['nullable', 'boolean'],
             'question_paper_task_id' => ['nullable', 'integer', 'exists:question_paper_tasks,id'],
+            'question_paper_notice_type' => ['nullable', 'string', 'in:CORRECTION,DELAY'],
             'context' => ['nullable', 'array'],
         ]);
     }

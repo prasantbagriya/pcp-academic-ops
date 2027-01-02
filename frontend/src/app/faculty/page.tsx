@@ -752,7 +752,7 @@ export default function FacultyDprPage() {
                       : "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                     : chip.id === "BIRTHDAY" && birthdayCount > 0
                       ? "bg-[#99A637]/15 text-[#010440] border-[#99A637]/60 hover:border-[#99A637]"
-                      : "bg-white text-slate-600 border-slate-200 hover:border-[#3B4FBF]/45"
+                      : "bg-white text-slate-700 border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
                 {chip.id === "BIRTHDAY" && <Cake className="w-3 h-3 shrink-0" />}
@@ -841,7 +841,7 @@ export default function FacultyDprPage() {
                       </span>
                     </div>
                   </div>
-                  <div className={`truncate mt-0.5 ${active ? "text-slate-700 font-medium" : "text-slate-600"}`}>
+                  <div className={`truncate mt-0.5 ${active ? "text-slate-700 font-medium" : "text-slate-700"}`}>
                     {f.name} {f.subject ? `(${f.subject})` : ""}
                   </div>
                 </button>
@@ -856,7 +856,7 @@ export default function FacultyDprPage() {
             busy ? (
               <LoadingState label="Loading unified faculty DPR..." compact />
             ) : (
-              <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-500">
+              <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-600">
                 Select a faculty member.
               </div>
             )
@@ -895,7 +895,7 @@ export default function FacultyDprPage() {
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-slate-600">
                       <span>
                         Home Campus: <strong>{dprHomeCampusCode || "N/A"}</strong> ·
                         Norm:{" "}
@@ -999,7 +999,7 @@ export default function FacultyDprPage() {
                                         } ${
                                           checked
                                             ? "bg-white border-[#3B4FBF] font-semibold text-[#010440]"
-                                            : "bg-white/70 border-slate-200 text-slate-600"
+                                            : "bg-white/70 border-slate-200 text-slate-700"
                                         }`}
                                       >
                                         <input
@@ -1052,13 +1052,13 @@ export default function FacultyDprPage() {
                             )}
                           </div>
                           {(dpr.summary.cross_wing_transit_minutes ?? 0) > 0 && (
-                            <div className="text-[10px] text-slate-500 whitespace-nowrap">
+                            <div className="text-[10px] text-slate-600 whitespace-nowrap">
                               Class {formatDurationMinutes(dpr.summary.pure_class_minutes ?? 0)} + Transfer
                             </div>
                           )}
                         </div>
                         <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                          <div className="text-[10px] font-semibold text-slate-500 uppercase whitespace-nowrap">
+                          <div className="text-[10px] font-semibold text-slate-600 uppercase whitespace-nowrap">
                             Overlap Cut
                           </div>
                           <div className="font-bold text-[#010440] text-sm">
@@ -1233,7 +1233,7 @@ export default function FacultyDprPage() {
 
                 {/* Shift Timeline Ruler */}
                 <div className="pt-3 border-t border-slate-200/50">
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1.5 font-mono tabular-nums">
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1.5 font-mono tabular-nums">
                     <span>{fmtRuler(rulerStart)}</span>
                     <span>{fmtRuler(Math.round(rulerStart + rulerSpan * 0.33))}</span>
                     <span>{fmtRuler(Math.round(rulerStart + rulerSpan * 0.67))}</span>
@@ -1329,7 +1329,7 @@ export default function FacultyDprPage() {
                         </span>
                       )}
                       {dpr.daily_eod_report.faculty_signature && (
-                        <span className="text-[10px] text-slate-600">
+                        <span className="text-[10px] text-slate-700">
                           Sign: <strong>{dpr.daily_eod_report.faculty_signature}</strong>
                         </span>
                       )}
@@ -1339,7 +1339,7 @@ export default function FacultyDprPage() {
                       {dpr.daily_eod_report.remarks_by_faculty?.trim() || "No overall EOD remark added."}
                     </div>
                   </div>
-                  <div className="text-[10px] text-slate-500 font-mono whitespace-nowrap">
+                  <div className="text-[10px] text-slate-600 font-mono whitespace-nowrap">
                     {new Date(
                       dpr.daily_eod_report.last_edited_at || dpr.daily_eod_report.submitted_at
                     ).toLocaleString()}
@@ -1384,10 +1384,10 @@ export default function FacultyDprPage() {
                             </span>
                             <span className="font-semibold text-[#010440]">{qp.title}</span>
                             {qp.batch_label && (
-                              <span className="text-[11px] text-slate-600">· {qp.batch_label}</span>
+                              <span className="text-[11px] text-slate-700">· {qp.batch_label}</span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-[11px] text-slate-600">
                             Deadline (AH/Scheduler): <strong className="text-[#010440]">{qp.due_at_label}</strong>
                             {qp.submitted_at_label ? ` · Submitted: ${qp.submitted_at_label}` : ""}
                             {qp.correction_count > 0 ? ` · ${qp.correction_count} Correction(s)` : ""}
@@ -1421,7 +1421,7 @@ export default function FacultyDprPage() {
                         className={`px-2 py-1 text-[10px] font-bold transition-colors ${
                           scheduleViewMode === "day"
                             ? "bg-[#3B4FBF] text-white"
-                            : "text-slate-600 hover:bg-[#F6F8FA]"
+                            : "text-slate-700 hover:bg-[#F6F8FA]"
                         }`}
                       >
                         Day
@@ -1432,7 +1432,7 @@ export default function FacultyDprPage() {
                         className={`px-2 py-1 text-[10px] font-bold border-l border-slate-200 transition-colors ${
                           scheduleViewMode === "upcoming"
                             ? "bg-[#3B4FBF] text-white"
-                            : "text-slate-600 hover:bg-[#F6F8FA]"
+                            : "text-slate-700 hover:bg-[#F6F8FA]"
                         }`}
                       >
                         Upcoming Planned
@@ -1442,7 +1442,7 @@ export default function FacultyDprPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     {scheduleViewMode === "day" && (
                       <>
-                        <span className="text-[11px] font-normal text-slate-500">
+                        <span className="text-[11px] font-normal text-slate-600">
                           Campuses: {dpr.summary?.scheduled_campuses.join(" + ") || "—"}
                         </span>
                         <button
@@ -1515,7 +1515,7 @@ export default function FacultyDprPage() {
                           {upcomingLoading ? "Loading..." : "Refresh"}
                         </button>
                       </div>
-                      <span className="text-[11px] text-slate-600 font-medium">
+                      <span className="text-[11px] text-slate-700 font-medium">
                         {upcomingData ? `${upcomingData.total_slots} slot(s) across ${upcomingData.days.length} day(s) · DRAFT & PUBLISHED` : ""}
                       </span>
                     </div>
@@ -1525,9 +1525,9 @@ export default function FacultyDprPage() {
                       </div>
                     )}
                     {upcomingLoading && !upcomingData ? (
-                      <div className="p-6 text-center text-xs text-slate-500">Loading upcoming planned slots...</div>
+                      <div className="p-6 text-center text-xs text-slate-600">Loading upcoming planned slots...</div>
                     ) : !upcomingData || upcomingData.days.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-slate-500">
+                      <div className="p-6 text-center text-xs text-slate-600">
                         No upcoming slots planned between <span className="font-mono font-semibold text-[#010440]">{upcomingFrom}</span> and <span className="font-mono font-semibold text-[#010440]">{upcomingTo}</span>. Use <strong>Add Slot</strong> to plan single or multi-date future slots.
                       </div>
                     ) : (
@@ -1537,10 +1537,10 @@ export default function FacultyDprPage() {
                             <div className="px-4 py-2 bg-[#F6F8FA] flex flex-wrap items-center justify-between gap-2 text-xs">
                               <div className="flex items-center gap-2 font-bold text-[#010440]">
                                 <span className="font-mono tabular-nums">{dayGroup.date}</span>
-                                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] text-slate-600">
+                                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] text-slate-700">
                                   {dayGroup.day_label}
                                 </span>
-                                <span className="text-[11px] font-normal text-slate-500">
+                                <span className="text-[11px] font-normal text-slate-600">
                                   {dayGroup.tasks_count} slot(s)
                                   {dayGroup.draft_count > 0 ? ` · ${dayGroup.draft_count} DRAFT` : ""}
                                 </span>
@@ -1582,7 +1582,7 @@ export default function FacultyDprPage() {
                                           <div className="font-mono font-bold text-[#3B4FBF] tabular-nums">
                                             {t.start_time} – {t.end_time}
                                           </div>
-                                          <div className="text-[10px] text-slate-500 tabular-nums">
+                                          <div className="text-[10px] text-slate-600 tabular-nums">
                                             {formatDurationMinutes(t.duration_minutes)}
                                           </div>
                                           {t.weekly_frequency?.badge_label && (
@@ -1606,7 +1606,7 @@ export default function FacultyDprPage() {
                                               {t.task_label || t.task_type}
                                             </span>
                                             <span className="font-semibold text-[#010440]">{t.batch_display || "—"}</span>
-                                            {t.subject && <span className="text-slate-600">· {t.subject}</span>}
+                                            {t.subject && <span className="text-slate-700">· {t.subject}</span>}
                                             {t.is_substitute_duty && (
                                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 font-bold">
                                                 Sub duty for {t.faculty_code || "Faculty"}
@@ -1629,7 +1629,7 @@ export default function FacultyDprPage() {
                                                 </span>
                                               )}
                                               {t.topic_name && (
-                                                <span className="text-slate-600">{t.topic_name}</span>
+                                                <span className="text-slate-700">{t.topic_name}</span>
                                               )}
                                             </div>
                                           )}
@@ -1680,13 +1680,13 @@ export default function FacultyDprPage() {
                                                   })
                                                 }
                                                 title={slotStarted ? "Cancel started slot with reason" : "Delete this slot before class starts"}
-                                                className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-400 hover:bg-rose-50 btn-tactile"
+                                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-rose-700 hover:border-rose-400 hover:bg-rose-50 btn-tactile"
                                               >
                                                 <Trash2 className="w-3.5 h-3.5" />
                                               </button>
                                             )}
                                             {hasRoleForSlot && slotStarted && !canAdminManageStarted && (
-                                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">
                                                 Started
                                               </span>
                                             )}
@@ -1704,14 +1704,14 @@ export default function FacultyDprPage() {
                     )}
                   </div>
                 ) : dpr.tasks.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500 bg-white">
+                  <div className="p-6 text-center text-xs text-slate-600 bg-white">
                     No scheduled slots or DPR entries found on <span className="font-mono font-semibold text-[#010440]">{dpr.schedule_date}</span>. Use <strong>Add Slot</strong> above to add one.
                   </div>
                 ) : (
                   <div className="overflow-x-auto bg-white">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <tr className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
                           <th className="px-3.5 py-2.5 whitespace-nowrap">Time</th>
                           <th className="px-3.5 py-2.5">Class / Task</th>
                           <th className="px-3.5 py-2.5 whitespace-nowrap">Wing / Room</th>
@@ -1765,7 +1765,7 @@ export default function FacultyDprPage() {
                                 <div className="font-mono font-bold text-[#3B4FBF] tabular-nums">
                                   {t.start_time} – {t.end_time}
                                 </div>
-                                <div className="text-[10px] text-slate-500 tabular-nums mt-0.5">
+                                <div className="text-[10px] text-slate-600 tabular-nums mt-0.5">
                                   {formatDurationMinutes(t.duration_minutes)}
                                 </div>
                                 {t.weekly_frequency?.badge_label && (
@@ -1856,13 +1856,13 @@ export default function FacultyDprPage() {
                                         ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                                         : mLog?.status === "NAHI_HUA" || mLog?.status === "CHHUTTI"
                                           ? "bg-rose-50 border-rose-300 text-rose-800"
-                                          : "bg-slate-50 border-slate-200 text-slate-600"
+                                          : "bg-slate-50 border-slate-200 text-slate-700"
                                     }`}
                                   >
                                     Floor: {floorLabel}
                                   </span>
                                   {mLog?.actual_in_time && (
-                                    <span className="font-mono text-slate-600">
+                                    <span className="font-mono text-slate-700">
                                       {mLog.actual_in_time.slice(0, 5)}–{mLog.actual_out_time ? mLog.actual_out_time.slice(0, 5) : "…"}
                                     </span>
                                   )}
@@ -1912,7 +1912,7 @@ export default function FacultyDprPage() {
                                             ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
                                             : t.eod_teaching_log.eod_status === "NOT_COMPLETED"
                                               ? "bg-rose-50 border-rose-300 text-rose-800"
-                                              : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                              : "bg-[#F6F8FA] border-slate-200 text-slate-700"
                                       }`}
                                     >
                                       EOD: {String(t.eod_teaching_log.eod_status || "LOGGED").replace(/_/g, " ")}
@@ -1923,7 +1923,7 @@ export default function FacultyDprPage() {
                                       </span>
                                     )}
                                     {t.eod_teaching_log.topic_name && (
-                                      <span className="text-slate-600 truncate max-w-[180px]" title={t.eod_teaching_log.topic_name}>
+                                      <span className="text-slate-700 truncate max-w-[180px]" title={t.eod_teaching_log.topic_name}>
                                         {t.eod_teaching_log.topic_name}
                                       </span>
                                     )}
@@ -1981,7 +1981,7 @@ export default function FacultyDprPage() {
                                           type="button"
                                           disabled={subBusyId === t.id}
                                           onClick={() => void handleAssignDprSubstitute(t.id, null)}
-                                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
+                                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 text-[10px] font-semibold"
                                         >
                                           Clear
                                         </button>
@@ -2007,13 +2007,13 @@ export default function FacultyDprPage() {
                                         })
                                       }
                                       title={slotStarted ? "Cancel started slot with reason" : "Delete this slot before class starts"}
-                                      className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-400 hover:bg-rose-50 btn-tactile"
+                                      className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-rose-700 hover:border-rose-400 hover:bg-rose-50 btn-tactile"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
                                     </button>
                                   )}
-                                  {hasRoleForSlot && slotStarted && (
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                                  {hasRoleForSlot && slotStarted && !canAdminManageStarted && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">
                                       Started
                                     </span>
                                   )}
@@ -2048,7 +2048,7 @@ export default function FacultyDprPage() {
                             {ct.faculty_name ? ` (${ct.faculty_name})` : ""}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-600">
+                        <div className="text-[11px] text-slate-700">
                           {ct.campus_code}
                           {ct.room_no ? ` · Room ${ct.room_no}` : ""} · {ct.batch_display || ct.task_label || ct.task_type}
                         </div>
@@ -2101,30 +2101,30 @@ export default function FacultyDprPage() {
                   {/* Official DPR Day Header Strip */}
                   <div className="card-clean rounded-xl bg-[#F6F8FA] p-3.5 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[11px]">
                     <div>
-                      <span className="text-[10px] font-bold uppercase text-slate-500 block">Faculty Code</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-600 block">Faculty Code</span>
                       <span className="font-mono font-bold text-[#3B4FBF]">{dpr.faculty.faculty_code}</span>
                     </div>
                     <div className="col-span-2 sm:col-span-1 lg:col-span-2">
-                      <span className="text-[10px] font-bold uppercase text-slate-500 block">Faculty &amp; Subject</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-600 block">Faculty &amp; Subject</span>
                       <span className="font-semibold text-[#010440]">
                         {dpr.faculty.name}{dpr.faculty.subject ? ` · ${dpr.faculty.subject}` : ""}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] font-bold uppercase text-slate-500 block">Duty Hours</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-600 block">Duty Hours</span>
                       <span className="font-bold text-[#010440] tabular-nums">
                         {dpr.summary?.effective_duty_hours ?? 0}h
                         {dpr.summary?.norm_minutes ? ` / ${formatDurationMinutes(dpr.summary.norm_minutes)}` : ""}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] font-bold uppercase text-slate-500 block">Campuses</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-600 block">Campuses</span>
                       <span className="font-semibold text-[#010440]">
                         {dpr.summary?.scheduled_campuses.join(" + ") || "—"}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] font-bold uppercase text-slate-500 block">Day Status</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-600 block">Day Status</span>
                       <span className="font-bold text-[#010440]">
                         {dpr.active_leave
                           ? `On Leave (${dpr.active_leave.leave_type})`
@@ -2139,7 +2139,7 @@ export default function FacultyDprPage() {
 
                   {/* Action Bar for Daily / Full DPR PDF Export */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-[11px] text-slate-600">
+                    <div className="text-[11px] text-slate-700">
                       Showing complete day schedule, floor monitoring logs, teacher EOD updates, and lecture plan tracking for{" "}
                       <strong className="font-mono text-[#010440]">{dpr.schedule_date}</strong>.
                     </div>
@@ -2237,14 +2237,14 @@ export default function FacultyDprPage() {
                   {/* Full-Day Time Table cum DPR Sheet */}
                   <div className="card-clean rounded-xl border border-slate-200 overflow-hidden bg-white">
                     {dpr.tasks.length === 0 ? (
-                      <div className="p-8 text-center text-xs text-slate-500">
+                      <div className="p-8 text-center text-xs text-slate-600">
                         No DPR entries recorded for {dpr.schedule_date}.
                       </div>
                     ) : (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse text-[11px]">
                           <thead>
-                            <tr className="bg-[#F6F8FA] text-slate-600 border-b border-[#CCD3D9]/60 text-[10.5px] font-semibold">
+                            <tr className="bg-[#F6F8FA] text-slate-700 border-b border-[#CCD3D9]/60 text-[10.5px] font-semibold">
                               <th className="px-3 py-2.5 whitespace-nowrap">Time</th>
                               <th className="px-3 py-2.5">Task / Batch / Subject</th>
                               <th className="px-3 py-2.5 whitespace-nowrap">Wing / Room</th>
@@ -2270,7 +2270,7 @@ export default function FacultyDprPage() {
                                     <div className="font-mono font-bold text-[#3B4FBF] tabular-nums">
                                       {t.start_time} – {t.end_time}
                                     </div>
-                                    <div className="text-[10px] text-slate-500 tabular-nums">
+                                    <div className="text-[10px] text-slate-600 tabular-nums">
                                       {formatDurationMinutes(t.duration_minutes)} · {t.status}
                                     </div>
                                     {t.weekly_frequency?.badge_label && (
@@ -2291,7 +2291,7 @@ export default function FacultyDprPage() {
                                       {t.batch_display || "—"}
                                       {t.short_class_label ? ` (${t.short_class_label})` : ""}
                                     </div>
-                                    {t.subject && <div className="text-slate-500">{t.subject}</div>}
+                                    {t.subject && <div className="text-slate-600">{t.subject}</div>}
                                     {t.substitute_faculty_code && (
                                       <div className="text-[10px] font-bold text-[#495113]">
                                         Sub: {t.substitute_faculty_code}
@@ -2304,7 +2304,7 @@ export default function FacultyDprPage() {
                                       {t.campus_code || "—"}
                                       {t.building_code ? ` · ${t.building_code}` : ""}
                                     </div>
-                                    <div className="text-slate-600">{t.room_no ? `Room ${t.room_no}` : "—"}</div>
+                                    <div className="text-slate-700">{t.room_no ? `Room ${t.room_no}` : "—"}</div>
                                     {t.credit_campus_code && t.credit_campus_code !== t.campus_code && (
                                       <div className="text-[10px] text-[#495113] font-semibold">
                                         Credit: {t.credit_campus_code}
@@ -2318,7 +2318,7 @@ export default function FacultyDprPage() {
                                           ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#010440]"
                                           : mLog?.status === "NAHI_HUA" || mLog?.status === "CHHUTTI"
                                             ? "bg-rose-50 border-rose-300 text-rose-800"
-                                            : "bg-slate-50 border-slate-200 text-slate-600"
+                                            : "bg-slate-50 border-slate-200 text-slate-700"
                                       }`}
                                     >
                                       {floorStatus}
@@ -2329,10 +2329,10 @@ export default function FacultyDprPage() {
                                           In: {mLog.actual_in_time ? mLog.actual_in_time.slice(0, 5) : "—"} · Out:{" "}
                                           {mLog.actual_out_time ? mLog.actual_out_time.slice(0, 5) : "Pending"}
                                         </div>
-                                        <div className="text-[10px] text-slate-500">
+                                        <div className="text-[10px] text-slate-600">
                                           Credit: {formatDurationMinutes(mLog.credit_minutes)}
                                         </div>
-                                        {mLog.remark && <div className="text-[10px] text-slate-600 italic">{mLog.remark}</div>}
+                                        {mLog.remark && <div className="text-[10px] text-slate-700 italic">{mLog.remark}</div>}
                                       </>
                                     )}
                                   </td>
@@ -2364,11 +2364,11 @@ export default function FacultyDprPage() {
                                           </div>
                                         )}
                                         {t.eod_teaching_log.remarks && (
-                                          <div className="text-[10px] text-slate-600 italic">{t.eod_teaching_log.remarks}</div>
+                                          <div className="text-[10px] text-slate-700 italic">{t.eod_teaching_log.remarks}</div>
                                         )}
                                       </>
                                     ) : (
-                                      <span className="text-slate-400">Not submitted</span>
+                                      <span className="text-slate-500">Not submitted</span>
                                     )}
                                   </td>
                                   <td className="px-3 py-2.5 min-w-[155px] space-y-0.5">
@@ -2379,7 +2379,7 @@ export default function FacultyDprPage() {
                                             W{ds.week_no}·L{ds.lecture_no ?? "?"} ({ds.actual_minutes}/{ds.planned_minutes}m) · {ds.verify_status}
                                           </div>
                                           {ds.covered_topic_paths && ds.covered_topic_paths.length > 0 && (
-                                            <div className="text-slate-500">{ds.covered_topic_paths.join(" · ")}</div>
+                                            <div className="text-slate-600">{ds.covered_topic_paths.join(" · ")}</div>
                                           )}
                                         </div>
                                       ))
@@ -2388,7 +2388,7 @@ export default function FacultyDprPage() {
                                         Assigned W{t.dsp_target.week_no}·L{t.dsp_target.lecture_no} ({t.dsp_target.completion_pct}% · {t.dsp_target.actual_minutes_spent}/{t.dsp_target.planned_minutes}m)
                                       </div>
                                     ) : (
-                                      <span className="text-slate-400">—</span>
+                                      <span className="text-slate-500">—</span>
                                     )}
                                   </td>
                                 </tr>
@@ -2412,7 +2412,7 @@ export default function FacultyDprPage() {
                       <div className="text-slate-700">
                         {dpr.daily_eod_report.remarks_by_faculty?.trim() || "No overall EOD remark added."}
                       </div>
-                      <div className="text-[10px] font-mono text-slate-500">
+                      <div className="text-[10px] font-mono text-slate-600">
                         Submitted: {new Date(dpr.daily_eod_report.last_edited_at || dpr.daily_eod_report.submitted_at).toLocaleString()}
                       </div>
                     </div>
@@ -2430,7 +2430,7 @@ export default function FacultyDprPage() {
                             <strong>{qp.title}</strong> · {qp.effective_status_label}
                             {qp.late_by_label ? ` (+${qp.late_by_label})` : ""}
                           </span>
-                          <span className="text-[10px] text-slate-500">Due: {qp.due_at_label}</span>
+                          <span className="text-[10px] text-slate-600">Due: {qp.due_at_label}</span>
                         </div>
                       ))}
                     </div>
@@ -2448,7 +2448,7 @@ export default function FacultyDprPage() {
                             <strong className="font-mono text-[#3B4FBF]">{ct.start_time}–{ct.end_time}</strong> · For{" "}
                             {ct.faculty_code || "Colleague"}{ct.faculty_name ? ` (${ct.faculty_name})` : ""}
                           </span>
-                          <span className="text-slate-600">
+                          <span className="text-slate-700">
                             {ct.campus_code}{ct.room_no ? ` · Room ${ct.room_no}` : ""} · {ct.batch_display || ct.task_label || ct.task_type}
                           </span>
                         </div>
@@ -2503,8 +2503,25 @@ export default function FacultyDprPage() {
                     });
                     if (prefill.templateSlug) qp.set("template_slug", prefill.templateSlug);
                     if (prefill.penaltyRuleCode) qp.set("penalty_rule_code", prefill.penaltyRuleCode);
+                    if (prefill.paperNoticeScope) qp.set("paper_notice_scope", prefill.paperNoticeScope);
                     if (prefill.batchLabel) qp.set("batch_label", prefill.batchLabel);
-                    if (prefill.title) qp.set("paper_title", prefill.title);
+                    if (prefill.title) qp.set("notice_title", prefill.title);
+                    if (prefill.paperTitle) qp.set("paper_title", prefill.paperTitle);
+                    if (prefill.correctionCount && prefill.correctionCount > 0) {
+                      qp.set("correction_count", String(prefill.correctionCount));
+                    }
+                    if (prefill.correctionNote) {
+                      qp.set("correction_note", prefill.correctionNote.slice(0, 500));
+                    }
+                    if (
+                      prefill.alreadyLoggedPenaltyPoints !== null &&
+                      prefill.alreadyLoggedPenaltyPoints !== undefined
+                    ) {
+                      qp.set(
+                        "already_logged_penalty_points",
+                        String(prefill.alreadyLoggedPenaltyPoints)
+                      );
+                    }
                     if (prefill.category) qp.set("paper_category", prefill.category);
                     if (prefill.severity) qp.set("paper_severity", prefill.severity);
                     router.push(`/notices?${qp.toString()}`);
@@ -2543,7 +2560,7 @@ export default function FacultyDprPage() {
                             className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
                               noticesListTab === "rejected"
                                 ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
-                                : "bg-white text-slate-600 border-slate-200"
+                                : "bg-white text-slate-700 border-slate-200"
                             }`}
                           >
                             Rejected / Removed ({rejectedFacultyNotices.length})
@@ -2566,7 +2583,7 @@ export default function FacultyDprPage() {
                           ? activeFacultyNotices
                           : rejectedFacultyNotices
                         ).length === 0 ? (
-                        <div className="card-clean rounded-xl p-6 text-center text-xs text-slate-500 bg-white">
+                        <div className="card-clean rounded-xl p-6 text-center text-xs text-slate-600 bg-white">
                           {noticesListTab === "active"
                             ? `No active notices issued to ${dpr.faculty.faculty_code} yet.`
                             : `No notices have been rejected or removed for ${dpr.faculty.faculty_code}.`}
@@ -2649,7 +2666,7 @@ export default function FacultyDprPage() {
                         disabled={notifySending}
                         onClick={() => setNotifyModalOpen(false)}
                         aria-label="Close notify dialog"
-                        className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-[#010440] hover:bg-slate-200/70 disabled:opacity-40"
+                        className="w-7 h-7 rounded-md flex items-center justify-center text-slate-600 hover:text-[#010440] hover:bg-slate-200/70 disabled:opacity-40"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -2660,7 +2677,7 @@ export default function FacultyDprPage() {
                         <div className="font-bold text-[#010440]">
                           {dpr.faculty.faculty_code} — {dpr.faculty.name}
                         </div>
-                        <div className="text-[11px] text-slate-600 tabular-nums inline-flex items-center gap-1.5">
+                        <div className="text-[11px] text-slate-700 tabular-nums inline-flex items-center gap-1.5">
                           <span>
                             Date: <strong className="font-mono text-[#010440]">{date}</strong> · Active tasks:{" "}
                             <strong className="font-mono text-[#010440]">{dpr.tasks.length}</strong>

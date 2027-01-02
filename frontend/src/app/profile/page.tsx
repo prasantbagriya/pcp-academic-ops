@@ -469,7 +469,7 @@ export default function ProfileAndDirectoryPage() {
                     onAvatarUpdated={(updated) => setMyProfile(updated)}
                   />
                 ) : (
-                  <div className="card-clean rounded-xl p-8 bg-white text-center text-xs text-slate-500">
+                  <div className="card-clean rounded-xl p-8 bg-white text-center text-xs text-slate-600">
                     {profileErr
                       ? "Could not load profile bio-data."
                       : "Loading your profile bio-data..."}
@@ -486,7 +486,7 @@ export default function ProfileAndDirectoryPage() {
                         className="card-interactive rounded-lg p-4 text-left flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                          <div className="text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
                             <BookOpenCheck className="w-3.5 h-3.5 text-[#3B4FBF]" />
                             Lecture Plans
                           </div>
@@ -494,7 +494,7 @@ export default function ProfileAndDirectoryPage() {
                             View DSP Progress
                           </div>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                       </button>
                     )}
 
@@ -505,7 +505,7 @@ export default function ProfileAndDirectoryPage() {
                         className="card-interactive rounded-lg p-4 text-left flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                          <div className="text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
                             <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
                             Official Notices
                           </div>
@@ -515,7 +515,7 @@ export default function ProfileAndDirectoryPage() {
                               : "View Notices & PDFs"}
                           </div>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                       </button>
                     )}
 
@@ -526,7 +526,7 @@ export default function ProfileAndDirectoryPage() {
                         className="card-interactive rounded-lg p-4 text-left flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                          <div className="text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
                             <CalendarOff className="w-3.5 h-3.5 text-[#3B4FBF]" />
                             {hasOwnFaculty ? "Leaves & CL Ledger" : "Leave Requests"}
                           </div>
@@ -534,7 +534,7 @@ export default function ProfileAndDirectoryPage() {
                             Apply or Check Status
                           </div>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                       </button>
                     )}
 
@@ -544,7 +544,7 @@ export default function ProfileAndDirectoryPage() {
                       className="card-interactive rounded-lg p-4 text-left flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                        <div className="text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
                           <KeyRound className="w-3.5 h-3.5 text-[#3B4FBF]" />
                           Account &amp; Security
                         </div>
@@ -552,7 +552,7 @@ export default function ProfileAndDirectoryPage() {
                           Password, Push &amp; Support
                         </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                     </button>
                   </div>
                 )}
@@ -656,7 +656,7 @@ export default function ProfileAndDirectoryPage() {
                       type="button"
                       aria-label="Clear search"
                       onClick={() => setSearch("")}
-                      className="p-1 text-slate-400 hover:text-[#010440] absolute right-2 top-1/2 -translate-y-1/2"
+                      className="p-1 text-slate-500 hover:text-[#010440] absolute right-2 top-1/2 -translate-y-1/2"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -683,7 +683,7 @@ export default function ProfileAndDirectoryPage() {
             {busyDir && profiles.length === 0 ? (
               <LoadingState label="Loading directory profiles..." compact />
             ) : profiles.length === 0 ? (
-              <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
+              <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-600">
                 No matching profiles found.
               </div>
             ) : (
@@ -750,7 +750,7 @@ export default function ProfileAndDirectoryPage() {
                                     </span>
                                   )}
                                   {(p.emp_code || p.employee_code) && (
-                                    <span className="font-mono text-[10px] text-slate-600 tabular-nums">
+                                    <span className="font-mono text-[10px] text-slate-700 tabular-nums">
                                       ID {p.emp_code || p.employee_code}
                                     </span>
                                   )}
@@ -787,7 +787,7 @@ export default function ProfileAndDirectoryPage() {
                           </div>
                         </div>
 
-                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
                           <span className="inline-flex items-center gap-1 truncate">
                             <Building2 className="w-3 h-3 shrink-0 text-[#4B71BF]" />
                             {p.city || "Sikar"}
@@ -804,7 +804,7 @@ export default function ProfileAndDirectoryPage() {
 
                 {profiles.length > visibleCount && (
                   <div className="flex flex-col items-center gap-2 pt-2">
-                    <span className="text-xs text-slate-500 tabular-nums">
+                    <span className="text-xs text-slate-600 tabular-nums">
                       Showing {visibleCount} of {profiles.length} matching profiles
                     </span>
                     <button

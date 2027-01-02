@@ -101,7 +101,7 @@ export function RoleAppHomeHero({
                       ? "bg-[#99A637]/15 text-[#495113]"
                       : b.accent === "cobalt"
                       ? "bg-[#3B4FBF]/[0.08] text-[#3B4FBF]"
-                      : "bg-[#F1F4F7] text-slate-600"
+                      : "bg-[#F1F4F7] text-slate-700"
                   }`}
                 >
                   {b.label}
@@ -114,7 +114,7 @@ export function RoleAppHomeHero({
             </h2>
 
             {subtitle && (
-              <p className="text-xs text-slate-500 text-pretty line-clamp-2 sm:truncate mt-0.5">
+              <p className="text-xs text-slate-600 text-pretty line-clamp-2 sm:truncate mt-0.5">
                 {subtitle}
               </p>
             )}
@@ -140,13 +140,13 @@ export function RoleAppHomeHero({
                     STAT_DOT_CLASSES[s.tone || "default"]
                   }`}
                 />
-                <span className="text-[11.5px] font-medium text-slate-500 truncate">{s.label}</span>
+                <span className="text-[11.5px] font-medium text-slate-600 truncate">{s.label}</span>
               </div>
               <div className="text-lg font-semibold tracking-[-0.01em] text-[#010440] truncate mt-1">
                 {s.value}
               </div>
               {s.sub && (
-                <div className="text-[11px] text-slate-400 truncate mt-0.5">{s.sub}</div>
+                <div className="text-[11px] text-slate-500 truncate mt-0.5">{s.sub}</div>
               )}
             </div>
           ))}
@@ -199,7 +199,7 @@ export function RoleAppHomeHero({
       )}
 
       {footerNote && (
-        <div className="px-4 py-2.5 sm:px-6 bg-[#F6F8FA]/70 border-t border-[#CCD3D9]/45 text-[11px] text-slate-600">
+        <div className="px-4 py-2.5 sm:px-6 bg-[#F6F8FA]/70 border-t border-[#CCD3D9]/45 text-[11px] text-slate-700">
           {footerNote}
         </div>
       )}
