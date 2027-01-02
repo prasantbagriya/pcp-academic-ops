@@ -76,7 +76,7 @@ final class ClashDetectionService
 
         if ($facultyId !== null && ! $skipFacClash) {
             $facQuery = FacultyDprTask::query()
-                ->with(['campus', 'building', 'room', 'monitoringLog'])
+                ->with(['faculty', 'campus', 'building', 'room', 'monitoringLog'])
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING'])
                 ->where('start_time', '<', $endHis)
@@ -117,6 +117,9 @@ final class ClashDetectionService
                         }
                         $facultyClashes[] = [
                             'conflicting_task_id' => $conflict->id,
+                            'ocs_slot_id' => $conflict->ocs_slot_id,
+                            'faculty_code' => $conflict->faculty?->faculty_code,
+                            'faculty_name' => $conflict->faculty?->name,
                             'campus_code' => $conflict->campus?->code,
                             'building_code' => $conflict->building?->code,
                             'room_no' => $conflict->room?->room_no,
@@ -151,6 +154,9 @@ final class ClashDetectionService
 
                 $facultyClashes[] = [
                     'conflicting_task_id' => $conflict->id,
+                    'ocs_slot_id' => $conflict->ocs_slot_id,
+                    'faculty_code' => $conflict->faculty?->faculty_code,
+                    'faculty_name' => $conflict->faculty?->name,
                     'campus_code' => $conflict->campus?->code,
                     'building_code' => $conflict->building?->code,
                     'room_no' => $conflict->room?->room_no,
@@ -1185,5 +1191,63 @@ final class ClashDetectionService
         $bTok = $this->normalizeBatchToken($bDisplay);
 
         return $aTok !== null && $bTok !== null && $aTok === $bTok;
+    }
+
+    /**
+     * Redact cross-wing conflict details and identifiers for wing-restricted users.
+     *
+     * @param  array<string, mixed>  $clash
+     * @param  int|list<int>|null  $wingCampusId
+     * @return array<string, mixed>
+     */
+    public function redactForWing(array $clash, int|array|null $wingCampusId): array
+    {
+        if ($wingCampusId === null) {
+            return $clash;
+        }
+        $allowedIds = is_array($wingCampusId)
+            ? array_values(array_unique(array_map('intval', $wingCampusId)))
+            : [(int) $wingCampusId];
+
+        if (! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
+            $clash['faculty_clashes'] = array_map(static function (array $item): array {
+                if (empty($item['cross_campus'])) {
+                    return $item;
+                }
+
+                return array_merge($item, [
+                    'conflicting_task_id' => null,
+                    'ocs_slot_id' => null,
+                    'with_task_id' => null,
+                    'with_kind' => null,
+                    'campus_code' => 'OTHER_WING',
+                    'building_code' => null,
+                    'room_no' => null,
+                    'batch_display' => 'Busy in another wing',
+                ]);
+            }, $clash['faculty_clashes']);
+        }
+
+        $allowedCodes = Campus::query()
+            ->whereIn('id', $allowedIds !== [] ? $allowedIds : [-1])
+            ->pluck('code')
+            ->map(static fn ($c): string => strtoupper((string) $c))
+            ->all();
+        if ($allowedCodes !== [] && ! empty($clash['clash_summary']) && is_array($clash['clash_summary'])) {
+            foreach (['conflicts_preview', 'planned_fac_preview'] as $previewKey) {
+                if (! empty($clash['clash_summary'][$previewKey]) && is_array($clash['clash_summary'][$previewKey])) {
+                    $clash['clash_summary'][$previewKey] = array_map(
+                        static fn (string $line): string => (string) preg_replace_callback(
+                            '/@ ([A-Z0-9_\-]+)\)/',
+                            static fn (array $m): string => in_array(strtoupper($m[1]), $allowedCodes, true) ? $m[0] : '@ Another Wing)',
+                            $line,
+                        ),
+                        $clash['clash_summary'][$previewKey],
+                    );
+                }
+            }
+        }
+
+        return $clash;
     }
 }

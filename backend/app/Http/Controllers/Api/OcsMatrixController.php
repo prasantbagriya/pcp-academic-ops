@@ -661,6 +661,123 @@ final class OcsMatrixController extends Controller
         ];
     }
 
+    public function show(Request $request, OcsSlot $ocsSlot): JsonResponse
+    {
+        $slotDate = $ocsSlot->schedule_date->toDateString();
+        if ($denied = $this->enforceWingScope(
+            $request->user(),
+            (int) $ocsSlot->campus_id,
+            $ocsSlot->ocs_division_id ? (int) $ocsSlot->ocs_division_id : null,
+            null,
+            $slotDate,
+        )) {
+            return $denied;
+        }
+
+        $hasDspSessionsTable = Schema::hasTable('dsp_lecture_sessions');
+        $ocsSlot->load([
+            'ocsDivision',
+            'campus',
+            'building.campus',
+            'room',
+            'batch',
+            'faculty',
+            'substituteFaculty',
+            'executionCampus',
+            'dprTask' => static function ($q) use ($hasDspSessionsTable): void {
+                $q->with(['monitoringLog:id,dpr_task_id', 'eodTeachingLog:id,dpr_task_id'])
+                    ->withExists('objections');
+                if ($hasDspSessionsTable) {
+                    $q->withExists('dspSessions');
+                }
+            },
+        ]);
+
+        $nowIst = now('Asia/Kolkata');
+        $allowedWingIds = $request->user()->wingRestrictedCampusIds();
+        $floorInfo = $ocsSlot->room?->floor_label !== null
+            ? ['floor_number' => (int) ($ocsSlot->room->floor_number ?? 99), 'floor_label' => $ocsSlot->room->floor_label]
+            : RoomFloorResolver::resolve($ocsSlot->building?->code, $ocsSlot->room?->room_no);
+
+        $rawClashDetails = $ocsSlot->dprTask?->clash_details ?? $ocsSlot->clash_summary;
+        $safeClashDetails = is_array($rawClashDetails)
+            ? $this->redactClashForWing($rawClashDetails, $allowedWingIds)
+            : $rawClashDetails;
+
+        $slotLeave = $ocsSlot->faculty_id !== null && ! in_array($ocsSlot->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
+            ? $this->leaveService->activeFacultyLeave((int) $ocsSlot->faculty_id, $slotDate, (string) $ocsSlot->start_time, (string) $ocsSlot->end_time)
+            : null;
+        $linkedDpr = $ocsSlot->dprTask;
+        $hasHistorical = $linkedDpr !== null && (
+            $linkedDpr->monitoringLog !== null
+            || $linkedDpr->eodTeachingLog !== null
+            || (bool) ($linkedDpr->objections_exists ?? false)
+            || (bool) ($linkedDpr->dsp_sessions_exists ?? false)
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'id' => $ocsSlot->id,
+                'dpr_task_id' => $linkedDpr?->id,
+                'has_mid_lecture_shift' => (bool) ($linkedDpr?->has_mid_lecture_shift ?? false),
+                'shift_segments' => $linkedDpr ? \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($linkedDpr) : [],
+                'has_started' => $ocsSlot->hasStartedInIst($nowIst),
+                'has_historical_records' => $hasHistorical,
+                'ocs_division_id' => $ocsSlot->ocs_division_id,
+                'ocs_division_code' => $ocsSlot->ocsDivision?->code,
+                'ocs_division_name' => $ocsSlot->ocsDivision?->name,
+                'schedule_date' => $slotDate,
+                'campus_id' => $ocsSlot->campus_id,
+                'campus_code' => $ocsSlot->campus?->code,
+                'building_id' => $ocsSlot->building_id,
+                'building_code' => $ocsSlot->building?->code,
+                'room_id' => $ocsSlot->room_id,
+                'room_no' => $ocsSlot->room?->room_no,
+                'floor_number' => $floorInfo['floor_number'],
+                'floor_label' => $floorInfo['floor_label'],
+                'batch_id' => $ocsSlot->batch_id,
+                'batch_display' => $ocsSlot->batch_display,
+                'short_class_label' => $ocsSlot->short_class_label ?: $ocsSlot->batch?->short_class_label,
+                'faculty_id' => $ocsSlot->faculty_id,
+                'faculty_code' => $ocsSlot->faculty?->faculty_code,
+                'faculty_name' => $ocsSlot->faculty?->name,
+                'substitute_faculty_id' => $ocsSlot->substitute_faculty_id,
+                'substitute_faculty_code' => $ocsSlot->substituteFaculty?->faculty_code,
+                'substitute_faculty_name' => $ocsSlot->substituteFaculty?->name,
+                'faculty_on_leave' => $slotLeave !== null,
+                'leave_type' => $slotLeave?->leave_type,
+                'leave_scope' => $slotLeave?->leave_scope,
+                'coverage_status' => $slotLeave === null
+                    ? 'ON_SCHEDULE'
+                    : ($ocsSlot->substitute_faculty_id !== null ? 'COVERED' : 'NEEDS_SUBSTITUTE'),
+                'emp_code' => $ocsSlot->faculty?->emp_code,
+                'subject' => $ocsSlot->subject,
+                'topic_name' => $ocsSlot->topic_name,
+                'planned_dsp_lecture_id' => $ocsSlot->planned_dsp_lecture_id,
+                'task_type' => $ocsSlot->task_type,
+                'is_self_study' => (bool) $ocsSlot->is_self_study,
+                'task_label' => TaskTypeOption::labelFor($ocsSlot->task_type),
+                'task_color' => TaskTypeOption::colorFor($ocsSlot->task_type),
+                'execution_campus_id' => $ocsSlot->execution_campus_id,
+                'execution_campus_code' => $ocsSlot->executionCampus?->code,
+                'start_time' => substr((string) $ocsSlot->start_time, 0, 5),
+                'end_time' => substr((string) $ocsSlot->end_time, 0, 5),
+                'time_key' => substr((string) $ocsSlot->start_time, 0, 5).'-'.substr((string) $ocsSlot->end_time, 0, 5),
+                'duration_minutes' => $ocsSlot->duration_minutes,
+                'status' => $ocsSlot->status->value,
+                'has_unpublished_changes' => (bool) $ocsSlot->has_unpublished_changes || $ocsSlot->status === ScheduleStatus::DRAFT,
+                'last_change_note' => $ocsSlot->last_change_note,
+                'last_published_changed_at' => $ocsSlot->last_published_changed_at?->toIso8601String(),
+                'last_published_changed_at_ist' => $ocsSlot->last_published_changed_at?->copy()->setTimezone('Asia/Kolkata')->format('h:i A').($ocsSlot->last_published_changed_at ? ' IST' : ''),
+                'has_fac_clash' => (bool) ($linkedDpr?->has_fac_clash ?? ($ocsSlot->clash_summary['has_fac_clash'] ?? false)),
+                'has_room_clash' => (bool) ($linkedDpr?->has_room_clash ?? ($ocsSlot->clash_summary['has_room_clash'] ?? false)),
+                'has_batch_clash' => (bool) ($linkedDpr?->has_batch_clash ?? ($ocsSlot->clash_summary['has_batch_clash'] ?? false)),
+                'clash_details' => $safeClashDetails,
+            ],
+        ]);
+    }
+
     public function checkClash(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -3379,44 +3496,6 @@ final class OcsMatrixController extends Controller
      */
     private function redactClashForWing(array $clash, int|array|null $wingCampusId): array
     {
-        if ($wingCampusId === null) {
-            return $clash;
-        }
-        $allowedIds = is_array($wingCampusId)
-            ? array_values(array_unique(array_map('intval', $wingCampusId)))
-            : [(int) $wingCampusId];
-
-        if (! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
-            $clash['faculty_clashes'] = array_map(static function (array $item): array {
-                if (empty($item['cross_campus'])) {
-                    return $item;
-                }
-
-                return array_merge($item, [
-                    'campus_code' => 'OTHER_WING',
-                    'building_code' => null,
-                    'room_no' => null,
-                    'batch_display' => 'Busy in another wing',
-                ]);
-            }, $clash['faculty_clashes']);
-        }
-
-        $allowedCodes = Campus::query()->whereIn('id', $allowedIds !== [] ? $allowedIds : [-1])->pluck('code')->map(static fn ($c): string => strtoupper((string) $c))->all();
-        if ($allowedCodes !== [] && ! empty($clash['clash_summary']) && is_array($clash['clash_summary'])) {
-            foreach (['conflicts_preview', 'planned_fac_preview'] as $previewKey) {
-                if (! empty($clash['clash_summary'][$previewKey]) && is_array($clash['clash_summary'][$previewKey])) {
-                    $clash['clash_summary'][$previewKey] = array_map(
-                        static fn (string $line): string => (string) preg_replace_callback(
-                            '/@ ([A-Z0-9_\-]+)\)/',
-                            static fn (array $m): string => in_array(strtoupper($m[1]), $allowedCodes, true) ? $m[0] : '@ Another Wing)',
-                            $line,
-                        ),
-                        $clash['clash_summary'][$previewKey],
-                    );
-                }
-            }
-        }
-
-        return $clash;
+        return $this->clashService->redactForWing($clash, $wingCampusId);
     }
 }

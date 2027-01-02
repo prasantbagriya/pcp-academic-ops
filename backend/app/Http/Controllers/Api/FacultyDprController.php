@@ -156,7 +156,7 @@ final class FacultyDprController extends Controller
             $facultyAudit['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask, $dspTargetByTask, $weeklyFreqByTask, $nowIst): array {
+        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask, $dspTargetByTask, $weeklyFreqByTask, $nowIst, $wingCampusIds): array {
             $hasHistorical = $t->monitoringLog !== null
                 || $t->eodTeachingLog !== null
                 || (bool) ($t->objections_exists ?? false)
@@ -228,7 +228,9 @@ final class FacultyDprController extends Controller
                 'has_fac_clash' => $t->has_fac_clash,
                 'has_room_clash' => $t->has_room_clash,
                 'has_batch_clash' => (bool) $t->has_batch_clash,
-                'clash_details' => $t->clash_details,
+                'clash_details' => is_array($t->clash_details)
+                    ? $this->clashService->redactForWing($t->clash_details, $wingCampusIds)
+                    : $t->clash_details,
                 'has_started' => $t->hasStartedInIst($nowIst),
                 'has_historical_records' => $hasHistorical,
                 'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
@@ -1515,7 +1517,9 @@ final class FacultyDprController extends Controller
                 'has_fac_clash' => $t->has_fac_clash,
                 'has_room_clash' => $t->has_room_clash,
                 'has_batch_clash' => (bool) $t->has_batch_clash,
-                'clash_details' => $t->clash_details,
+                'clash_details' => is_array($t->clash_details)
+                    ? $this->clashService->redactForWing($t->clash_details, $wingCampusIds)
+                    : $t->clash_details,
                 'has_started' => $t->hasStartedInIst($nowIst),
                 'has_historical_records' => $hasHistorical,
                 'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
@@ -1613,5 +1617,175 @@ final class FacultyDprController extends Controller
         }
 
         return null;
+    }
+
+    public function showTask(Request $request, FacultyDprTask $task): JsonResponse
+    {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $task->campus_id, $wingCampusIds, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: task belongs to another wing.',
+            ], 403);
+        }
+
+        $hasDspSessionsTable = \Illuminate\Support\Facades\Schema::hasTable('dsp_lecture_sessions');
+        $task->load([
+            'campus',
+            'creditCampus',
+            'building.campus',
+            'room',
+            'batch',
+            'faculty',
+            'substituteFaculty',
+            'ocsSlot.ocsDivision',
+            'ocsSlot.executionCampus',
+            'ocsSlot.batch',
+            'monitoringLog',
+            'eodTeachingLog',
+        ]);
+        $task->loadExists('objections');
+        if ($hasDspSessionsTable) {
+            $task->loadExists('dspSessions');
+        }
+
+        $taskDate = $task->schedule_date->toDateString();
+        $nowIst = now('Asia/Kolkata');
+        $hasHistorical = $task->monitoringLog !== null
+            || $task->eodTeachingLog !== null
+            || (bool) ($task->objections_exists ?? false)
+            || (bool) ($task->dsp_sessions_exists ?? false)
+            || (bool) ($task->has_mid_lecture_shift ?? false);
+
+        $safeClashDetails = is_array($task->clash_details)
+            ? $this->clashService->redactForWing($task->clash_details, $wingCampusIds)
+            : $task->clash_details;
+
+        $rowLeave = $task->faculty_id !== null && ! in_array($task->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
+            ? $this->leaveService->activeFacultyLeave((int) $task->faculty_id, $taskDate, (string) $task->start_time, (string) $task->end_time)
+            : null;
+        $hasSub = $task->substitute_faculty_id !== null;
+        $covStatus = $rowLeave === null ? 'ON_SCHEDULE' : ($hasSub ? 'COVERED' : 'NEEDS_SUBSTITUTE');
+
+        $serializedTask = [
+            'id' => $task->id,
+            'ocs_slot_id' => $task->ocs_slot_id,
+            'ocs_division_id' => $task->ocsSlot?->ocs_division_id,
+            'campus_id' => $task->campus_id,
+            'credit_campus_id' => $task->credit_campus_id,
+            'building_id' => $task->building_id,
+            'room_id' => $task->room_id,
+            'batch_id' => $task->batch_id,
+            'campus_code' => $task->campus?->code,
+            'credit_campus_code' => $task->creditCampus?->code,
+            'building_code' => $task->building?->code,
+            'room_no' => $task->room?->room_no,
+            'batch_display' => $task->batch_display,
+            'short_class_label' => $task->short_class_label,
+            'subject' => $task->subject,
+            'topic_name' => $task->topic_name,
+            'planned_dsp_lecture_id' => $task->planned_dsp_lecture_id,
+            'faculty_id' => $task->faculty_id,
+            'faculty_code' => $task->faculty?->faculty_code,
+            'faculty_name' => $task->faculty?->name,
+            'substitute_faculty_id' => $task->substitute_faculty_id,
+            'substitute_faculty_code' => $task->substituteFaculty?->faculty_code,
+            'substitute_faculty_name' => $task->substituteFaculty?->name,
+            'faculty_on_leave' => $rowLeave !== null,
+            'leave_type' => $rowLeave?->leave_type,
+            'leave_scope' => $rowLeave?->leave_scope,
+            'coverage_status' => $covStatus,
+            'is_self_study' => (bool) $task->is_self_study,
+            'task_type' => $task->task_type,
+            'task_label' => TaskTypeOption::labelFor($task->task_type),
+            'task_color' => TaskTypeOption::colorFor($task->task_type),
+            'start_time' => substr((string) $task->start_time, 0, 5),
+            'end_time' => substr((string) $task->end_time, 0, 5),
+            'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($task),
+            'day_rule' => $task->day_rule,
+            'status' => $task->status->value,
+            'source' => $task->source,
+            'has_fac_clash' => (bool) $task->has_fac_clash,
+            'has_room_clash' => (bool) $task->has_room_clash,
+            'has_batch_clash' => (bool) $task->has_batch_clash,
+            'clash_details' => $safeClashDetails,
+            'has_started' => $task->hasStartedInIst($nowIst),
+            'has_historical_records' => $hasHistorical,
+            'has_mid_lecture_shift' => (bool) ($task->has_mid_lecture_shift ?? false),
+            'shift_segments' => \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($task),
+        ];
+
+        $ocsSlotPayload = null;
+        if ($task->ocsSlot !== null) {
+            $slot = $task->ocsSlot;
+            $slotDate = $slot->schedule_date->toDateString();
+            $floorInfo = $task->room?->floor_label !== null
+                ? ['floor_number' => (int) ($task->room->floor_number ?? 99), 'floor_label' => $task->room->floor_label]
+                : \App\Support\RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no);
+            $ocsSlotPayload = [
+                'id' => $slot->id,
+                'dpr_task_id' => $task->id,
+                'has_mid_lecture_shift' => (bool) ($task->has_mid_lecture_shift ?? false),
+                'shift_segments' => $serializedTask['shift_segments'],
+                'has_started' => $slot->hasStartedInIst($nowIst),
+                'has_historical_records' => $hasHistorical,
+                'ocs_division_id' => $slot->ocs_division_id,
+                'ocs_division_code' => $slot->ocsDivision?->code,
+                'ocs_division_name' => $slot->ocsDivision?->name,
+                'schedule_date' => $slotDate,
+                'campus_id' => $slot->campus_id,
+                'campus_code' => $task->campus?->code,
+                'building_id' => $slot->building_id,
+                'building_code' => $task->building?->code,
+                'room_id' => $slot->room_id,
+                'room_no' => $task->room?->room_no,
+                'floor_number' => $floorInfo['floor_number'],
+                'floor_label' => $floorInfo['floor_label'],
+                'batch_id' => $slot->batch_id,
+                'batch_display' => $slot->batch_display,
+                'short_class_label' => $slot->short_class_label ?: $slot->batch?->short_class_label,
+                'faculty_id' => $slot->faculty_id,
+                'faculty_code' => $task->faculty?->faculty_code,
+                'faculty_name' => $task->faculty?->name,
+                'substitute_faculty_id' => $slot->substitute_faculty_id,
+                'substitute_faculty_code' => $task->substituteFaculty?->faculty_code,
+                'substitute_faculty_name' => $task->substituteFaculty?->name,
+                'faculty_on_leave' => $rowLeave !== null,
+                'leave_type' => $rowLeave?->leave_type,
+                'leave_scope' => $rowLeave?->leave_scope,
+                'coverage_status' => $covStatus,
+                'emp_code' => $task->faculty?->emp_code,
+                'subject' => $slot->subject,
+                'topic_name' => $slot->topic_name,
+                'planned_dsp_lecture_id' => $slot->planned_dsp_lecture_id,
+                'task_type' => $slot->task_type,
+                'is_self_study' => (bool) $slot->is_self_study,
+                'task_label' => TaskTypeOption::labelFor($slot->task_type),
+                'task_color' => TaskTypeOption::colorFor($slot->task_type),
+                'execution_campus_id' => $slot->execution_campus_id,
+                'execution_campus_code' => $slot->executionCampus?->code,
+                'start_time' => substr((string) $slot->start_time, 0, 5),
+                'end_time' => substr((string) $slot->end_time, 0, 5),
+                'time_key' => substr((string) $slot->start_time, 0, 5).'-'.substr((string) $slot->end_time, 0, 5),
+                'duration_minutes' => $slot->duration_minutes,
+                'status' => $slot->status->value,
+                'has_unpublished_changes' => (bool) $slot->has_unpublished_changes || $slot->status === ScheduleStatus::DRAFT,
+                'last_change_note' => $slot->last_change_note,
+                'has_fac_clash' => (bool) $task->has_fac_clash,
+                'has_room_clash' => (bool) $task->has_room_clash,
+                'has_batch_clash' => (bool) $task->has_batch_clash,
+                'clash_details' => $safeClashDetails,
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'kind' => $ocsSlotPayload !== null ? 'ocs' : 'dpr',
+                'schedule_date' => $ocsSlotPayload['schedule_date'] ?? $taskDate,
+                'ocs_slot' => $ocsSlotPayload,
+                'task' => $serializedTask,
+            ],
+        ]);
     }
 }

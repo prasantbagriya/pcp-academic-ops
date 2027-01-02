@@ -15,6 +15,7 @@ import {
   Download,
   Eye,
   FileText,
+  Loader2,
   Pencil,
   Plus,
   Search,
@@ -52,6 +53,11 @@ import {
   downloadFormalNoticePdf,
   downloadTeacherReportPdf,
 } from "@/lib/api";
+import {
+  canAdjustConflictRef,
+  fetchConflictSlotTarget,
+  type ConflictTargetRef,
+} from "@/lib/clashTarget";
 import { getTodayIstYmd, isSlotStartedIst, shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
@@ -101,6 +107,81 @@ interface FacultyDprResponse {
   covered_tasks?: DprTaskItem[];
 }
 
+interface FormattedClashReason {
+  text: string;
+  ref: ConflictTargetRef | null;
+}
+
+function formatTaskClashReasons(t: DprTaskItem): FormattedClashReason[] {
+  const reasons: FormattedClashReason[] = [];
+  const details = t.clash_details;
+
+  for (const c of details?.faculty_clashes || []) {
+    const scope = c.cross_campus ? "cross-wing " : "";
+    const where = c.campus_code || t.campus_code || "wing";
+    const timeText = c.time || (c.start_time && c.end_time ? `${c.start_time}–${c.end_time}` : "");
+    reasons.push({
+      text: `Faculty/time ${scope}overlap (${c.overlap_minutes}m) with ${where} ${c.task_type}${timeText ? ` (${timeText})` : ""}`,
+      ref: {
+        ocs_slot_id: c.ocs_slot_id,
+        conflicting_task_id: c.conflicting_task_id,
+        with_task_id: c.with_task_id,
+        with_kind: c.with_kind,
+        campus_code: c.campus_code,
+      },
+    });
+  }
+  for (const c of details?.room_clashes || []) {
+    const roomLabel = c.room_no || t.room_no || "Room";
+    const peer = c.with_faculty || c.faculty_code || "another teacher";
+    const timeText = c.time || (c.start_time && c.end_time ? `${c.start_time}–${c.end_time}` : "");
+    reasons.push({
+      text: `Room clash (${roomLabel}, ${c.overlap_minutes}m) with ${peer}${timeText ? ` (${timeText})` : ""}`,
+      ref: {
+        ocs_slot_id: c.ocs_slot_id,
+        conflicting_task_id: c.conflicting_task_id,
+        with_task_id: c.with_task_id,
+        with_kind: c.with_kind,
+        campus_code: c.campus_code,
+      },
+    });
+  }
+  for (const c of details?.batch_clashes || []) {
+    const batchLabel = c.batch_display || t.batch_display || "Batch";
+    const peer = c.with_faculty || c.faculty_code || "another teacher";
+    const timeText = c.time || (c.start_time && c.end_time ? `${c.start_time}–${c.end_time}` : "");
+    reasons.push({
+      text: `Batch clash (${batchLabel}, ${c.overlap_minutes}m) with ${peer}${timeText ? ` (${timeText})` : ""}`,
+      ref: {
+        ocs_slot_id: c.ocs_slot_id,
+        conflicting_task_id: c.conflicting_task_id,
+        with_task_id: c.with_task_id,
+        with_kind: c.with_kind,
+        campus_code: c.campus_code,
+      },
+    });
+  }
+
+  if (reasons.length === 0) {
+    if (t.has_fac_clash) {
+      reasons.push({ text: "Faculty/time conflict flagged (overlap details unavailable)", ref: null });
+    }
+    if (t.has_room_clash) {
+      reasons.push({ text: `Room conflict flagged (${t.room_no || "Room"})`, ref: null });
+    }
+    if (t.has_batch_clash) {
+      reasons.push({ text: `Batch conflict flagged (${t.batch_display || "Batch"})`, ref: null });
+    }
+  }
+
+  const seen = new Set<string>();
+  return reasons.filter((item) => {
+    if (seen.has(item.text)) return false;
+    seen.add(item.text);
+    return true;
+  });
+}
+
 function toMins(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
   return (h || 0) * 60 + (m || 0);
@@ -126,6 +207,7 @@ export default function FacultyDprPage() {
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
   const [editingSlotForDrawer, setEditingSlotForDrawer] = useState<OcsSlotItem | null>(null);
   const [editingDprTaskForDrawer, setEditingDprTaskForDrawer] = useState<DprTaskItem | null>(null);
+  const [loadingClashKey, setLoadingClashKey] = useState<string | null>(null);
   const [fullDprOpen, setFullDprOpen] = useState(false);
   const [paperDrawerOpen, setPaperDrawerOpen] = useState(false);
   const [paperSummaryOverride, setPaperSummaryOverride] = useState<QuestionPaperSummary | null>(null);
@@ -355,6 +437,28 @@ export default function FacultyDprPage() {
       setEditingSlotForDrawer(null);
       setEditingDprTaskForDrawer(t);
       setSlotDrawerOpen(true);
+    }
+  }
+
+  async function openConflictSlotForAdjust(ref: ConflictTargetRef, key: string) {
+    if (loadingClashKey) return;
+    setLoadingClashKey(key);
+    setFormMsg(null);
+    try {
+      const target = await fetchConflictSlotTarget(ref);
+      setEditingDateOverride(target.scheduleDate || null);
+      if (target.kind === "ocs") {
+        setEditingDprTaskForDrawer(null);
+        setEditingSlotForDrawer(target.slot);
+      } else {
+        setEditingSlotForDrawer(null);
+        setEditingDprTaskForDrawer(target.task);
+      }
+      setSlotDrawerOpen(true);
+    } catch (err) {
+      setFormMsg(err instanceof Error ? err.message : "Could not load conflicting slot details.");
+    } finally {
+      setLoadingClashKey(null);
     }
   }
 
@@ -1297,12 +1401,79 @@ export default function FacultyDprPage() {
                   </div>
                 )}
 
-                {dpr.summary?.has_clash && (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2 font-semibold">
-                    <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
-                    Cross-campus or time conflict detected on this human timeline!
-                  </div>
-                )}
+                {dpr.summary?.has_clash && (() => {
+                  const bannerItems: Array<{ text: string; ref: ConflictTargetRef | null; key: string }> = [];
+                  const seenTexts = new Set<string>();
+                  const allClashTasks = [...dpr.tasks, ...(dpr.covered_tasks || [])];
+                  for (const ct of allClashTasks) {
+                    if (!ct.has_fac_clash && !ct.has_room_clash && !ct.has_batch_clash) continue;
+                    const prefix = `${ct.start_time}–${ct.end_time}${ct.campus_code ? ` (${ct.campus_code})` : ""}: `;
+                    const reasons = formatTaskClashReasons(ct);
+                    reasons.forEach((reason, rIdx) => {
+                      const fullText = `${prefix}${reason.text}`;
+                      if (seenTexts.has(fullText)) return;
+                      seenTexts.add(fullText);
+                      bannerItems.push({
+                        text: fullText,
+                        ref: reason.ref,
+                        key: `banner-${ct.id}-${rIdx}`,
+                      });
+                    });
+                  }
+                  const hasFacOrCross = allClashTasks.some((ct) => ct.has_fac_clash);
+
+                  return (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
+                      <div className="flex items-center gap-2 font-semibold">
+                        <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+                        <span>
+                          {hasFacOrCross
+                            ? "Cross-campus or time conflict detected on this human timeline!"
+                            : "Room or batch conflict detected on this timeline!"}
+                        </span>
+                      </div>
+                      {bannerItems.length > 0 ? (
+                        <ul className="pl-6 list-disc space-y-1 text-[11px] font-medium text-rose-800">
+                          {bannerItems.slice(0, 8).map((item) => {
+                            const adjustable =
+                              item.ref !== null &&
+                              canAdjustConflictRef(item.ref, canUseOcsScheduler, canManageDpr);
+                            return (
+                              <li key={item.key}>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span>{item.text}</span>
+                                  {adjustable && item.ref && (
+                                    <button
+                                      type="button"
+                                      disabled={loadingClashKey !== null}
+                                      onClick={() => openConflictSlotForAdjust(item.ref!, item.key)}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-300 bg-white hover:bg-rose-700 hover:text-white text-rose-800 text-[10px] font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                                      title="Open conflicting slot to inspect or adjust"
+                                    >
+                                      {loadingClashKey === item.key ? (
+                                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                      ) : (
+                                        <Pencil className="w-2.5 h-2.5" />
+                                      )}
+                                      Adjust
+                                    </button>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                          {bannerItems.length > 8 && (
+                            <li>+{bannerItems.length - 8} more conflict(s) listed in slots below</li>
+                          )}
+                        </ul>
+                      ) : (
+                        <div className="pl-6 text-[11px] font-medium text-rose-800">
+                          Conflict flag is set on a linked slot; refresh the schedule or inspect slot details below.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Teacher End-of-Day Report & Overall Remark */}
@@ -1816,12 +1987,34 @@ export default function FacultyDprPage() {
                                   {t.topic_name ? ` · ${t.topic_name}` : ""}
                                 </div>
                                 {clash && (
-                                  <div className="text-[11px] font-semibold text-rose-700 mt-1">
-                                    {(t.clash_details?.faculty_clashes || []).map((c, idx) => (
-                                      <div key={idx}>
-                                        • Overlap ({c.overlap_minutes}m) with {c.campus_code} {c.task_type} ({c.time})
-                                      </div>
-                                    ))}
+                                  <div className="text-[11px] font-semibold text-rose-700 mt-1 space-y-1">
+                                    {formatTaskClashReasons(t).map((reason, idx) => {
+                                      const rKey = `row-${t.id}-${idx}`;
+                                      const adjustable =
+                                        reason.ref !== null &&
+                                        canAdjustConflictRef(reason.ref, canUseOcsScheduler, canManageDpr);
+                                      return (
+                                        <div key={rKey} className="flex flex-wrap items-center gap-1.5">
+                                          <span>• {reason.text}</span>
+                                          {adjustable && reason.ref && (
+                                            <button
+                                              type="button"
+                                              disabled={loadingClashKey !== null}
+                                              onClick={() => openConflictSlotForAdjust(reason.ref!, rKey)}
+                                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-300 bg-white hover:bg-rose-700 hover:text-white text-rose-800 text-[10px] font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                                              title="Open this conflicting slot right here to inspect or adjust"
+                                            >
+                                              {loadingClashKey === rKey ? (
+                                                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                              ) : (
+                                                <Pencil className="w-2.5 h-2.5" />
+                                              )}
+                                              Adjust
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 )}
                               </td>

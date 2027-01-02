@@ -3,9 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CalendarRange, CheckCircle2, Clock, ExternalLink, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
+import {
+  canAdjustConflictRef,
+  fetchConflictSlotTarget,
+  type ConflictTargetRef,
+} from "@/lib/clashTarget";
 import { getTodayIstYmd, isSlotStartedIst, shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { userHasPermission } from "@/lib/useAuthGuard";
@@ -230,9 +235,41 @@ function resolveInitialFormValues(
   };
 }
 
+interface SlotFormDraft {
+  divisionId: number;
+  buildingId: number;
+  roomId: number;
+  facultyId: string;
+  batchId: number;
+  batch: string;
+  shortLabel: string;
+  subject: string;
+  topicName: string;
+  plannedLectureId: number;
+  substituteFacultyId: string;
+  isSelfStudy: boolean;
+  taskType: TaskType;
+  execCampusId: string;
+  startTime: string;
+  endTime: string;
+  effectiveDate: string;
+  allowClash: boolean;
+  changeReason: string;
+}
+
+interface ConflictStackFrame {
+  editingSlot: OcsSlotItem | null;
+  editingDprTask: DprTaskItem | null;
+  scheduleDate: string;
+  savedDraft: SlotFormDraft | null;
+  label: string;
+  clashRefreshNonce: number;
+  notice: string | null;
+}
+
 export function SlotFormDrawer(props: SlotFormDrawerProps) {
-  const { open, onClose, meta, scheduleDate, editingSlot = null, editingDprTask = null } = props;
-  const resetKey = [
+  const { open, meta, scheduleDate, editingSlot = null, editingDprTask = null } = props;
+  const rootResetKey = [
     editingSlot ? `edit-${editingSlot.id}` : editingDprTask ? `edit-dpr-${editingDprTask.id}` : "create",
     scheduleDate,
     props.presetDivisionId ?? "",
@@ -245,45 +282,166 @@ export function SlotFormDrawer(props: SlotFormDrawerProps) {
     props.presetTaskType ?? "",
   ].join("|");
 
+  if (!open || !meta) {
+    return (
+      <SideDrawer open={false} onClose={props.onClose} title="Add Slot" subtitle={scheduleDate} widthClass="max-w-2xl">
+        {null}
+      </SideDrawer>
+    );
+  }
+
+  return <SlotFormDrawerSession key={rootResetKey} {...props} meta={meta} />;
+}
+
+function SlotFormDrawerSession(props: SlotFormDrawerProps & { meta: BootstrapData }) {
+  const { open, onClose, meta, scheduleDate, editingSlot = null, editingDprTask = null } = props;
+  const rootLabel = editingSlot
+    ? `Slot #${editingSlot.id}`
+    : editingDprTask
+      ? `Slot #${editingDprTask.id}`
+      : "New Slot";
+
+  const [frames, setFrames] = useState<ConflictStackFrame[]>(() => [
+    {
+      editingSlot,
+      editingDprTask,
+      scheduleDate,
+      savedDraft: null,
+      label: rootLabel,
+      clashRefreshNonce: 0,
+      notice: null,
+    },
+  ]);
+  const [frameSeq, setFrameSeq] = useState(0);
+
+  const activeFrame = frames[frames.length - 1];
+  const parentFrame = frames.length > 1 ? frames[frames.length - 2] : null;
+  const isNested = frames.length > 1;
+
   const activeDiv = useMemo(() => {
-    if (!meta) return null;
-    if (editingSlot?.ocs_division_id) {
-      return meta.ocs_divisions.find((d) => d.id === editingSlot.ocs_division_id) || meta.ocs_divisions[0] || null;
+    if (activeFrame.editingSlot?.ocs_division_id) {
+      return meta.ocs_divisions.find((d) => d.id === activeFrame.editingSlot?.ocs_division_id) || meta.ocs_divisions[0] || null;
     }
-    if (editingDprTask?.campus_id) {
-      return meta.ocs_divisions.find((d) => d.campus_id === editingDprTask.campus_id) || meta.ocs_divisions[0] || null;
+    if (activeFrame.editingDprTask?.campus_id) {
+      return meta.ocs_divisions.find((d) => d.campus_id === activeFrame.editingDprTask?.campus_id) || meta.ocs_divisions[0] || null;
     }
-    if (props.presetDivisionId) {
+    if (!isNested && props.presetDivisionId) {
       return meta.ocs_divisions.find((d) => d.id === props.presetDivisionId) || meta.ocs_divisions[0] || null;
     }
     const preferredCampus =
-      props.presetCampusId ||
-      (props.presetFacultyId
+      (!isNested ? props.presetCampusId : null) ||
+      (!isNested && props.presetFacultyId
         ? meta.faculty.find((f) => f.id === props.presetFacultyId)?.home_campus_id
         : null);
     if (preferredCampus) {
       return meta.ocs_divisions.find((d) => d.campus_id === preferredCampus) || meta.ocs_divisions[0] || null;
     }
     return meta.ocs_divisions[0] || null;
-  }, [meta, editingSlot, editingDprTask, props.presetDivisionId, props.presetCampusId, props.presetFacultyId]);
+  }, [meta, activeFrame.editingSlot, activeFrame.editingDprTask, isNested, props.presetDivisionId, props.presetCampusId, props.presetFacultyId]);
+
+  function handlePushConflict(
+    target: { kind: "ocs"; slot: OcsSlotItem; scheduleDate: string } | { kind: "dpr"; task: DprTaskItem; scheduleDate: string },
+    currentDraft: SlotFormDraft,
+    currentLabel: string
+  ) {
+    const nextSlot = target.kind === "ocs" ? target.slot : null;
+    const nextTask = target.kind === "dpr" ? target.task : null;
+    if (
+      (nextSlot && activeFrame.editingSlot?.id === nextSlot.id) ||
+      (nextTask && activeFrame.editingDprTask?.id === nextTask.id)
+    ) {
+      return;
+    }
+    const nextLabel = nextSlot
+      ? `Slot #${nextSlot.id}${nextSlot.faculty_code ? ` (${nextSlot.faculty_code})` : ""}`
+      : `Slot #${nextTask?.id}${nextTask?.faculty_code ? ` (${nextTask.faculty_code})` : ""}`;
+    setFrames((prev) => {
+      const updated = [...prev];
+      const topIdx = updated.length - 1;
+      updated[topIdx] = {
+        ...updated[topIdx],
+        savedDraft: currentDraft,
+        label: currentLabel,
+        notice: null,
+      };
+      updated.push({
+        editingSlot: nextSlot,
+        editingDprTask: nextTask,
+        scheduleDate: target.scheduleDate || activeFrame.scheduleDate,
+        savedDraft: null,
+        label: nextLabel,
+        clashRefreshNonce: 0,
+        notice: null,
+      });
+      return updated;
+    });
+    setFrameSeq((s) => s + 1);
+  }
+
+  function handlePopBack(notice: string | null = null) {
+    setFrames((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.slice(0, -1);
+      const topIdx = next.length - 1;
+      next[topIdx] = {
+        ...next[topIdx],
+        clashRefreshNonce: next[topIdx].clashRefreshNonce + 1,
+        notice,
+      };
+      return next;
+    });
+    setFrameSeq((s) => s + 1);
+  }
+
+  const drawerTitle = isNested
+    ? `Adjust Conflicting ${activeFrame.editingSlot ? `Slot #${activeFrame.editingSlot.id}` : `Slot #${activeFrame.editingDprTask?.id}`}`
+    : activeFrame.editingSlot
+      ? `Edit Slot #${activeFrame.editingSlot.id}`
+      : activeFrame.editingDprTask
+        ? `Edit Slot #${activeFrame.editingDprTask.id}`
+        : "Add Slot";
 
   return (
     <SideDrawer
       open={Boolean(open && meta)}
       onClose={onClose}
-      title={
-        editingSlot
-          ? `Edit Slot #${editingSlot.id}`
-          : editingDprTask
-            ? `Edit Slot #${editingDprTask.id}`
-            : "Add Slot"
+      title={drawerTitle}
+      subtitle={
+        activeDiv
+          ? `${activeDiv.name} · ${activeFrame.scheduleDate}`
+          : activeFrame.scheduleDate
       }
-      subtitle={activeDiv ? `${activeDiv.name} · ${scheduleDate}` : scheduleDate}
       widthClass="max-w-2xl"
     >
-      {open && meta && (
-        <SlotFormDrawerInner key={resetKey} {...props} meta={meta} />
-      )}
+      <SlotFormDrawerInner
+        key={`frame-${frames.length}-${frameSeq}-${activeFrame.editingSlot?.id ?? activeFrame.editingDprTask?.id ?? "new"}`}
+        {...props}
+        scheduleDate={activeFrame.scheduleDate}
+        editingSlot={activeFrame.editingSlot}
+        editingDprTask={activeFrame.editingDprTask}
+        presetDivisionId={isNested ? undefined : props.presetDivisionId}
+        presetCampusId={isNested ? undefined : props.presetCampusId}
+        presetBuildingId={isNested ? undefined : props.presetBuildingId}
+        presetRoomId={isNested ? undefined : props.presetRoomId}
+        presetTimeKey={isNested ? undefined : props.presetTimeKey}
+        presetFacultyId={isNested ? undefined : props.presetFacultyId}
+        presetBatchDisplay={isNested ? undefined : props.presetBatchDisplay}
+        presetTaskType={isNested ? undefined : props.presetTaskType}
+        initialDraft={activeFrame.savedDraft}
+        clashRefreshNonce={activeFrame.clashRefreshNonce}
+        isNestedConflict={isNested}
+        nestedDepth={frames.length - 1}
+        parentFrameLabel={parentFrame?.label ?? null}
+        nestedNotice={activeFrame.notice}
+        onPopBack={() => handlePopBack(null)}
+        onNestedSaved={async (msg) => {
+          await props.onSaved(msg);
+          const adjustedLabel = activeFrame.label;
+          handlePopBack(`${adjustedLabel} updated — clashes re-checked.`);
+        }}
+        onPushConflict={handlePushConflict}
+        onRequestDelete={isNested ? undefined : props.onRequestDelete}
+      />
     </SideDrawer>
   );
 }
@@ -330,7 +488,24 @@ function computeMatchingDates(fromYmd: string, toYmd: string, weekdays: number[]
   return { dates: out, truncated, rangeTooWide: false };
 }
 
-function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData }) {
+interface SlotFormDrawerInnerProps extends SlotFormDrawerProps {
+  meta: BootstrapData;
+  initialDraft?: SlotFormDraft | null;
+  clashRefreshNonce?: number;
+  isNestedConflict?: boolean;
+  nestedDepth?: number;
+  parentFrameLabel?: string | null;
+  nestedNotice?: string | null;
+  onPopBack?: () => void;
+  onNestedSaved?: (msg: string) => Promise<void>;
+  onPushConflict?: (
+    target: { kind: "ocs"; slot: OcsSlotItem; scheduleDate: string } | { kind: "dpr"; task: DprTaskItem; scheduleDate: string },
+    currentDraft: SlotFormDraft,
+    currentLabel: string
+  ) => void;
+}
+
+function SlotFormDrawerInner(props: SlotFormDrawerInnerProps) {
   const {
     onClose,
     meta,
@@ -344,24 +519,35 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     onRoomBreaksChanged,
     onSaved,
     onRequestDelete,
+    initialDraft = null,
+    clashRefreshNonce = 0,
+    isNestedConflict = false,
+    nestedDepth = 0,
+    parentFrameLabel = null,
+    nestedNotice = null,
+    onPopBack,
+    onNestedSaved,
+    onPushConflict,
   } = props;
   const router = useRouter();
   const canUseOcsApi = userHasPermission(user, "ocs_scheduler");
+  const canManageDprApi = userHasPermission(user, "faculty_dpr");
+  const ocsSaveBlocked = Boolean(editingSlot && !canUseOcsApi);
   const initial = useMemo(() => resolveInitialFormValues(meta, props), [meta, props]);
 
-  const [formDivisionId, setFormDivisionId] = useState<number>(initial.divisionId);
-  const [formBuildingId, setFormBuildingId] = useState<number>(initial.buildingId);
-  const [formRoomId, setFormRoomId] = useState<number>(initial.roomId);
-  const [formFacultyId, setFormFacultyId] = useState<string>(initial.facultyId);
-  const [formBatchId, setFormBatchId] = useState<number>(initial.batchId);
-  const [formBatch, setFormBatch] = useState<string>(initial.batch);
-  const [formShortLabel, setFormShortLabel] = useState<string>(initial.shortLabel);
-  const [formSubject, setFormSubject] = useState<string>(initial.subject);
-  const [formTopicName, setFormTopicName] = useState<string>(initial.topicName);
-  const [formPlannedLectureId, setFormPlannedLectureId] = useState<number>(initial.plannedLectureId);
+  const [formDivisionId, setFormDivisionId] = useState<number>(initialDraft?.divisionId ?? initial.divisionId);
+  const [formBuildingId, setFormBuildingId] = useState<number>(initialDraft?.buildingId ?? initial.buildingId);
+  const [formRoomId, setFormRoomId] = useState<number>(initialDraft?.roomId ?? initial.roomId);
+  const [formFacultyId, setFormFacultyId] = useState<string>(initialDraft?.facultyId ?? initial.facultyId);
+  const [formBatchId, setFormBatchId] = useState<number>(initialDraft?.batchId ?? initial.batchId);
+  const [formBatch, setFormBatch] = useState<string>(initialDraft?.batch ?? initial.batch);
+  const [formShortLabel, setFormShortLabel] = useState<string>(initialDraft?.shortLabel ?? initial.shortLabel);
+  const [formSubject, setFormSubject] = useState<string>(initialDraft?.subject ?? initial.subject);
+  const [formTopicName, setFormTopicName] = useState<string>(initialDraft?.topicName ?? initial.topicName);
+  const [formPlannedLectureId, setFormPlannedLectureId] = useState<number>(initialDraft?.plannedLectureId ?? initial.plannedLectureId);
   const todayIst = useMemo(() => getTodayIstYmd(), []);
   const defaultMultiFrom = scheduleDate >= todayIst ? scheduleDate : todayIst;
-  const [effectiveDate, setEffectiveDate] = useState<string>(scheduleDate);
+  const [effectiveDate, setEffectiveDate] = useState<string>(initialDraft?.effectiveDate ?? scheduleDate);
   const [planMode, setPlanMode] = useState<"single" | "multi">("single");
   const [multiFrom, setMultiFrom] = useState<string>(defaultMultiFrom);
   const [multiTo, setMultiTo] = useState<string>(() => shiftDateYmd(defaultMultiFrom, 6));
@@ -378,15 +564,16 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     skipped: Array<{ date: string; reason_code?: string; reason: string }>;
   } | null>(null);
   const [formSubstituteFacultyId, setFormSubstituteFacultyId] = useState<string>(
-    initial.substituteFacultyId
+    initialDraft?.substituteFacultyId ?? initial.substituteFacultyId
   );
-  const [formIsSelfStudy, setFormIsSelfStudy] = useState<boolean>(initial.isSelfStudy);
-  const [formTaskType, setFormTaskType] = useState<TaskType>(initial.taskType);
-  const [formExecCampusId, setFormExecCampusId] = useState<string>(initial.execCampusId);
-  const [formStartTime, setFormStartTime] = useState<string>(initial.startTime);
-  const [formEndTime, setFormEndTime] = useState<string>(initial.endTime);
-  const [allowClash, setAllowClash] = useState(false);
+  const [formIsSelfStudy, setFormIsSelfStudy] = useState<boolean>(initialDraft?.isSelfStudy ?? initial.isSelfStudy);
+  const [formTaskType, setFormTaskType] = useState<TaskType>(initialDraft?.taskType ?? initial.taskType);
+  const [formExecCampusId, setFormExecCampusId] = useState<string>(initialDraft?.execCampusId ?? initial.execCampusId);
+  const [formStartTime, setFormStartTime] = useState<string>(initialDraft?.startTime ?? initial.startTime);
+  const [formEndTime, setFormEndTime] = useState<string>(initialDraft?.endTime ?? initial.endTime);
+  const [allowClash, setAllowClash] = useState(initialDraft?.allowClash ?? false);
   const [clashPreview, setClashPreview] = useState<ClashDetails | null>(null);
+  const [loadingConflictKey, setLoadingConflictKey] = useState<string | null>(null);
   const [slotFormErr, setSlotFormErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [calendarDayLock, setCalendarDayLock] = useState<AcademicCalendarDayItem | null>(null);
@@ -399,7 +586,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const canAdminManageStarted = Boolean(
     user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD"
   );
-  const [changeReason, setChangeReason] = useState("");
+  const [changeReason, setChangeReason] = useState(initialDraft?.changeReason ?? "");
   const startedEditLockedForUser = isEditingSlotStarted && !canAdminManageStarted;
   const startedReasonMissing = isEditingSlotStarted && canAdminManageStarted && changeReason.trim().length < 5;
   const isEditingSlotProtectedHistory = Boolean(
@@ -783,7 +970,48 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     formTaskType,
     editingSlot,
     editingDprTask?.id,
+    clashRefreshNonce,
   ]);
+
+  async function handleAdjustConflict(ref: ConflictTargetRef, key: string) {
+    if (!onPushConflict || loadingConflictKey) return;
+    setLoadingConflictKey(key);
+    setSlotFormErr(null);
+    try {
+      const target = await fetchConflictSlotTarget(ref);
+      const currentDraft: SlotFormDraft = {
+        divisionId: formDivisionId,
+        buildingId: formBuildingId,
+        roomId: formRoomId,
+        facultyId: formFacultyId,
+        batchId: formBatchId,
+        batch: formBatch,
+        shortLabel: formShortLabel,
+        subject: formSubject,
+        topicName: formTopicName,
+        plannedLectureId: formPlannedLectureId,
+        substituteFacultyId: formSubstituteFacultyId,
+        isSelfStudy: formIsSelfStudy,
+        taskType: formTaskType,
+        execCampusId: formExecCampusId,
+        startTime: formStartTime,
+        endTime: formEndTime,
+        effectiveDate,
+        allowClash,
+        changeReason,
+      };
+      const currentLabel = editingSlot
+        ? `Slot #${editingSlot.id} (${formStartTime}–${formEndTime})`
+        : editingDprTask
+          ? `Slot #${editingDprTask.id} (${formStartTime}–${formEndTime})`
+          : `New Slot (${formStartTime}–${formEndTime})`;
+      onPushConflict(target, currentDraft, currentLabel);
+    } catch (err) {
+      setSlotFormErr(err instanceof Error ? err.message : "Could not load conflicting slot details.");
+    } finally {
+      setLoadingConflictKey(null);
+    }
+  }
 
   async function saveSlot(e: React.FormEvent) {
     e.preventDefault();
@@ -1096,16 +1324,19 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("pcp:notifications-refresh"));
       }
-      onClose();
-      await onSaved(
-        editingDprTask
-          ? "DPR slot updated."
-          : editingSlot
-            ? "OCS slot updated and synced to Faculty DPR."
-            : canUseOcsApi
-              ? "Slot saved and synced to OCS Matrix & Faculty DPR."
-              : "Duty slot added to Faculty DPR."
-      );
+      const savedMsg = editingDprTask
+        ? "DPR slot updated."
+        : editingSlot
+          ? "OCS slot updated and synced to Faculty DPR."
+          : canUseOcsApi
+            ? "Slot saved and synced to OCS Matrix & Faculty DPR."
+            : "Duty slot added to Faculty DPR.";
+      if (isNestedConflict && onNestedSaved) {
+        await onNestedSaved(savedMsg);
+      } else {
+        onClose();
+        await onSaved(savedMsg);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const clashData = (err.data as { data?: ClashDetails })?.data;
@@ -1147,6 +1378,43 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   return (
     <div className="space-y-4">
       <form onSubmit={saveSlot} className="card-clean rounded-xl p-4 bg-white space-y-4">
+        {isNestedConflict && onPopBack && (
+          <div className="p-2.5 rounded-lg border border-[#3B4FBF]/30 bg-[#EEF2FF] text-xs text-[#010440] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <button
+                type="button"
+                onClick={onPopBack}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#3B4FBF]/40 bg-white hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back{parentFrameLabel ? ` to ${parentFrameLabel}` : ""}
+              </button>
+              <span>
+                Adjusting conflicting slot{nestedDepth > 1 ? ` (step ${nestedDepth})` : ""}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-600">
+              Unsaved edits on previous slot are preserved.
+            </span>
+          </div>
+        )}
+
+        {nestedNotice && (
+          <div className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-semibold text-emerald-900 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{nestedNotice}</span>
+          </div>
+        )}
+
+        {ocsSaveBlocked && (
+          <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-xs font-medium text-amber-950 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              View-only: You need <strong>OCS Scheduler</strong> permission to save changes to this OCS slot.
+            </span>
+          </div>
+        )}
+
         {calendarDayLock && (!canPlanFutureDates || planMode === "single") && (
           <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-950 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
@@ -2162,36 +2430,120 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 : pick another teacher or assign a <strong>Substitute Faculty</strong> above.
               </div>
             )}
-            {(clashPreview.faculty_clashes || []).map((c, idx) => (
-              <div key={`fc-${idx}`}>
-                • Faculty overlap ({c.overlap_minutes}m){" "}
-                {c.cross_campus && c.campus_code === "OTHER_WING" ? (
-                  <strong>(Busy in another wing)</strong>
-                ) : (
-                  <>
-                    at <strong>{c.campus_code}</strong>
-                  </>
-                )}{" "}
-                ({c.task_type}, {c.start_time}-{c.end_time})
-              </div>
-            ))}
-            {(clashPreview.room_clashes || []).map((c, idx) => (
-              <div key={`rc-${idx}`}>
-                • Room overlap ({c.overlap_minutes}m) with{" "}
-                <strong>{c.faculty_code || c.with_faculty || "Slot"}</strong> (
-                {c.start_time || c.time}
-                {c.end_time ? `-${c.end_time}` : ""})
-              </div>
-            ))}
-            {(clashPreview.batch_clashes || []).map((c, idx) => (
-              <div key={`bc-${idx}`}>
-                • Batch overlap ({c.overlap_minutes}m) for{" "}
-                <strong>{c.batch_display || "Batch"}</strong> with{" "}
-                <strong>{c.faculty_code || c.with_faculty || "Faculty"}</strong> (
-                {c.start_time || c.time}
-                {c.end_time ? `-${c.end_time}` : ""})
-              </div>
-            ))}
+            {(clashPreview.faculty_clashes || []).map((c, idx) => {
+              const rowKey = `fc-${idx}`;
+              const adjustable = canAdjustConflictRef(c, canUseOcsApi, canManageDprApi);
+              const isSameSelf = Boolean(
+                (c.ocs_slot_id && editingSlot?.id === c.ocs_slot_id) ||
+                  (c.conflicting_task_id && editingDprTask?.id === c.conflicting_task_id)
+              );
+              return (
+                <div key={rowKey} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    • Faculty overlap ({c.overlap_minutes}m){" "}
+                    {c.cross_campus && c.campus_code === "OTHER_WING" ? (
+                      <strong>(Busy in another wing)</strong>
+                    ) : (
+                      <>
+                        at <strong>{c.campus_code}</strong>
+                        {c.room_no ? <> · Room <strong>{c.room_no}</strong></> : null}
+                        {c.batch_display ? <> · {c.batch_display}</> : null}
+                      </>
+                    )}{" "}
+                    ({c.task_type}, {c.start_time}-{c.end_time})
+                  </span>
+                  {adjustable && !isSameSelf && (
+                    <button
+                      type="button"
+                      disabled={loadingConflictKey !== null}
+                      onClick={() => handleAdjustConflict(c, rowKey)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-300 bg-white hover:bg-rose-700 hover:text-white text-rose-800 text-[10px] font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                      title="Open this conflicting slot right here to inspect or adjust it"
+                    >
+                      {loadingConflictKey === rowKey ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Pencil className="w-3 h-3" />
+                      )}
+                      Adjust Slot
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {(clashPreview.room_clashes || []).map((c, idx) => {
+              const rowKey = `rc-${idx}`;
+              const adjustable = canAdjustConflictRef(c, canUseOcsApi, canManageDprApi);
+              const isSameSelf = Boolean(
+                (c.ocs_slot_id && editingSlot?.id === c.ocs_slot_id) ||
+                  (c.conflicting_task_id && editingDprTask?.id === c.conflicting_task_id)
+              );
+              return (
+                <div key={rowKey} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    • Room overlap ({c.overlap_minutes}m) with{" "}
+                    <strong>{c.faculty_code || c.with_faculty || "Slot"}</strong>
+                    {c.faculty_name ? ` (${c.faculty_name})` : ""}
+                    {c.batch_display ? ` · ${c.batch_display}` : ""} (
+                    {c.start_time || c.time}
+                    {c.end_time ? `-${c.end_time}` : ""})
+                  </span>
+                  {adjustable && !isSameSelf && (
+                    <button
+                      type="button"
+                      disabled={loadingConflictKey !== null}
+                      onClick={() => handleAdjustConflict(c, rowKey)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-300 bg-white hover:bg-rose-700 hover:text-white text-rose-800 text-[10px] font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                      title="Open this conflicting slot right here to inspect or adjust it"
+                    >
+                      {loadingConflictKey === rowKey ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Pencil className="w-3 h-3" />
+                      )}
+                      Adjust Slot
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {(clashPreview.batch_clashes || []).map((c, idx) => {
+              const rowKey = `bc-${idx}`;
+              const adjustable = canAdjustConflictRef(c, canUseOcsApi, canManageDprApi);
+              const isSameSelf = Boolean(
+                (c.ocs_slot_id && editingSlot?.id === c.ocs_slot_id) ||
+                  (c.conflicting_task_id && editingDprTask?.id === c.conflicting_task_id)
+              );
+              return (
+                <div key={rowKey} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    • Batch overlap ({c.overlap_minutes}m) for{" "}
+                    <strong>{c.batch_display || "Batch"}</strong> with{" "}
+                    <strong>{c.faculty_code || c.with_faculty || "Faculty"}</strong>
+                    {c.faculty_name ? ` (${c.faculty_name})` : ""}
+                    {c.room_no ? ` · Room ${c.room_no}` : ""} (
+                    {c.start_time || c.time}
+                    {c.end_time ? `-${c.end_time}` : ""})
+                  </span>
+                  {adjustable && !isSameSelf && (
+                    <button
+                      type="button"
+                      disabled={loadingConflictKey !== null}
+                      onClick={() => handleAdjustConflict(c, rowKey)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-300 bg-white hover:bg-rose-700 hover:text-white text-rose-800 text-[10px] font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                      title="Open this conflicting slot right here to inspect or adjust it"
+                    >
+                      {loadingConflictKey === rowKey ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Pencil className="w-3 h-3" />
+                      )}
+                      Adjust Slot
+                    </button>
+                  )}
+                </div>
+              );
+            })}
             {(clashPreview.faculty_clashes?.length || 0) > 0 ? (
               <div className="pt-1 font-semibold text-rose-900">
                 Blocked: a teacher cannot be assigned to two overlapping slots at the same time.
@@ -2265,15 +2617,16 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={isNestedConflict && onPopBack ? onPopBack : onClose}
                 className="px-3.5 py-2 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
               >
-                Close
+                {isNestedConflict ? "Back" : "Close"}
               </button>
               <button
                 type="submit"
                 disabled={
                   saving ||
+                  ocsSaveBlocked ||
                   startedEditLockedForUser ||
                   startedReasonMissing ||
                   Boolean(calendarDayLock && (!canPlanFutureDates || planMode === "single")) ||

@@ -136,6 +136,12 @@ Route::prefix('v1')->group(function (): void {
 
         Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash'])
             ->middleware('perm:ocs_scheduler,faculty_dpr');
+        Route::get('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'show'])
+            ->whereNumber('ocsSlot')
+            ->middleware('perm:ocs_scheduler,faculty_dpr');
+        Route::get('/dpr-tasks/{task}', [FacultyDprController::class, 'showTask'])
+            ->whereNumber('task')
+            ->middleware('perm:ocs_scheduler,faculty_dpr');
 
         // Per-Wing Time Slots & Lunch Config (Wing Admin for own wing, Super Admin for any wing)
         Route::get('/ocs/wing-config', [SettingsAndGovernanceController::class, 'wingConfig'])

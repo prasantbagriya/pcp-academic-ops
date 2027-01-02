@@ -335,11 +335,16 @@ export interface BootstrapData {
 export interface ClashDetails {
   has_clash?: boolean;
   faculty_clashes?: Array<{
-    conflicting_task_id?: number;
-    with_task_id?: number;
+    conflicting_task_id?: number | null;
+    ocs_slot_id?: number | null;
+    with_task_id?: number | null;
+    with_kind?: string | null;
+    faculty_code?: string | null;
+    faculty_name?: string | null;
     campus_code: string | null;
     room_no?: string | null;
     task_type: string;
+    batch_display?: string | null;
     start_time?: string;
     end_time?: string;
     time?: string;
@@ -348,23 +353,31 @@ export interface ClashDetails {
     via_substitute?: boolean;
   }>;
   room_clashes?: Array<{
-    conflicting_task_id?: number;
+    conflicting_task_id?: number | null;
     ocs_slot_id?: number | null;
-    with_task_id?: number;
+    with_task_id?: number | null;
+    with_kind?: string | null;
     faculty_code?: string | null;
+    faculty_name?: string | null;
     with_faculty?: string | null;
+    campus_code?: string | null;
     room_no?: string | null;
+    batch_display?: string | null;
     start_time?: string;
     end_time?: string;
     time?: string;
     overlap_minutes: number;
   }>;
   batch_clashes?: Array<{
-    conflicting_task_id?: number;
+    conflicting_task_id?: number | null;
     ocs_slot_id?: number | null;
+    with_task_id?: number | null;
+    with_kind?: string | null;
     batch_display?: string | null;
     faculty_code?: string | null;
+    faculty_name?: string | null;
     with_faculty?: string | null;
+    campus_code?: string | null;
     room_no?: string | null;
     start_time?: string;
     end_time?: string;
