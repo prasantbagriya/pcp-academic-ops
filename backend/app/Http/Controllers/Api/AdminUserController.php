@@ -72,6 +72,7 @@ final class AdminUserController extends Controller
                     if ($actorWingId !== null) {
                         return in_array($r, [
                             UserRole::SCHEDULER,
+                            UserRole::QA_MANAGER,
                             UserRole::BUILDING_INCHARGE,
                             UserRole::FLOOR_INCHARGE,
                             UserRole::TEACHER,
@@ -664,10 +665,10 @@ final class AdminUserController extends Controller
 
         $actorWingId = $actor->wingRestrictedCampusId();
         if ($actorWingId !== null) {
-            if (! in_array($nextRole, [UserRole::SCHEDULER, UserRole::BUILDING_INCHARGE, UserRole::FLOOR_INCHARGE, UserRole::TEACHER], true)) {
+            if (! in_array($nextRole, [UserRole::SCHEDULER, UserRole::QA_MANAGER, UserRole::BUILDING_INCHARGE, UserRole::FLOOR_INCHARGE, UserRole::TEACHER], true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Academic Head can only assign Scheduler, Building Incharge, Floor Manager, or Teacher roles.',
+                    'message' => 'Forbidden: Wing Academic Head can only assign Scheduler, Q & A Manager, Building Incharge, Floor Manager, or Teacher roles.',
                 ], 403);
             }
             if ($nextCampusId !== $actorWingId) {
@@ -1328,6 +1329,7 @@ final class AdminUserController extends Controller
             UserRole::FLOOR_INCHARGE,
             UserRole::BUILDING_INCHARGE,
             UserRole::SCHEDULER,
+            UserRole::QA_MANAGER,
         ], true);
 
         $mode = strtoupper(trim((string) ($rawMode ?? '')));

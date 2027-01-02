@@ -238,7 +238,7 @@ final class SuperAdminAccessControlTest extends TestCase
         // Sees only PaRC wing subordinate roles in dropdown and only PaRC non-admin users in list
         $listRes = $this->getJson('/api/v1/admin/users')->assertOk();
         $roleValues = collect($listRes->json('data.roles'))->pluck('value')->all();
-        $this->assertSame(['SCHEDULER', 'BUILDING_INCHARGE', 'FLOOR_INCHARGE', 'TEACHER'], $roleValues);
+        $this->assertSame(['SCHEDULER', 'BUILDING_INCHARGE', 'FLOOR_INCHARGE', 'TEACHER', 'QA_MANAGER'], $roleValues);
         $visibleIds = collect($listRes->json('data.users'))->pluck('id')->all();
         $this->assertContains($this->teacherUser->id, $visibleIds);
         $this->assertNotContains($otherWingTeacher->id, $visibleIds);

@@ -27,10 +27,13 @@ export function ConfirmActionModal({
   busy = false,
   otpVerification = null,
   requireConfirmCheckboxLabel,
+  reasonLabel,
+  reasonPlaceholder,
+  reasonMinLength = 0,
 }: {
   open: boolean;
   onCancel: () => void;
-  onConfirm: (otpProof?: ActionOtpProof) => void | Promise<void>;
+  onConfirm: (otpProof?: ActionOtpProof, reason?: string) => void | Promise<void>;
   title: string;
   description: string;
   details?: string;
@@ -41,6 +44,9 @@ export function ConfirmActionModal({
   busy?: boolean;
   otpVerification?: ActionOtpSpec | null;
   requireConfirmCheckboxLabel?: string;
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+  reasonMinLength?: number;
 }) {
   if (!open) return null;
 
@@ -67,6 +73,9 @@ export function ConfirmActionModal({
       busy={busy}
       otpVerification={otpVerification}
       requireConfirmCheckboxLabel={requireConfirmCheckboxLabel}
+      reasonLabel={reasonLabel}
+      reasonPlaceholder={reasonPlaceholder}
+      reasonMinLength={reasonMinLength}
     />
   );
 }
@@ -84,9 +93,12 @@ function ConfirmActionModalInner({
   busy,
   otpVerification,
   requireConfirmCheckboxLabel,
+  reasonLabel,
+  reasonPlaceholder,
+  reasonMinLength,
 }: {
   onCancel: () => void;
-  onConfirm: (otpProof?: ActionOtpProof) => void | Promise<void>;
+  onConfirm: (otpProof?: ActionOtpProof, reason?: string) => void | Promise<void>;
   title: string;
   description: string;
   details?: string;
@@ -97,6 +109,9 @@ function ConfirmActionModalInner({
   busy: boolean;
   otpVerification: ActionOtpSpec | null;
   requireConfirmCheckboxLabel?: string;
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+  reasonMinLength: number;
 }) {
   const [sendingOtp, setSendingOtp] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -108,6 +123,7 @@ function ConfirmActionModalInner({
   const [otpErr, setOtpErr] = useState<string | null>(null);
   const [firebaseConfirm, setFirebaseConfirm] = useState<ConfirmationResult | null>(null);
   const [confirmedCheck, setConfirmedCheck] = useState(false);
+  const [reasonText, setReasonText] = useState("");
 
   const isBusy = busy || sendingOtp || verifying;
 
@@ -194,7 +210,7 @@ function ConfirmActionModalInner({
 
   async function handleConfirmClick() {
     if (!otpVerification) {
-      await onConfirm();
+      await onConfirm(undefined, reasonText.trim());
       return;
     }
 
@@ -231,7 +247,7 @@ function ConfirmActionModalInner({
         };
       }
 
-      await onConfirm(proof);
+      await onConfirm(proof, reasonText.trim());
     } catch (err) {
       setOtpErr(
         err instanceof Error
@@ -258,9 +274,10 @@ function ConfirmActionModalInner({
         : "bg-indigo-50 text-[#010440] border-indigo-200";
 
   const checkboxSatisfied = !requireConfirmCheckboxLabel || confirmedCheck;
+  const reasonSatisfied = reasonMinLength <= 0 || reasonText.trim().length >= reasonMinLength;
   const canSubmit = !otpVerification
-    ? !isBusy && checkboxSatisfied
-    : !isBusy && checkboxSatisfied && Boolean(challengeId) && /^\d{6}$/.test(otpCode.trim());
+    ? !isBusy && checkboxSatisfied && reasonSatisfied
+    : !isBusy && checkboxSatisfied && reasonSatisfied && Boolean(challengeId) && /^\d{6}$/.test(otpCode.trim());
 
   return (
     <div
@@ -328,6 +345,27 @@ function ConfirmActionModalInner({
               </div>
             )}
           </div>
+
+          {reasonLabel && (
+            <div className="bg-white rounded-xl border-[0.5px] border-amber-300 p-3.5 space-y-1.5">
+              <label className="block text-xs font-semibold text-[#010440]">
+                {reasonLabel}
+              </label>
+              <textarea
+                rows={2}
+                value={reasonText}
+                disabled={isBusy}
+                onChange={(e) => setReasonText(e.target.value)}
+                placeholder={reasonPlaceholder || "Enter reason..."}
+                className="w-full px-3 py-2 text-xs rounded-lg border-[0.5px] border-[#CCD3D9] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
+              />
+              {reasonMinLength > 0 && reasonText.trim().length < reasonMinLength && (
+                <div className="text-[10px] font-medium text-amber-800">
+                  Minimum {reasonMinLength} characters required.
+                </div>
+              )}
+            </div>
+          )}
 
           {requireConfirmCheckboxLabel && (
             <label className="flex items-start gap-2.5 rounded-xl border-[0.5px] border-[#3B4FBF]/25 bg-white px-3.5 py-3 cursor-pointer hover:bg-[#3B4FBF]/[0.03] transition-colors select-none">

@@ -258,21 +258,21 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/notices/{notice}/pdf', [ResolutionAndNoticeController::class, 'downloadFormalNoticePdf'])
             ->middleware('perm:notices_self,notices_dispatch,teacher_portal,resolutions_approval,reports_self,reports_all_faculty,ca_payroll_approval');
 
-        // Official Staff Notices (Floor Incharge / Building Incharge / OCS Scheduler self-inbox & PDF)
+        // Official Staff Notices (Floor Incharge / Building Incharge / OCS Scheduler / Q & A Manager self-inbox & PDF)
         Route::get('/staff/notices', [StaffNoticeController::class, 'selfIndex'])
-            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self,notices_dispatch,resolutions_approval');
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,qa_paper_manager,notices_self,notices_dispatch,resolutions_approval');
         Route::post('/staff/notices/{staffNotice}/acknowledge', [StaffNoticeController::class, 'acknowledge'])
-            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self');
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,qa_paper_manager,notices_self');
         Route::post('/staff/notices/{staffNotice}/reply', [StaffNoticeController::class, 'reply'])
-            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self');
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,qa_paper_manager,notices_self');
         Route::get('/staff/notices/{staffNotice}/pdf', [StaffNoticeController::class, 'downloadPdf'])
-            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_self,notices_dispatch,resolutions_approval');
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,qa_paper_manager,notices_self,notices_dispatch,resolutions_approval');
 
-        // Separate Staff Fault Points & CL Statement System (Floor Incharge / Building Incharge / OCS Scheduler; default OFF)
+        // Separate Staff Fault Points & CL Statement System (Floor Incharge / Building Incharge / OCS Scheduler / Q & A Manager; default OFF)
         Route::get('/staff/penalty-summary', [StaffPenaltyController::class, 'selfSummary'])
-            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_dispatch,resolutions_approval');
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,qa_paper_manager,notices_dispatch,resolutions_approval');
         Route::get('/staff/penalty-notice/{user}/pdf', [StaffPenaltyController::class, 'downloadNoticePdf'])
-            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,notices_dispatch,resolutions_approval,ca_payroll_approval');
+            ->middleware('perm:floor_manager,building_incharge,ocs_scheduler,qa_paper_manager,notices_dispatch,resolutions_approval,ca_payroll_approval');
         Route::get('/governance/staff-penalty-rules', [StaffPenaltyController::class, 'rulesIndex'])
             ->middleware('perm:user_access_management,resolutions_approval,notices_dispatch');
         Route::prefix('governance')->middleware('perm:user_access_management,resolutions_approval')->group(function (): void {
@@ -454,26 +454,31 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('perm:ca_payroll_approval');
         });
 
-        // Standalone Question Paper Preparation Task System (independent of OCS/timetable schedule)
+        // Standalone Question Paper Preparation & Q & A Manager Approval System
         Route::prefix('question-papers')->group(function (): void {
             Route::get('/', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'index'])
-                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
+                ->middleware('perm:qa_paper_manager,teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
             Route::get('/report', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'report'])
-                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
+                ->middleware('perm:qa_paper_manager,teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
             Route::get('/export-csv', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'exportCsv'])
-                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
+                ->middleware('perm:qa_paper_manager,teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
             Route::post('/', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'store'])
-                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:qa_paper_manager,faculty_dpr,notices_dispatch,ocs_scheduler');
             Route::put('/{task}', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'update'])
-                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:qa_paper_manager,faculty_dpr,notices_dispatch,ocs_scheduler');
             Route::post('/{task}/submit', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'submit'])
-                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:qa_paper_manager,teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler');
+            // Final approval & return-for-revision strictly gated by Q & A Manager permission
+            Route::post('/{task}/approve', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'approve'])
+                ->middleware('perm:qa_paper_manager');
             Route::post('/{task}/verify', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'verify'])
-                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:qa_paper_manager');
+            Route::post('/{task}/request-changes', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'requestChanges'])
+                ->middleware('perm:qa_paper_manager');
             Route::post('/{task}/corrections', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'recordCorrection'])
-                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:qa_paper_manager,faculty_dpr,notices_dispatch,ocs_scheduler');
             Route::post('/{task}/cancel', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'cancel'])
-                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:qa_paper_manager,faculty_dpr,notices_dispatch,ocs_scheduler');
         });
     });
 

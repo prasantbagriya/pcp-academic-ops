@@ -37,7 +37,7 @@ final class StaffPenaltyController extends Controller
 
         $rules = StaffPenaltyRule::query()
             ->when(
-                in_array($role, ['FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'ALL'], true),
+                in_array($role, ['FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'QA_MANAGER', 'ALL'], true),
                 static fn ($q) => $q->where(static fn ($sq) => $sq->where('target_role', $role)->orWhere('target_role', 'ALL')),
             )
             ->orderBy('sort_order')
@@ -56,7 +56,7 @@ final class StaffPenaltyController extends Controller
         $data = $request->validate([
             'code' => ['required', 'string', 'max:64', 'regex:/^[A-Z0-9_]+$/', 'unique:staff_penalty_rules,code'],
             'name' => ['required', 'string', 'min:3', 'max:140'],
-            'target_role' => ['required', Rule::in(['FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'ALL'])],
+            'target_role' => ['required', Rule::in(['FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'QA_MANAGER', 'ALL'])],
             'default_points' => ['required', 'integer', 'min:1', 'max:50'],
             'description' => ['nullable', 'string', 'max:500'],
         ]);
@@ -82,7 +82,7 @@ final class StaffPenaltyController extends Controller
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'min:3', 'max:140'],
-            'target_role' => ['sometimes', Rule::in(['FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'ALL'])],
+            'target_role' => ['sometimes', Rule::in(['FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'QA_MANAGER', 'ALL'])],
             'default_points' => ['sometimes', 'integer', 'min:1', 'max:50'],
             'description' => ['nullable', 'string', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],
@@ -226,8 +226,8 @@ final class StaffPenaltyController extends Controller
         ]);
 
         $recipient = User::query()->with(['assignedBuilding', 'assignedBuildings'])->findOrFail((int) $data['recipient_user_id']);
-        if (! in_array($recipient->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE, UserRole::SCHEDULER], true)) {
-            return response()->json(['success' => false, 'message' => 'Staff fault points apply only to Floor Incharge, Building Incharge, or OCS Scheduler accounts.'], 422);
+        if (! in_array($recipient->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE, UserRole::SCHEDULER, UserRole::QA_MANAGER], true)) {
+            return response()->json(['success' => false, 'message' => 'Staff fault points apply only to Floor Incharge, Building Incharge, OCS Scheduler, or Q & A Manager accounts.'], 422);
         }
 
         $wingCampusId = $actor->wingRestrictedCampusId();

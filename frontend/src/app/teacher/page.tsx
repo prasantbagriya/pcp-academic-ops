@@ -1965,6 +1965,11 @@ export default function TeacherPortalPage() {
                               {t.batch_display || t.short_class_label}
                             </span>
                           ) : null}
+                          {t.admin_change_note && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-[10px] font-semibold text-amber-900">
+                              {t.admin_change_note}
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -2158,6 +2163,11 @@ export default function TeacherPortalPage() {
                                 <span className="text-slate-600">
                                   {t.batch_display || t.short_class_label || "—"}
                                 </span>
+                                {t.admin_change_note && (
+                                  <div className="mt-1 text-[10px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 inline-block max-w-[260px] truncate" title={t.admin_change_note}>
+                                    {t.admin_change_note}
+                                  </div>
+                                )}
                                 {t.is_substitute_duty && (
                                   <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-[#99A637]/25 border border-[#99A637] text-[#010440] text-[10px] font-bold">
                                     <UserCheck className="w-2.5 h-2.5" />
@@ -3104,17 +3114,22 @@ export default function TeacherPortalPage() {
                   <span className="px-2 py-0.5 rounded-lg border border-[#3B4FBF]/30 bg-[#EEF2FF] font-bold text-[#3B4FBF]">
                     Pending: {paperSummary.pending}
                   </span>
+                  <span className="px-2 py-0.5 rounded-lg border border-indigo-300 bg-indigo-50 font-bold text-indigo-900">
+                    In Q &amp; A: {paperSummary.awaiting_qa_approval ?? 0}
+                  </span>
+                  {(paperSummary.changes_requested ?? 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-lg border border-orange-300 bg-orange-50 font-bold text-orange-900">
+                      Revision Req.: {paperSummary.changes_requested}
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded-lg border border-[#99A637]/60 bg-[#99A637]/15 font-bold text-[#010440]">
+                    Final Approved: {paperSummary.approved_final ?? 0}
+                  </span>
                   {paperSummary.overdue > 0 && (
                     <span className="px-2 py-0.5 rounded-lg border border-rose-300 bg-rose-50 font-bold text-rose-800">
                       Overdue: {paperSummary.overdue}
                     </span>
                   )}
-                  <span className="px-2 py-0.5 rounded-lg border border-[#99A637]/60 bg-[#99A637]/15 font-bold text-[#010440]">
-                    On Time: {paperSummary.on_time}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-lg border border-amber-300 bg-amber-50 font-bold text-amber-900">
-                    Late: {paperSummary.late}
-                  </span>
                 </div>
               </div>
 
@@ -3133,7 +3148,9 @@ export default function TeacherPortalPage() {
                         className={`p-3.5 rounded-lg border space-y-2 text-xs ${
                           t.effective_status === "OVERDUE"
                             ? "bg-rose-50/60 border-rose-300"
-                            : "bg-white border-slate-200"
+                            : t.qa_review_status === "CHANGES_REQUESTED"
+                              ? "bg-orange-50/60 border-orange-300"
+                              : "bg-white border-slate-200"
                         }`}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -3143,16 +3160,34 @@ export default function TeacherPortalPage() {
                                 className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                   t.effective_status === "OVERDUE"
                                     ? "bg-rose-50 border-rose-300 text-rose-800"
-                                    : t.effective_status === "SUBMITTED_LATE"
-                                      ? "bg-amber-50 border-amber-300 text-amber-900"
-                                      : t.effective_status === "SUBMITTED_ON_TIME" ||
-                                          t.effective_status === "VERIFIED"
-                                        ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                        : "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                    : t.effective_status === "CHANGES_REQUESTED"
+                                      ? "bg-orange-50 border-orange-300 text-orange-900"
+                                      : t.effective_status === "SUBMITTED_LATE"
+                                        ? "bg-amber-50 border-amber-300 text-amber-900"
+                                        : t.effective_status === "SUBMITTED_ON_TIME"
+                                          ? "bg-indigo-50 border-indigo-300 text-indigo-900"
+                                          : t.effective_status === "VERIFIED"
+                                            ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                            : "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
                                 }`}
                               >
                                 {t.effective_status_label}
                               </span>
+                              {t.qa_review_status === "PENDING_QA_REVIEW" && (
+                                <span className="px-1.5 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-bold">
+                                  NOT FINAL YET
+                                </span>
+                              )}
+                              {t.is_final && (
+                                <span className="px-1.5 py-0.5 rounded-lg bg-[#010440] text-white text-[10px] font-bold">
+                                  FINAL &amp; LOCKED
+                                </span>
+                              )}
+                              {(t.revision_count ?? 0) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-lg bg-orange-100 border border-orange-300 text-orange-900 text-[10px] font-bold">
+                                  Rev #{t.revision_count}
+                                </span>
+                              )}
                               <span className="px-1.5 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold">
                                 {t.exam_type}
                               </span>
@@ -3219,6 +3254,28 @@ export default function TeacherPortalPage() {
                           </div>
                         )}
 
+                        {t.qa_review_note && (
+                          <div
+                            className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                              t.qa_review_status === "CHANGES_REQUESTED"
+                                ? "bg-orange-100/70 border-orange-300 text-orange-950 font-medium"
+                                : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                            }`}
+                          >
+                            <strong>
+                              Q &amp; A Manager
+                              {t.qa_reviewed_by_name ? ` (${t.qa_reviewed_by_name})` : ""}:
+                            </strong>{" "}
+                            {t.qa_review_note}
+                          </div>
+                        )}
+
+                        {t.is_final && t.finalized_at_label && (
+                          <div className="text-[11px] text-[#495113] font-semibold">
+                            Finalized &amp; approved on {t.finalized_at_label} — no further changes allowed.
+                          </div>
+                        )}
+
                         {(t.delay_penalty || t.correction_count > 0 || t.linked_notice) && (
                           <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                             {t.delay_penalty && (
@@ -3269,11 +3326,13 @@ export default function TeacherPortalPage() {
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               {isOpenSubmit
                                 ? "Close"
-                                : t.status === "ASSIGNED"
-                                  ? t.effective_status === "OVERDUE"
-                                    ? "Submit Late Question Paper"
-                                    : "Submit Question Paper"
-                                  : "Update Submission"}
+                                : t.status === "CHANGES_REQUESTED"
+                                  ? "Resubmit Revised Question Paper"
+                                  : t.status === "ASSIGNED"
+                                    ? t.effective_status === "OVERDUE"
+                                      ? "Submit Late Question Paper"
+                                      : "Submit Question Paper"
+                                    : "Update Submission"}
                             </button>
                           </div>
                         )}

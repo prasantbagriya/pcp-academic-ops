@@ -4604,7 +4604,7 @@ export function ReportsWorkspace({
 
                 {currentTab === "question_papers" && questionPapersReport && (
                   <div className="space-y-4">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs tabular-nums">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 text-xs tabular-nums">
                       <div className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]">
                         <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Total Assigned</div>
                         <div className="text-lg font-bold text-[#010440] mt-0.5">
@@ -4637,12 +4637,21 @@ export function ReportsWorkspace({
                         </div>
                         <div className="text-[10px] text-rose-700">Past deadline</div>
                       </div>
-                      <div className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]">
-                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Verified Papers</div>
-                        <div className="text-lg font-bold text-[#010440] mt-0.5">
-                          {questionPapersReport.summary.verified_count}
+                      <div className="p-3 rounded-lg border border-indigo-200 bg-indigo-50">
+                        <div className="text-[10px] font-bold uppercase text-indigo-800">Awaiting Q &amp; A</div>
+                        <div className="text-lg font-bold text-indigo-950 mt-0.5">
+                          {questionPapersReport.summary.awaiting_qa_approval ?? 0}
                         </div>
-                        <div className="text-[10px] text-slate-500">Test Cell OK</div>
+                        <div className="text-[10px] text-indigo-700">
+                          {questionPapersReport.summary.changes_requested ?? 0} revision req.
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]">
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Final Approved</div>
+                        <div className="text-lg font-bold text-[#010440] mt-0.5">
+                          {questionPapersReport.summary.approved_final ?? questionPapersReport.summary.verified_count}
+                        </div>
+                        <div className="text-[10px] text-slate-500">Q &amp; A Manager OK</div>
                       </div>
                       <div className="p-3 rounded-lg border border-slate-200 bg-[#F6F8FA]">
                         <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Corrections / Notices</div>
@@ -4743,12 +4752,15 @@ export function ReportsWorkspace({
                                     className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
                                       t.effective_status === "OVERDUE"
                                         ? "bg-rose-50 border-rose-300 text-rose-800"
-                                        : t.effective_status === "SUBMITTED_LATE"
-                                          ? "bg-amber-50 border-amber-300 text-amber-900"
-                                          : t.effective_status === "SUBMITTED_ON_TIME" ||
-                                              t.effective_status === "VERIFIED"
-                                            ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                            : "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                        : t.effective_status === "CHANGES_REQUESTED"
+                                          ? "bg-orange-50 border-orange-300 text-orange-900"
+                                          : t.effective_status === "SUBMITTED_LATE"
+                                            ? "bg-amber-50 border-amber-300 text-amber-900"
+                                            : t.effective_status === "SUBMITTED_ON_TIME"
+                                              ? "bg-indigo-50 border-indigo-300 text-indigo-900"
+                                              : t.effective_status === "VERIFIED"
+                                                ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                                : "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
                                     }`}
                                   >
                                     {t.effective_status_label}

@@ -98,12 +98,20 @@ export default function ProfileAndDirectoryPage() {
     ADMIN_HEAD: 0,
     ACADEMIC_HEAD: 0,
     SCHEDULER: 0,
+    QA_MANAGER: 0,
     BUILDING_INCHARGE: 0,
     FLOOR_INCHARGE: 0,
     TEACHER: 0,
   });
   const [roleGroup, setRoleGroup] = useState<
-    "ALL" | "TEACHER" | "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER" | "ACADEMIC_HEAD" | "ADMIN_HEAD"
+    | "ALL"
+    | "TEACHER"
+    | "FLOOR_INCHARGE"
+    | "BUILDING_INCHARGE"
+    | "SCHEDULER"
+    | "QA_MANAGER"
+    | "ACADEMIC_HEAD"
+    | "ADMIN_HEAD"
   >("ALL");
   const [campusId, setCampusId] = useState<string>("");
   const [search, setSearch] = useState("");
@@ -252,7 +260,8 @@ export default function ProfileAndDirectoryPage() {
   const isStaffNoticeRecipient =
     user?.role === "FLOOR_INCHARGE" ||
     user?.role === "BUILDING_INCHARGE" ||
-    user?.role === "SCHEDULER";
+    user?.role === "SCHEDULER" ||
+    user?.role === "QA_MANAGER";
   const isSupportOwner = user?.role === "PLATFORM_OWNER";
 
   const profileSectionItems = useMemo(() => {
@@ -408,6 +417,15 @@ export default function ProfileAndDirectoryPage() {
                               label: hasOwnFaculty ? "Leaves & CL" : "My Leaves",
                               icon: <CalendarOff className="w-3.5 h-3.5 text-[#3B4FBF]" />,
                               onClick: () => handleSectionChange("records"),
+                            },
+                          ]
+                        : []),
+                      ...(userHasPermission(user, "qa_paper_manager")
+                        ? [
+                            {
+                              label: "Q & A Paper Desk",
+                              icon: <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />,
+                              href: "/qa",
                             },
                           ]
                         : []),
@@ -588,6 +606,7 @@ export default function ProfileAndDirectoryPage() {
                       label: `Building Incharges (${counts.BUILDING_INCHARGE || 0})`,
                     },
                     { id: "SCHEDULER", label: `Schedulers (${counts.SCHEDULER})` },
+                    { id: "QA_MANAGER", label: `Q & A Managers (${counts.QA_MANAGER || 0})` },
                     { id: "ACADEMIC_HEAD", label: `Academic Heads (${counts.ACADEMIC_HEAD || 0})` },
                     { id: "ADMIN_HEAD", label: `Super Admins (${counts.ADMIN_HEAD})` },
                   ].map((r) => (
@@ -681,6 +700,8 @@ export default function ProfileAndDirectoryPage() {
                         ? "BI"
                         : p.role === "SCHEDULER"
                         ? "SCH"
+                        : p.role === "QA_MANAGER"
+                        ? "QA"
                         : "FLR");
                     return (
                       <button
@@ -723,6 +744,8 @@ export default function ProfileAndDirectoryPage() {
                                         ? "BLDG"
                                         : p.role === "SCHEDULER"
                                         ? "WING"
+                                        : p.role === "QA_MANAGER"
+                                        ? "Q&A"
                                         : "FLOOR"}
                                     </span>
                                   )}

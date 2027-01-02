@@ -30,7 +30,6 @@ import { AppShell } from "@/components/AppShell";
 import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
-import { MidLectureShiftDrawer, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import {
   PromptConfirmDialog,
   type PromptConfirmDialogConfig,
@@ -293,9 +292,13 @@ export default function OcsMatrixPage() {
   const [selectedCampusFilter, setSelectedCampusFilter] = useState<string>("ALL");
   const canManageSetup = userHasPermission(user, "user_access_management");
   const divInitializedRef = useRef(false);
+  const pendingEditSlotIdRef = useRef<number | null>(null);
   const [selectedDivId, setSelectedDivId] = useState<string>("");
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [quickDeleteSlot, setQuickDeleteSlot] = useState<OcsSlotItem | null>(null);
+  const canAdminManageStarted = Boolean(
+    user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD"
+  );
   const [todayIst, setTodayIst] = useState(() => getTodayIstYmd());
   const autoTodayRef = useRef(todayIst);
   const [scheduleDate, setScheduleDate] = useState(() => todayIst);
@@ -359,7 +362,6 @@ export default function OcsMatrixPage() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState<OcsSlotItem | null>(null);
-  const [shiftTarget, setShiftTarget] = useState<ShiftTargetSlot | null>(null);
   const [drawerPreset, setDrawerPreset] = useState<{
     divisionId?: number | null;
     campusId?: number | null;
@@ -548,10 +550,27 @@ export default function OcsMatrixPage() {
         setMeta(res.data);
         if (!divInitializedRef.current) {
           divInitializedRef.current = true;
-          const firstDiv =
-            (res.data.ocs_divisions || []).find((d) => d.is_active !== false) ||
-            res.data.ocs_divisions?.[0];
-          setSelectedDivId(firstDiv ? String(firstDiv.id) : "ALL");
+          const params =
+            typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+          const qDate = params?.get("date") || "";
+          const qCampus = params?.get("campus_id") || "";
+          const qEditSlot = Number(params?.get("edit_slot") || 0);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(qDate)) {
+            setScheduleDate(qDate);
+            scheduleDateRef.current = qDate;
+          }
+          if (!user.wing_restricted_campus_id && qCampus && Number(qCampus) > 0) {
+            setSelectedCampusFilter(qCampus);
+          }
+          if (qEditSlot > 0) {
+            pendingEditSlotIdRef.current = qEditSlot;
+            setSelectedDivId("ALL");
+          } else {
+            const firstDiv =
+              (res.data.ocs_divisions || []).find((d) => d.is_active !== false) ||
+              res.data.ocs_divisions?.[0];
+            setSelectedDivId(firstDiv ? String(firstDiv.id) : "ALL");
+          }
         }
       })
       .catch(() => {});
@@ -576,6 +595,16 @@ export default function OcsMatrixPage() {
       );
       if (reqSeq !== matrixRequestSeqRef.current) return;
       setMatrix(res.data);
+      const pendingId = pendingEditSlotIdRef.current;
+      if (pendingId && res.data.slots) {
+        const match = res.data.slots.find((sl) => sl.id === pendingId);
+        if (match) {
+          pendingEditSlotIdRef.current = null;
+          setEditingSlot(match);
+          setDrawerPreset({});
+          setDrawerOpen(true);
+        }
+      }
     } catch (err) {
       if (reqSeq !== matrixRequestSeqRef.current) return;
       setStatusBanner({
@@ -830,17 +859,27 @@ export default function OcsMatrixPage() {
     setDrawerOpen(true);
   }
 
-  async function deleteSlot(explicitSlot?: OcsSlotItem | null) {
+  async function deleteSlot(explicitSlot?: OcsSlotItem | null, reason?: string) {
     const target = explicitSlot || quickDeleteSlot || editingSlot;
     if (!target || saving) return;
+    const isStarted = Boolean(target.has_started || isSlotStartedIst(target.schedule_date, target.start_time));
+    const cleanReason = (reason || "").trim();
     setSaving(true);
     try {
-      await apiRequest(`/ocs/slots/${target.id}`, { method: "DELETE" });
+      const url = cleanReason
+        ? `/ocs/slots/${target.id}?reason=${encodeURIComponent(cleanReason)}`
+        : `/ocs/slots/${target.id}`;
+      await apiRequest(url, { method: "DELETE" });
       if (editingSlot?.id === target.id) {
         setDrawerOpen(false);
       }
       setQuickDeleteSlot(null);
-      setStatusBanner({ type: "ok", text: "Slot removed & Faculty DPR updated." });
+      setStatusBanner({
+        type: "ok",
+        text: isStarted
+          ? "Started slot cancelled (archived with reason) & Faculty/Floor notified."
+          : "Slot removed & Faculty DPR updated.",
+      });
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("pcp:notifications-refresh"));
       }
@@ -2220,12 +2259,13 @@ export default function OcsMatrixPage() {
                                                           )}
                                                         </button>
                                                         {fullSlotObj &&
-                                                          !fullSlotObj.has_started &&
-                                                          !fullSlotObj.has_historical_records &&
-                                                          !isSlotStartedIst(
-                                                            fullSlotObj.schedule_date,
-                                                            fullSlotObj.start_time
-                                                          ) && (
+                                                          ((!fullSlotObj.has_started &&
+                                                            !fullSlotObj.has_historical_records &&
+                                                            !isSlotStartedIst(
+                                                              fullSlotObj.schedule_date,
+                                                              fullSlotObj.start_time
+                                                            )) ||
+                                                            canAdminManageStarted) && (
                                                           <button
                                                             type="button"
                                                             onClick={(e) => {
@@ -2887,9 +2927,10 @@ export default function OcsMatrixPage() {
                                         ) : null}
                                       </div>
                                     </button>
-                                    {!slot.has_started &&
+                                    {((!slot.has_started &&
                                       !slot.has_historical_records &&
-                                      !isSlotStartedIst(slot.schedule_date, slot.start_time) && (
+                                      !isSlotStartedIst(slot.schedule_date, slot.start_time)) ||
+                                      canAdminManageStarted) && (
                                       <button
                                         type="button"
                                         onClick={(e) => {
@@ -2963,26 +3004,6 @@ export default function OcsMatrixPage() {
           onRequestDelete={() => {
             setQuickDeleteSlot(null);
             setDeleteConfirmOpen(true);
-          }}
-          onShiftTeacher={(slot) => {
-            if (!slot.dpr_task_id) return;
-            setShiftTarget({
-              dpr_task_id: slot.dpr_task_id,
-              schedule_date: slot.schedule_date,
-              campus_id: slot.campus_id,
-              campus_code: slot.campus_code,
-              building_code: slot.building_code,
-              room_no: slot.room_no,
-              batch_display: slot.batch_display,
-              subject: slot.subject,
-              task_type: slot.task_type,
-              start_time: slot.start_time,
-              end_time: slot.end_time,
-              faculty_id: slot.faculty_id,
-              faculty_code: slot.faculty_code,
-              faculty_name: slot.faculty_name,
-              shift_segments: slot.shift_segments,
-            });
           }}
         />
       )}
@@ -3873,42 +3894,54 @@ export default function OcsMatrixPage() {
         );
       })()}
 
-      <ConfirmActionModal
-        open={deleteConfirmOpen}
-        title={
-          (quickDeleteSlot || editingSlot)
-            ? `Delete OCS Slot #${(quickDeleteSlot || editingSlot)!.id}?`
-            : "Delete OCS Slot?"
-        }
-        description="Confirm removal of this timetable slot from the OCS matrix and linked Faculty DPR for this date."
-        details={
-          (quickDeleteSlot || editingSlot)
-            ? `${(quickDeleteSlot || editingSlot)!.start_time}–${(quickDeleteSlot || editingSlot)!.end_time} · ${(quickDeleteSlot || editingSlot)!.batch_display || (quickDeleteSlot || editingSlot)!.task_type} · ${(quickDeleteSlot || editingSlot)!.room_no || "Unassigned Room"}`
-            : undefined
-        }
-        safetyNote="If this slot was already published, the assigned teacher receives a direct slot-removal alert."
-        confirmLabel="Confirm Delete Slot"
-        tone="danger"
-        busy={saving}
-        onCancel={() => {
-          setDeleteConfirmOpen(false);
-          setQuickDeleteSlot(null);
-        }}
-        onConfirm={async () => {
-          await deleteSlot(quickDeleteSlot || editingSlot);
-          setDeleteConfirmOpen(false);
-        }}
-      />
+      {(() => {
+        const delTarget = quickDeleteSlot || editingSlot;
+        const delStarted = Boolean(
+          delTarget && (delTarget.has_started || isSlotStartedIst(delTarget.schedule_date, delTarget.start_time))
+        );
+        return (
+          <ConfirmActionModal
+            open={deleteConfirmOpen}
+            title={
+              delTarget
+                ? delStarted
+                  ? `Cancel Started Slot #${delTarget.id}?`
+                  : `Delete OCS Slot #${delTarget.id}?`
+                : "Delete OCS Slot?"
+            }
+            description={
+              delStarted
+                ? "This class has already started. Enter a reason to cancel it (record stays archived safely for audit and Floor/Teacher are notified)."
+                : "Confirm removal of this timetable slot from the OCS matrix and linked Faculty DPR for this date."
+            }
+            details={
+              delTarget
+                ? `${delTarget.start_time}–${delTarget.end_time} · ${delTarget.batch_display || delTarget.task_type} · ${delTarget.room_no || "Unassigned Room"}`
+                : undefined
+            }
+            safetyNote={
+              delStarted
+                ? "Historical Floor/EOD records stay safely preserved; slot status switches to Cancelled."
+                : "If this slot was already published, the assigned teacher receives a direct slot-removal alert."
+            }
+            reasonLabel={delStarted ? "Cancellation Reason (Required)" : undefined}
+            reasonPlaceholder={delStarted ? "e.g., Faculty emergency, merged with next batch..." : undefined}
+            reasonMinLength={delStarted ? 5 : 0}
+            confirmLabel={delStarted ? "Cancel Started Slot" : "Confirm Delete Slot"}
+            tone="danger"
+            busy={saving}
+            onCancel={() => {
+              setDeleteConfirmOpen(false);
+              setQuickDeleteSlot(null);
+            }}
+            onConfirm={async (_otpProof, reason) => {
+              await deleteSlot(delTarget, reason);
+              setDeleteConfirmOpen(false);
+            }}
+          />
+        );
+      })()}
       <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
-      <MidLectureShiftDrawer
-        open={Boolean(shiftTarget)}
-        target={shiftTarget}
-        onClose={() => setShiftTarget(null)}
-        onShifted={async (msg) => {
-          setStatusBanner({ type: "ok", text: msg });
-          await loadMatrix();
-        }}
-      />
     </AppShell>
   );
 }

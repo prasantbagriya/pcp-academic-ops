@@ -49,6 +49,7 @@ final class StoreDprTaskRequest extends FormRequest
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'day_rule' => ['nullable', 'string', 'max:32'],
             'allow_clash' => ['nullable', 'boolean'],
+            'change_reason' => ['nullable', 'string', 'max:500'],
         ];
     }
 }

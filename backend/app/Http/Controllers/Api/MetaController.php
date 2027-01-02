@@ -47,8 +47,10 @@ final class MetaController extends Controller
             'audit_alerts',
             'user_access_management',
             'profile_directory',
+            'qa_paper_manager',
         );
         $canViewTopology = $user->hasPermission('ocs_scheduler', 'floor_manager', 'faculty_dpr');
+        $canViewBatches = $canViewTopology || $user->hasPermission('qa_paper_manager');
         $wingCampusId = $user->wingRestrictedCampusId();
         $todayIst = now('Asia/Kolkata')->toDateString();
         $coveringCampusIds = ($wingCampusId !== null && Schema::hasTable('staff_coverage_overrides'))
@@ -175,7 +177,7 @@ final class MetaController extends Controller
             ->values();
         // Batches and Teachers remain centralized across all wings for cross-wing scheduling,
         // while teachers marked WING_SCOPED stay restricted to their allowed wings for wing viewers.
-        $batches = $canViewTopology
+        $batches = $canViewBatches
             ? Batch::query()
                 ->with(['campus:id,code', 'ocsDivision:id,code,name'])
                 ->where('is_active', true)

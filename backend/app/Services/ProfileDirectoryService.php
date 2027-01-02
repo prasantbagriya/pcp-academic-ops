@@ -73,7 +73,7 @@ final class ProfileDirectoryService
             ->where('is_active', true)
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->when($isBuildingTeamOnly, fn ($q) => $q->where('role', UserRole::FLOOR_INCHARGE->value))
-            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'ACADEMIC_HEAD' THEN 1 WHEN 'SCHEDULER' THEN 2 WHEN 'BUILDING_INCHARGE' THEN 3 WHEN 'FLOOR_INCHARGE' THEN 4 ELSE 5 END")
+            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'ACADEMIC_HEAD' THEN 1 WHEN 'SCHEDULER' THEN 2 WHEN 'QA_MANAGER' THEN 3 WHEN 'BUILDING_INCHARGE' THEN 4 WHEN 'FLOOR_INCHARGE' THEN 5 ELSE 6 END")
             ->orderBy('name')
             ->get();
 
@@ -128,6 +128,7 @@ final class ProfileDirectoryService
             'ADMIN_HEAD' => $allProfiles->where('role', UserRole::ADMIN_HEAD->value)->count(),
             'ACADEMIC_HEAD' => $allProfiles->where('role', UserRole::ACADEMIC_HEAD->value)->count(),
             'SCHEDULER' => $allProfiles->where('role', UserRole::SCHEDULER->value)->count(),
+            'QA_MANAGER' => $allProfiles->where('role', UserRole::QA_MANAGER->value)->count(),
             'BUILDING_INCHARGE' => $allProfiles->where('role', UserRole::BUILDING_INCHARGE->value)->count(),
             'FLOOR_INCHARGE' => $allProfiles->where('role', UserRole::FLOOR_INCHARGE->value)->count(),
             'TEACHER' => $allProfiles->where('role', UserRole::TEACHER->value)->count(),
@@ -144,6 +145,7 @@ final class ProfileDirectoryService
                     UserRole::FLOOR_INCHARGE->value,
                     UserRole::BUILDING_INCHARGE->value,
                     UserRole::SCHEDULER->value,
+                    UserRole::QA_MANAGER->value,
                     UserRole::ACADEMIC_HEAD->value,
                 ], true) && strtoupper((string) ($p['visibility_mode'] ?? 'WING_SCOPED')) === 'GLOBAL';
                 $visibleIds = array_map('intval', $p['visible_campus_ids'] ?? []);
@@ -227,6 +229,7 @@ final class ProfileDirectoryService
                     UserRole::ADMIN_HEAD => 'Super Admin (All Wings)',
                     UserRole::ACADEMIC_HEAD => 'Wing Academic Head',
                     UserRole::SCHEDULER => 'Timetable & Scheduling',
+                    UserRole::QA_MANAGER => 'Question Paper & Q & A',
                     UserRole::BUILDING_INCHARGE => 'Building & Campus Oversight',
                     UserRole::FLOOR_INCHARGE => 'Floor & Campus Operations',
                     UserRole::TEACHER => 'Academic Teaching',
@@ -443,12 +446,33 @@ final class ProfileDirectoryService
                     ->count()
                 : 0;
 
-            return [
+            $stats = [
                 'total_scheduled_tasks' => 0,
                 'eod_submitted_count' => 0,
                 'open_resolutions_count' => 0,
                 'notices_count' => $staffNoticesCount,
             ];
+
+            if (
+                $user !== null
+                && ($user->role === UserRole::QA_MANAGER || $user->hasPermission('qa_paper_manager'))
+                && \Illuminate\Support\Facades\Schema::hasTable('question_paper_tasks')
+            ) {
+                $scopeCampusId = $viewerWingCampusId ?? $user->wingRestrictedCampusId();
+                $qaBase = \App\Models\QuestionPaperTask::query()
+                    ->where('status', '!=', 'CANCELLED')
+                    ->when($scopeCampusId !== null, fn ($q) => $q->where('campus_id', $scopeCampusId));
+                $stats['qa_total_managed'] = (clone $qaBase)->count();
+                $stats['qa_pending_review_count'] = (clone $qaBase)->whereIn('status', ['SUBMITTED_ON_TIME', 'SUBMITTED_LATE'])->count();
+                $stats['qa_changes_requested_count'] = (clone $qaBase)->where('status', 'CHANGES_REQUESTED')->count();
+                $stats['qa_approved_final_count'] = (clone $qaBase)->where('status', 'VERIFIED')->count();
+                $stats['qa_overdue_count'] = (clone $qaBase)
+                    ->where('status', 'ASSIGNED')
+                    ->where('due_at', '<', QuestionPaperTaskService::toStorageTz(Carbon::now(QuestionPaperTaskService::TZ)))
+                    ->count();
+            }
+
+            return $stats;
         }
 
         $tasksCount = FacultyDprTask::query()
@@ -486,17 +510,23 @@ final class ProfileDirectoryService
         $qpTotal = 0;
         $qpPending = 0;
         $qpOverdue = 0;
+        $qpAwaitingQa = 0;
+        $qpChangesRequested = 0;
+        $qpFinalized = 0;
         if (\Illuminate\Support\Facades\Schema::hasTable('question_paper_tasks')) {
             $qpBase = \App\Models\QuestionPaperTask::query()
                 ->where('faculty_id', $faculty->id)
                 ->where('status', '!=', 'CANCELLED')
                 ->when($viewerWingCampusId !== null, fn ($q) => $q->where('campus_id', $viewerWingCampusId));
             $qpTotal = (clone $qpBase)->count();
-            $qpPending = (clone $qpBase)->where('status', 'ASSIGNED')->count();
+            $qpPending = (clone $qpBase)->whereIn('status', ['ASSIGNED', 'CHANGES_REQUESTED'])->count();
             $qpOverdue = (clone $qpBase)
                 ->where('status', 'ASSIGNED')
                 ->where('due_at', '<', QuestionPaperTaskService::toStorageTz(Carbon::now(QuestionPaperTaskService::TZ)))
                 ->count();
+            $qpAwaitingQa = (clone $qpBase)->whereIn('status', ['SUBMITTED_ON_TIME', 'SUBMITTED_LATE'])->count();
+            $qpChangesRequested = (clone $qpBase)->where('status', 'CHANGES_REQUESTED')->count();
+            $qpFinalized = (clone $qpBase)->where('status', 'VERIFIED')->count();
         }
 
         return [
@@ -507,6 +537,9 @@ final class ProfileDirectoryService
             'question_papers_total' => $qpTotal,
             'question_papers_pending' => $qpPending,
             'question_papers_overdue' => $qpOverdue,
+            'question_papers_awaiting_qa' => $qpAwaitingQa,
+            'question_papers_changes_requested' => $qpChangesRequested,
+            'question_papers_finalized' => $qpFinalized,
         ];
     }
 

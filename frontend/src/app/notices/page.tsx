@@ -24,6 +24,7 @@ const NoticeStudioDrawer = dynamic(
   () => import("@/components/NoticeStudioDrawer").then((m) => m.NoticeStudioDrawer),
   { ssr: false }
 );
+import type { QuestionPaperNoticePrefill } from "@/components/NoticeStudioDrawer";
 import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import {
   apiRequest,
@@ -48,6 +49,7 @@ const TEMPLATE_ROLE_FILTERS: Array<{ id: "ALL" | NoticeTargetRole; label: string
   { id: "FLOOR_INCHARGE", label: "Floor Incharge" },
   { id: "BUILDING_INCHARGE", label: "Building Incharge" },
   { id: "SCHEDULER", label: "OCS Scheduler" },
+  { id: "QA_MANAGER", label: "Q & A Manager" },
 ];
 
 export default function NoticesPage() {
@@ -72,7 +74,8 @@ export default function NoticesPage() {
     !canAdminView &&
     (user?.role === "FLOOR_INCHARGE" ||
       user?.role === "BUILDING_INCHARGE" ||
-      user?.role === "SCHEDULER");
+      user?.role === "SCHEDULER" ||
+      user?.role === "QA_MANAGER");
   const todayIst = getTodayIstYmd();
 
   const [date, setDate] = useState(() => getTodayIstYmd());
@@ -101,6 +104,7 @@ export default function NoticesPage() {
   const [studioTargetRole, setStudioTargetRole] = useState<NoticeTargetRole>("TEACHER");
   const [studioFacultyId, setStudioFacultyId] = useState<number | null>(null);
   const [studioStaffUserId, setStudioStaffUserId] = useState<number | null>(null);
+  const [studioPaperPrefill, setStudioPaperPrefill] = useState<QuestionPaperNoticePrefill | null>(null);
   const [archiveBusyId, setArchiveBusyId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -110,17 +114,36 @@ export default function NoticesPage() {
       const fid = Number(sp.get("faculty_id") || 0);
       const suid = Number(sp.get("recipient_user_id") || 0);
       const rParam = (sp.get("role") || "").toUpperCase();
+      const taskId = Number(sp.get("task_id") || 0);
+      const templateSlug = sp.get("template_slug") || undefined;
+      const penaltyRuleCode = sp.get("penalty_rule_code") || undefined;
+      const paperTitle = sp.get("paper_title") || undefined;
+      const paperBatch = sp.get("batch_label") || undefined;
+      const paperCategory = sp.get("paper_category") as QuestionPaperNoticePrefill["category"] | null;
+      const paperSeverity = sp.get("paper_severity") as QuestionPaperNoticePrefill["severity"] | null;
       Promise.resolve().then(() => {
         if (
           rParam === "FLOOR_INCHARGE" ||
           rParam === "BUILDING_INCHARGE" ||
-          rParam === "SCHEDULER"
+          rParam === "SCHEDULER" ||
+          rParam === "QA_MANAGER"
         ) {
           setAdminScope("STAFF");
           setStudioTargetRole(rParam);
           if (suid > 0) setStudioStaffUserId(suid);
         } else if (fid > 0) {
           setStudioFacultyId(fid);
+        }
+        if (taskId > 0) {
+          setStudioPaperPrefill({
+            taskId,
+            templateSlug,
+            penaltyRuleCode,
+            batchLabel: paperBatch,
+            title: paperTitle,
+            category: paperCategory || undefined,
+            severity: paperSeverity || undefined,
+          });
         }
         setStudioOpen(true);
       });
@@ -504,7 +527,7 @@ export default function NoticesPage() {
                       : "bg-white text-[#010440] border-slate-200"
                   }`}
                 >
-                  Staff: Floor / Building / OCS ({staffNotices.length})
+                  Staff: Floor / Building / OCS / Q&amp;A ({staffNotices.length})
                 </button>
               </div>
             )}
@@ -825,6 +848,7 @@ export default function NoticesPage() {
             setStudioOpen(false);
             setStudioFacultyId(null);
             setStudioStaffUserId(null);
+            setStudioPaperPrefill(null);
           }}
           meta={meta}
           user={user}
@@ -833,6 +857,7 @@ export default function NoticesPage() {
           presetStaffUserId={studioStaffUserId ?? undefined}
           initialTemplateId={studioTemplateId}
           initialTargetRole={studioTargetRole}
+          paperPrefill={studioPaperPrefill}
           onIssued={async (msg) => {
             setBanner({ type: "ok", text: msg });
             await loadAll();

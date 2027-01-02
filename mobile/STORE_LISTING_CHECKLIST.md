@@ -2,7 +2,7 @@
 
 ## 1. App Identity & URLs (Already Live & Verified)
 - **App Name:** PCP Academic Ops
-- **Package Name (Android) / Bundle ID (iOS):** `scheduler.app` (`versionName`: `1.0.11` / `versionCode`: `15` on Android; `MARKETING_VERSION`: `1.0.0` / `CURRENT_PROJECT_VERSION`: `1` on iOS — sync before iOS release)
+- **Package Name (Android) / Bundle ID (iOS):** `scheduler.app` (`versionName`: `1.0.12` / `versionCode`: `16` on Android; `MARKETING_VERSION`: `1.0.0` / `CURRENT_PROJECT_VERSION`: `1` on iOS — sync before iOS release)
 - **Production URL:** `https://scheduler.coachingsinsikar.com` (HTTP → HTTPS `301` enforced)
 - **Privacy Policy URL:** `https://scheduler.coachingsinsikar.com/privacy-policy/`
 - **Terms of Service URL:** `https://scheduler.coachingsinsikar.com/terms-of-service/`

@@ -311,6 +311,11 @@ final class User extends Authenticatable
         return $this->role === UserRole::SCHEDULER;
     }
 
+    public function isQaManager(): bool
+    {
+        return $this->role === UserRole::QA_MANAGER;
+    }
+
     public function isCaAccounts(): bool
     {
         return $this->role === UserRole::CA_ACCOUNTS;
@@ -327,8 +332,12 @@ final class User extends Authenticatable
             : ($this->visibleCampusIds()[0] ?? null);
 
         if ($effectiveCampusId === null) {
-            // Centralized CA/Accounts and pure Teacher accounts operate without a fixed campus assignment.
-            if ($this->role === UserRole::CA_ACCOUNTS) {
+            // Centralized CA/Accounts, explicitly Global Scheduler/Q&A Manager, and pure Teacher accounts operate without a fixed campus assignment.
+            $explicitGlobalNoCampus = strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
+            if (
+                $this->role === UserRole::CA_ACCOUNTS
+                || (in_array($this->role, [UserRole::SCHEDULER, UserRole::QA_MANAGER], true) && $explicitGlobalNoCampus)
+            ) {
                 return null;
             }
 
@@ -336,12 +345,14 @@ final class User extends Authenticatable
             if (
                 $this->role === UserRole::ACADEMIC_HEAD
                 || ($this->role === UserRole::SCHEDULER && strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) !== 'GLOBAL')
+                || ($this->role === UserRole::QA_MANAGER && strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) !== 'GLOBAL')
                 || $this->hasPermission(
                     'ocs_scheduler',
                     'reports_all_faculty',
                     'audit_alerts',
                     'user_access_management',
                     'profile_directory',
+                    'qa_paper_manager',
                 )
                 || strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) !== 'GLOBAL'
             ) {
@@ -356,6 +367,7 @@ final class User extends Authenticatable
                     'faculty_dpr',
                     'floor_manager',
                     'building_incharge',
+                    'qa_paper_manager',
                 )) {
                     return null;
                 }
@@ -379,25 +391,27 @@ final class User extends Authenticatable
                 'faculty_dpr',
                 'floor_manager',
                 'building_incharge',
+                'qa_paper_manager',
             )
         ) {
             return null;
         }
 
         $explicitGlobal = strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
-        if ($this->role === UserRole::SCHEDULER && $explicitGlobal) {
+        if (in_array($this->role, [UserRole::SCHEDULER, UserRole::QA_MANAGER], true) && $explicitGlobal) {
             return null;
         }
 
         if (
             ! $this->isGlobalVisibility()
-            || $this->role === UserRole::SCHEDULER
+            || in_array($this->role, [UserRole::SCHEDULER, UserRole::QA_MANAGER], true)
             || $this->hasPermission(
                 'ocs_scheduler',
                 'reports_all_faculty',
                 'audit_alerts',
                 'user_access_management',
                 'profile_directory',
+                'qa_paper_manager',
             )
         ) {
             return $effectiveCampusId;

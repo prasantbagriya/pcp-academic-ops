@@ -195,6 +195,8 @@ final class LiveClassesController extends Controller
 
             $item = [
                 'id' => (int) $t->id,
+                'ocs_slot_id' => $t->ocs_slot_id ? (int) $t->ocs_slot_id : null,
+                'admin_change_note' => $t->ocsSlot?->last_change_note,
                 'campus_id' => $cid,
                 'campus_code' => $t->campus?->code,
                 'campus_name' => $t->campus?->name,

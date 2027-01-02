@@ -26,6 +26,8 @@ final class QuestionPaperTaskWorkflowTest extends TestCase
 
     private User $ahParc;
 
+    private User $qaParc;
+
     private User $teacherParcUser;
 
     private Faculty $facParc;
@@ -53,6 +55,18 @@ final class QuestionPaperTaskWorkflowTest extends TestCase
         $this->ahParc->permissions = ['faculty_dpr', 'notices_dispatch', 'reports_all_faculty', 'ocs_scheduler'];
         $this->ahParc->is_active = true;
         $this->ahParc->save();
+
+        $this->qaParc = User::query()->create([
+            'name' => 'PARC Q & A Manager',
+            'email' => 'qa_parc_qp@pcp.local',
+            'password' => 'Secret@123',
+        ]);
+        $this->qaParc->role = UserRole::QA_MANAGER;
+        $this->qaParc->campus_id = $this->parc->id;
+        $this->qaParc->visibility_mode = 'WING_SCOPED';
+        $this->qaParc->is_super_admin = false;
+        $this->qaParc->is_active = true;
+        $this->qaParc->save();
 
         $this->teacherParcUser = User::query()->create([
             'name' => 'Mr. Nirmal Doon',
@@ -181,10 +195,19 @@ final class QuestionPaperTaskWorkflowTest extends TestCase
             ->assertJsonPath('data.effective_status', 'SUBMITTED_ON_TIME')
             ->assertJsonPath('data.late_by_minutes', 0);
 
+        // Plain scheduler without qa_paper_manager CANNOT finalize a submitted paper
         Sanctum::actingAs($this->ahParc);
+        $this->postJson("/api/v1/question-papers/{$paper1Id}/verify")->assertForbidden();
+
+        // Dedicated Q & A Manager approves & finalizes Paper 1
+        Sanctum::actingAs($this->qaParc);
         $this->postJson("/api/v1/question-papers/{$paper1Id}/verify")
             ->assertOk()
-            ->assertJsonPath('data.effective_status', 'VERIFIED');
+            ->assertJsonPath('data.effective_status', 'VERIFIED')
+            ->assertJsonPath('data.qa_review_status', 'APPROVED_FINAL')
+            ->assertJsonPath('data.is_final', true);
+
+        Sanctum::actingAs($this->ahParc);
 
         // 4. Advance clock past Paper 2 deadline -> overdue cron flags once & queues PAPER_DELAY
         Carbon::setTestNow(Carbon::create(2026, 12, 17, 18, 30, 0, 'Asia/Kolkata'));

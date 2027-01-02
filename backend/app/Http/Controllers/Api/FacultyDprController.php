@@ -568,13 +568,27 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
-        if ($task->hasStartedInIst()) {
+        $authUser = $request->user();
+        $canManageStarted = $authUser->isAdminHead() || $authUser->isAcademicHead() || $authUser->isSuperAdmin();
+        $isStartedEdit = $task->hasStartedInIst();
+        $changeReason = trim((string) ($data['change_reason'] ?? ''));
+
+        if ($isStartedEdit && ! $canManageStarted) {
             $startLabel = $task->startAtIst()?->format('d M Y, H:i') ?? ($oldDate.' '.substr((string) $task->start_time, 0, 5));
 
             return response()->json([
                 'success' => false,
                 'code' => 'SLOT_ALREADY_STARTED',
-                'message' => "Cannot edit this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
+                'message' => "Cannot edit this slot because the class has already started ({$startLabel} IST). Only Admin or Academic Head can edit a started class with a reason.",
+            ], 422);
+        }
+
+        if ($isStartedEdit && $canManageStarted && mb_strlen($changeReason) < 5) {
+            return response()->json([
+                'success' => false,
+                'code' => 'CHANGE_REASON_REQUIRED',
+                'message' => 'Change reason (min 5 characters) is required when editing a started class.',
+                'errors' => ['change_reason' => ['Change reason (min 5 characters) is required.']],
             ], 422);
         }
 
@@ -638,7 +652,7 @@ final class FacultyDprController extends Controller
         $allowClash = (bool) ($data['allow_clash'] ?? false);
         $lockDates = array_values(array_unique([$oldDate, $newDate]));
         sort($lockDates);
-        $runUpdate = function () use ($request, $task, $faculty, $data, $wingCampusId, $oldDate, $newDate, $taskType, $startTime, $endTime, $subFacId, $creditCampusId, $batchDisplay, $allowClash): JsonResponse {
+        $runUpdate = function () use ($request, $task, $faculty, $data, $wingCampusId, $oldDate, $newDate, $taskType, $startTime, $endTime, $subFacId, $creditCampusId, $batchDisplay, $allowClash, $isStartedEdit, $changeReason): JsonResponse {
             $clash = $this->clashService->detectForCandidate(
                 scheduleDate: $newDate,
                 facultyId: $faculty->id,
@@ -746,20 +760,47 @@ final class FacultyDprController extends Controller
                 $this->clashService->recomputeForDate($newDate);
             }
 
+            if ($isStartedEdit) {
+                app(\App\Services\OcsToDprSyncService::class)->reconcileAfterStartedEdit(
+                    task: $task->fresh(),
+                    oldFacultyId: isset($oldValues['faculty_id']) ? (int) $oldValues['faculty_id'] : null,
+                    reason: $changeReason,
+                    actor: $request->user(),
+                );
+            }
+
             $freshTask = $task->fresh(['campus', 'creditCampus', 'building', 'room']);
 
             AuditTrail::query()->create([
                 'actor_user_id' => $request->user()->id,
                 'entity_type' => 'FacultyDprTask',
                 'entity_id' => $task->id,
-                'action' => 'UPDATE_MANUAL_DPR_TASK',
+                'action' => $isStartedEdit ? 'ADMIN_EDIT_STARTED_DPR_TASK' : 'UPDATE_MANUAL_DPR_TASK',
                 'old_values' => $oldValues,
                 'new_values' => $freshTask?->toArray(),
+                'reason' => $isStartedEdit ? $changeReason : null,
             ]);
+
+            if ($isStartedEdit && $freshTask !== null) {
+                $notif = app(\App\Services\DualNotificationService::class);
+                $timeStr = substr((string) $freshTask->start_time, 0, 5).'–'.substr((string) $freshTask->end_time, 0, 5);
+                $notif->notifyChange(
+                    faculty: $faculty->loadMissing('user.pushSubscriptions'),
+                    targetUser: null,
+                    scheduleDate: $freshTask->schedule_date->toDateString(),
+                    eventType: 'STARTED_SLOT_EDITED',
+                    eventLabel: 'Live Class Updated',
+                    title: "Class Updated ({$timeStr})",
+                    reason: $changeReason,
+                    changes: [['field' => 'Time', 'old' => substr((string) ($oldValues['start_time'] ?? ''), 0, 5).'–'.substr((string) ($oldValues['end_time'] ?? ''), 0, 5), 'new' => $timeStr]],
+                    actor: $request->user(),
+                    targetUrl: '/teacher',
+                );
+            }
 
             return response()->json([
                 'success' => true,
-                'message' => 'DPR slot updated.',
+                'message' => $isStartedEdit ? 'Started DPR slot updated with reason logged.' : 'DPR slot updated.',
                 'data' => $freshTask,
             ]);
         };
@@ -803,14 +844,71 @@ final class FacultyDprController extends Controller
         }
 
         return \Illuminate\Support\Facades\Cache::lock("ocs_slot_write_{$taskDateStr}", 10)->block(5, function () use ($request, $task, $taskDateStr): JsonResponse {
+            $user = $request->user();
+            $canCancelStarted = $user->isAdminHead() || $user->isAcademicHead() || $user->isSuperAdmin();
+            $cancelReason = trim((string) ($request->input('reason') ?? $request->query('reason') ?? ''));
+
             if ($task->hasStartedInIst()) {
-                $startLabel = $task->startAtIst()?->format('d M Y, H:i') ?? ($taskDateStr.' '.substr((string) $task->start_time, 0, 5));
+                if (! $canCancelStarted) {
+                    $startLabel = $task->startAtIst()?->format('d M Y, H:i') ?? ($taskDateStr.' '.substr((string) $task->start_time, 0, 5));
+
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SLOT_ALREADY_STARTED',
+                        'message' => "Cannot delete this slot because the class has already started ({$startLabel} IST). Only Admin or Academic Head can cancel a started class with a reason.",
+                    ], 422);
+                }
+                if (mb_strlen($cancelReason) < 5) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'CANCELLATION_REASON_REQUIRED',
+                        'message' => 'Cancellation reason (min 5 characters) is required when cancelling a started class.',
+                        'errors' => ['reason' => ['Cancellation reason (min 5 characters) is required.']],
+                    ], 422);
+                }
+
+                $oldValues = $task->toArray();
+                $task->update(['status' => ScheduleStatus::CANCELLED->value]);
+                app(\App\Services\OcsToDprSyncService::class)->reconcileAfterStartedCancel(
+                    task: $task->fresh(),
+                    reason: $cancelReason,
+                    actor: $user,
+                );
+                $this->clashService->recomputeForDate($taskDateStr);
+
+                AuditTrail::query()->create([
+                    'actor_user_id' => $user->id,
+                    'entity_type' => 'FacultyDprTask',
+                    'entity_id' => $task->id,
+                    'action' => 'CANCEL_STARTED_DPR_TASK',
+                    'old_values' => $oldValues,
+                    'new_values' => $task->fresh()?->toArray(),
+                    'reason' => $cancelReason,
+                ]);
+
+                $task->loadMissing(['faculty.user.pushSubscriptions', 'substituteFaculty.user.pushSubscriptions']);
+                $notif = app(\App\Services\DualNotificationService::class);
+                $timeStr = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
+                foreach (array_filter([$task->faculty, $task->substituteFaculty]) as $facModel) {
+                    $notif->notifyChange(
+                        faculty: $facModel,
+                        targetUser: null,
+                        scheduleDate: $taskDateStr,
+                        eventType: 'STARTED_SLOT_CANCELLED',
+                        eventLabel: 'Class Cancelled',
+                        title: "Class Cancelled ({$timeStr})",
+                        reason: $cancelReason,
+                        changes: [['field' => 'Status', 'old' => 'SCHEDULED', 'new' => 'CANCELLED']],
+                        actor: $user,
+                        targetUrl: '/teacher',
+                    );
+                }
 
                 return response()->json([
-                    'success' => false,
-                    'code' => 'SLOT_ALREADY_STARTED',
-                    'message' => "Cannot delete this slot because the class has already started ({$startLabel} IST). Slots can only be edited or deleted before the class starts.",
-                ], 422);
+                    'success' => true,
+                    'action' => 'CANCELLED',
+                    'message' => 'Started DPR slot cancelled (archived with reason; historical records preserved).',
+                ]);
             }
 
             if ($task->hasHistoricalRecords()) {

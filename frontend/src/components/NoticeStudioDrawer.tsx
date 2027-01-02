@@ -49,6 +49,7 @@ const TARGET_ROLE_OPTIONS: Array<{ value: NoticeTargetRole; label: string; short
   { value: "FLOOR_INCHARGE", label: "Floor Incharge", short: "Floor Incharge", prefix: "No./AHO-FI" },
   { value: "BUILDING_INCHARGE", label: "Building Incharge", short: "Building Incharge", prefix: "No./AHO-BI" },
   { value: "SCHEDULER", label: "OCS Scheduler", short: "OCS Scheduler", prefix: "No./AHO-OCS" },
+  { value: "QA_MANAGER", label: "Q & A Manager", short: "Q & A Manager", prefix: "No./AHO-QA" },
 ];
 
 export interface DprNoticeSeedContext {

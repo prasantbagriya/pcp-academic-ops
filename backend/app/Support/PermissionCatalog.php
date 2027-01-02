@@ -101,6 +101,12 @@ final class PermissionCatalog
                 'description' => 'Add or remove users, assign roles, and configure module access permissions (wing-scoped for Academic Head).',
             ],
             [
+                'key' => 'qa_paper_manager',
+                'label' => 'Q & A Manager (Question Paper Review & Approval)',
+                'category' => 'Question Papers & Q & A',
+                'description' => 'Assign question papers, track teacher submissions, review & approve submitted papers to finalize them, return papers for correction, and issue linked notices.',
+            ],
+            [
                 'key' => 'ca_payroll_approval',
                 'label' => 'CA / Accounts CL & Payroll Approval',
                 'category' => 'Payroll & Accounts',
@@ -154,6 +160,7 @@ final class PermissionCatalog
                 'audit_alerts',
                 'profile_directory',
                 'user_access_management',
+                'qa_paper_manager',
                 'mail_inbox',
             ],
             UserRole::SCHEDULER => [
@@ -178,6 +185,14 @@ final class PermissionCatalog
                 'teacher_portal',
                 'resolutions_self',
                 'notices_self',
+                'reports_self',
+                'mail_inbox',
+            ],
+            UserRole::QA_MANAGER => [
+                'qa_paper_manager',
+                'notices_self',
+                'notices_dispatch',
+                'reports_all_faculty',
                 'reports_self',
                 'mail_inbox',
             ],

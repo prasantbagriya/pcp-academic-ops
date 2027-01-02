@@ -31,14 +31,82 @@ final class QuestionPaperTaskService
     {
         return $user->isSuperAdmin()
             || $user->role === UserRole::ADMIN_HEAD
+            || $user->role === UserRole::QA_MANAGER
             || $user->role === UserRole::SCHEDULER
-            || $user->hasPermission('faculty_dpr', 'notices_dispatch', 'ocs_scheduler');
+            || $user->hasPermission('qa_paper_manager', 'faculty_dpr', 'notices_dispatch', 'ocs_scheduler');
+    }
+
+    /**
+     * Final approval & return-for-revision Authority: strictly Q & A Manager, Academic Head, or Super Admin holding qa_paper_manager.
+     */
+    public static function canApproveAndFinalize(User $user): bool
+    {
+        if ($user->isSupportOwner()) {
+            return false;
+        }
+
+        return $user->isSuperAdmin()
+            || $user->role === UserRole::ADMIN_HEAD
+            || $user->role === UserRole::QA_MANAGER
+            || $user->hasPermission('qa_paper_manager');
     }
 
     public static function canViewReports(User $user): bool
     {
         return self::canAssignOrManage($user)
+            || self::canApproveAndFinalize($user)
             || $user->hasPermission('reports_all_faculty', 'reports_self', 'teacher_portal');
+    }
+
+    public static function hasQaColumns(): bool
+    {
+        return Schema::hasTable('question_paper_tasks')
+            && Schema::hasColumn('question_paper_tasks', 'qa_review_status');
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function defaultEagerLoads(): array
+    {
+        return [
+            'campus:id,code,name',
+            'faculty:id,faculty_code,name,subject,home_campus_id',
+            'assignedBy:id,name',
+            'verifiedBy:id,name',
+            'qaReviewedBy:id,name,role',
+            'delayPenaltyEntry:id,rule_code,status,total_points',
+            'correctionPenaltyEntry:id,rule_code,status,total_points',
+            'linkedNotice:id,reference_no,title,reply_status',
+        ];
+    }
+
+    /**
+     * Append an immutable event to qa_review_history_json (capped cleanly at 50 entries).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function appendHistory(
+        QuestionPaperTask $task,
+        string $action,
+        string $status,
+        ?User $actor,
+        ?string $note = null,
+    ): array {
+        $existing = is_array($task->qa_review_history_json) ? $task->qa_review_history_json : [];
+        $nowIst = Carbon::now(self::TZ);
+        $existing[] = [
+            'action' => $action,
+            'status' => $status,
+            'note' => $note !== null && trim($note) !== '' ? mb_substr(trim($note), 0, 500) : null,
+            'actor_id' => $actor?->id,
+            'actor_name' => $actor?->name ?? 'System',
+            'actor_role' => $actor?->role?->label() ?? null,
+            'at_ist' => $nowIst->format('d M Y, h:i A').' IST',
+            'at_iso' => $nowIst->toIso8601String(),
+        ];
+
+        return array_slice($existing, -50);
     }
 
     /**
@@ -83,8 +151,12 @@ final class QuestionPaperTaskService
         $now = ($nowIst ? $nowIst->copy() : Carbon::now(self::TZ))->setTimezone(self::TZ);
         $dueIst = $task->due_at->copy()->setTimezone(self::TZ);
         $submittedIst = $task->submitted_at?->copy()->setTimezone(self::TZ);
+        $lastSubmittedIst = $task->last_submitted_at?->copy()->setTimezone(self::TZ);
+        $qaReviewedIst = $task->qa_reviewed_at?->copy()->setTimezone(self::TZ);
+        $finalizedIst = ($task->finalized_at ?? $task->verified_at)?->copy()->setTimezone(self::TZ);
 
         $isPending = $task->status === 'ASSIGNED';
+        $isChangesRequested = $task->status === 'CHANGES_REQUESTED';
         $isOverdue = $isPending && $now->greaterThan($dueIst);
         $liveLateMins = $isOverdue
             ? max(1, (int) ceil($dueIst->diffInSeconds($now) / 60))
@@ -93,24 +165,45 @@ final class QuestionPaperTaskService
         $effectiveStatus = match (true) {
             $task->status === 'CANCELLED' => 'CANCELLED',
             $task->status === 'VERIFIED' => 'VERIFIED',
+            $isChangesRequested => 'CHANGES_REQUESTED',
             $task->status === 'SUBMITTED_ON_TIME' => 'SUBMITTED_ON_TIME',
             $task->status === 'SUBMITTED_LATE' => 'SUBMITTED_LATE',
             $isOverdue => 'OVERDUE',
             default => 'ASSIGNED',
         };
 
+        $qaReviewStatus = match ($effectiveStatus) {
+            'CANCELLED' => 'CANCELLED',
+            'VERIFIED' => 'APPROVED_FINAL',
+            'CHANGES_REQUESTED' => 'CHANGES_REQUESTED',
+            'SUBMITTED_ON_TIME', 'SUBMITTED_LATE' => 'PENDING_QA_REVIEW',
+            default => 'PENDING_SUBMISSION',
+        };
+
+        $qaReviewStatusLabel = match ($qaReviewStatus) {
+            'APPROVED_FINAL' => 'Approved & Final (Q & A Manager)',
+            'PENDING_QA_REVIEW' => 'Pending Q & A Manager Approval (Not Final)',
+            'CHANGES_REQUESTED' => 'Changes Requested by Q & A Manager',
+            'CANCELLED' => 'Cancelled',
+            default => $isOverdue ? 'Not Submitted (Overdue)' : 'Awaiting Teacher Submission',
+        };
+
         $effectiveStatusLabel = match ($effectiveStatus) {
             'OVERDUE' => 'Overdue (Not Submitted)',
-            'SUBMITTED_ON_TIME' => 'Submitted On Time',
-            'SUBMITTED_LATE' => 'Submitted Late',
-            'VERIFIED' => 'Verified',
+            'SUBMITTED_ON_TIME' => 'Submitted On Time — Pending Q & A Approval',
+            'SUBMITTED_LATE' => 'Submitted Late — Pending Q & A Approval',
+            'CHANGES_REQUESTED' => 'Returned by Q & A (Revision Needed)',
+            'VERIFIED' => 'Approved & Final (Q & A Manager)',
             'CANCELLED' => 'Cancelled',
-            default => 'Assigned (Pending)',
+            default => 'Assigned (Pending Submission)',
         };
 
         $delayEntry = $task->relationLoaded('delayPenaltyEntry') ? $task->delayPenaltyEntry : null;
         $corrEntry = $task->relationLoaded('correctionPenaltyEntry') ? $task->correctionPenaltyEntry : null;
         $linkedNotice = $task->relationLoaded('linkedNotice') ? $task->linkedNotice : null;
+        $qaReviewerName = $task->relationLoaded('qaReviewedBy') ? $task->qaReviewedBy?->name : null;
+        $verifiedByName = $task->relationLoaded('verifiedBy') ? $task->verifiedBy?->name : null;
+        $history = is_array($task->qa_review_history_json) ? array_values($task->qa_review_history_json) : [];
 
         return [
             'id' => $task->id,
@@ -132,19 +225,31 @@ final class QuestionPaperTaskService
             'status' => $task->status,
             'effective_status' => $effectiveStatus,
             'effective_status_label' => $effectiveStatusLabel,
+            'qa_review_status' => $qaReviewStatus,
+            'qa_review_status_label' => $qaReviewStatusLabel,
+            'qa_decision' => $task->qa_decision,
+            'qa_review_note' => $task->qa_review_note,
+            'qa_reviewed_at' => $qaReviewedIst?->toIso8601String(),
+            'qa_reviewed_at_label' => $qaReviewedIst ? $qaReviewedIst->format('d M Y, h:i A').' IST' : null,
+            'qa_reviewed_by_name' => $qaReviewerName ?: $verifiedByName,
+            'is_final' => $effectiveStatus === 'VERIFIED',
+            'finalized_at' => $finalizedIst?->toIso8601String(),
+            'finalized_at_label' => $finalizedIst ? $finalizedIst->format('d M Y, h:i A').' IST' : null,
+            'revision_count' => (int) ($task->revision_count ?? 0),
             'is_overdue' => $isOverdue,
             'is_late' => $effectiveStatus === 'SUBMITTED_LATE' || $isOverdue || ($task->late_by_minutes > 0),
             'late_by_minutes' => $liveLateMins,
             'late_by_label' => $liveLateMins > 0 ? self::formatDelay($liveLateMins) : null,
             'submitted_at' => $submittedIst?->toIso8601String(),
             'submitted_at_label' => $submittedIst ? $submittedIst->format('d M Y, h:i A').' IST' : null,
+            'last_submitted_at_label' => $lastSubmittedIst ? $lastSubmittedIst->format('d M Y, h:i A').' IST' : null,
             'submission_note' => $task->submission_note,
             'submission_link' => $task->submission_link,
             'correction_count' => (int) $task->correction_count,
             'correction_note' => $task->correction_note,
             'correction_logged_at' => $task->correction_logged_at?->copy()->setTimezone(self::TZ)->format('d M Y, h:i A').($task->correction_logged_at ? ' IST' : ''),
-            'verified_at_label' => $task->verified_at ? $task->verified_at->copy()->setTimezone(self::TZ)->format('d M Y, h:i A').' IST' : null,
-            'verified_by_name' => $task->relationLoaded('verifiedBy') ? $task->verifiedBy?->name : null,
+            'verified_at_label' => $finalizedIst ? $finalizedIst->format('d M Y, h:i A').' IST' : null,
+            'verified_by_name' => $verifiedByName ?: $qaReviewerName,
             'delay_penalty' => $delayEntry ? [
                 'id' => $delayEntry->id,
                 'rule_code' => $delayEntry->rule_code,
@@ -166,6 +271,7 @@ final class QuestionPaperTaskService
             'suggested_notice_template' => $task->correction_count > 0
                 ? 'pcp-question-paper-correction'
                 : ($effectiveStatus === 'OVERDUE' || $task->late_by_minutes > 0 ? 'pcp-question-paper-correction' : null),
+            'qa_review_history' => $history,
             'created_at' => $task->created_at?->toIso8601String(),
         ];
     }
@@ -322,12 +428,22 @@ final class QuestionPaperTaskService
                 }
             }
 
-            $task->update([
+            $taskUpdates = [
                 'correction_count' => $count,
                 'correction_note' => trim($note),
                 'correction_logged_at' => now(),
                 'correction_penalty_entry_id' => $corrEntryId,
-            ]);
+            ];
+            if (self::hasQaColumns()) {
+                $taskUpdates['qa_review_history_json'] = $this->appendHistory(
+                    $task,
+                    'CORRECTION_LOGGED',
+                    (string) ($task->qa_review_status ?: $task->status),
+                    $actor,
+                    "{$count} correction(s) logged".($rule ? " ({$rule->code})" : '').': '.trim($note),
+                );
+            }
+            $task->update($taskUpdates);
 
             AuditTrail::query()->create([
                 'actor_user_id' => $actor->id,
@@ -345,7 +461,7 @@ final class QuestionPaperTaskService
             ]);
         });
 
-        return $task->fresh(['campus', 'faculty', 'assignedBy', 'verifiedBy', 'delayPenaltyEntry', 'correctionPenaltyEntry', 'linkedNotice']);
+        return $task->fresh(self::defaultEagerLoads());
     }
 
     /**
@@ -468,7 +584,7 @@ final class QuestionPaperTaskService
                             ['field' => 'Delay', 'old' => '—', 'new' => "+{$delayLabel}"],
                         ],
                         actor: $actor,
-                        targetUrl: '/faculty',
+                        targetUrl: '/qa',
                     );
                 }
 
@@ -499,7 +615,7 @@ final class QuestionPaperTaskService
             : Carbon::createFromFormat('Y-m-d H:i:s', "{$dateYmd} 23:59:59", self::TZ);
 
         $rows = QuestionPaperTask::query()
-            ->with(['campus:id,code,name', 'faculty:id,faculty_code,name,subject,home_campus_id', 'assignedBy:id,name', 'verifiedBy:id,name', 'delayPenaltyEntry:id,rule_code,status,total_points', 'correctionPenaltyEntry:id,rule_code,status,total_points', 'linkedNotice:id,reference_no,title,reply_status'])
+            ->with(self::defaultEagerLoads())
             ->where('faculty_id', $facultyId)
             ->where('status', '!=', 'CANCELLED')
             ->where(function ($q) use ($dayStartStorage, $dayEndStorage, $dateYmd, $todayIst): void {
@@ -507,7 +623,7 @@ final class QuestionPaperTaskService
                     ->orWhereBetween('submitted_at', [$dayStartStorage, $dayEndStorage]);
                 if ($dateYmd <= $todayIst) {
                     $q->orWhere(function ($oq) use ($dayEndStorage): void {
-                        $oq->where('status', 'ASSIGNED')
+                        $oq->whereIn('status', ['ASSIGNED', 'CHANGES_REQUESTED'])
                             ->where('due_at', '<', $dayEndStorage);
                     });
                 }
@@ -554,7 +670,7 @@ final class QuestionPaperTaskService
         }
 
         $query = QuestionPaperTask::query()
-            ->with(['campus:id,code,name', 'faculty:id,faculty_code,name,subject,home_campus_id', 'assignedBy:id,name', 'verifiedBy:id,name', 'delayPenaltyEntry:id,rule_code,status,total_points', 'correctionPenaltyEntry:id,rule_code,status,total_points', 'linkedNotice:id,reference_no,title,reply_status'])
+            ->with(self::defaultEagerLoads())
             ->where('status', '!=', 'CANCELLED')
             ->where('due_at', '>=', self::toStorageTz(Carbon::createFromFormat('Y-m-d H:i:s', "{$dateFrom} 00:00:00", self::TZ)))
             ->where('due_at', '<=', self::toStorageTz(Carbon::createFromFormat('Y-m-d H:i:s', "{$dateTo} 23:59:59", self::TZ)))
@@ -571,6 +687,8 @@ final class QuestionPaperTaskService
         $late = 0;
         $overdueNotSubmitted = 0;
         $pendingUpcoming = 0;
+        $awaitingQaApproval = 0;
+        $changesRequested = 0;
         $verified = 0;
         $totalCorrections = 0;
         $noticesLinked = 0;
@@ -590,6 +708,9 @@ final class QuestionPaperTaskService
                     'late' => 0,
                     'overdue_not_submitted' => 0,
                     'pending_upcoming' => 0,
+                    'awaiting_qa_approval' => 0,
+                    'changes_requested' => 0,
+                    'approved_final' => 0,
                     'verified' => 0,
                     'corrections' => 0,
                     'notices_linked' => 0,
@@ -600,10 +721,13 @@ final class QuestionPaperTaskService
 
             if ($eff === 'SUBMITTED_ON_TIME') {
                 $onTime++;
+                $awaitingQaApproval++;
                 $byFaculty[$fid]['on_time']++;
+                $byFaculty[$fid]['awaiting_qa_approval']++;
             } elseif ($eff === 'VERIFIED') {
                 $verified++;
                 $byFaculty[$fid]['verified']++;
+                $byFaculty[$fid]['approved_final']++;
                 if (($row['late_by_minutes'] ?? 0) > 0) {
                     $late++;
                     $byFaculty[$fid]['late']++;
@@ -613,7 +737,12 @@ final class QuestionPaperTaskService
                 }
             } elseif ($eff === 'SUBMITTED_LATE') {
                 $late++;
+                $awaitingQaApproval++;
                 $byFaculty[$fid]['late']++;
+                $byFaculty[$fid]['awaiting_qa_approval']++;
+            } elseif ($eff === 'CHANGES_REQUESTED') {
+                $changesRequested++;
+                $byFaculty[$fid]['changes_requested']++;
             } elseif ($eff === 'OVERDUE') {
                 $overdueNotSubmitted++;
                 $byFaculty[$fid]['overdue_not_submitted']++;
@@ -639,7 +768,7 @@ final class QuestionPaperTaskService
         }
         unset($fRow);
 
-        usort($byFaculty, static fn (array $a, array $b): int => ($b['overdue_not_submitted'] + $b['late']) <=> ($a['overdue_not_submitted'] + $a['late']) ?: $b['assigned'] <=> $a['assigned']);
+        usort($byFaculty, static fn (array $a, array $b): int => ($b['overdue_not_submitted'] + $b['late'] + $b['changes_requested']) <=> ($a['overdue_not_submitted'] + $a['late'] + $a['changes_requested']) ?: $b['assigned'] <=> $a['assigned']);
 
         $totalEvaluated = $onTime + $late + $overdueNotSubmitted;
 
@@ -652,6 +781,9 @@ final class QuestionPaperTaskService
                 'submitted_late' => $late,
                 'overdue_not_submitted' => $overdueNotSubmitted,
                 'pending_upcoming' => $pendingUpcoming,
+                'awaiting_qa_approval' => $awaitingQaApproval,
+                'changes_requested' => $changesRequested,
+                'approved_final' => $verified,
                 'verified_count' => $verified,
                 'total_corrections' => $totalCorrections,
                 'notices_linked' => $noticesLinked,
@@ -678,6 +810,9 @@ final class QuestionPaperTaskService
                 'submitted_late' => 0,
                 'overdue_not_submitted' => 0,
                 'pending_upcoming' => 0,
+                'awaiting_qa_approval' => 0,
+                'changes_requested' => 0,
+                'approved_final' => 0,
                 'verified_count' => 0,
                 'total_corrections' => 0,
                 'notices_linked' => 0,
@@ -703,11 +838,13 @@ final class QuestionPaperTaskService
         User $actor,
         string $targetUrl,
     ): void {
-        $ahUsers = User::query()
+        $recipients = User::query()
             ->where('is_active', true)
             ->where('id', '!=', $excludeUserId)
             ->where(function ($q): void {
                 $q->where('role', UserRole::ADMIN_HEAD->value)
+                    ->orWhere('role', UserRole::ACADEMIC_HEAD->value)
+                    ->orWhere('role', UserRole::QA_MANAGER->value)
                     ->orWhere('is_super_admin', true);
             })
             ->get()
@@ -715,12 +852,13 @@ final class QuestionPaperTaskService
                 $wingId = $u->wingRestrictedCampusId();
 
                 return $wingId === null || ($campusId > 0 && $wingId === $campusId);
-            });
+            })
+            ->unique('id');
 
-        foreach ($ahUsers as $ah) {
+        foreach ($recipients as $recipient) {
             $this->notificationService->notifyChange(
                 faculty: null,
-                targetUser: $ah,
+                targetUser: $recipient,
                 scheduleDate: $scheduleDate,
                 eventType: $eventType,
                 eventLabel: $eventLabel,
@@ -734,13 +872,75 @@ final class QuestionPaperTaskService
     }
 
     /**
-     * Attach an issued TeacherNotice to a QuestionPaperTask (called when AH dispatches a paper notice).
+     * Notify Q & A Managers (wing-scoped or global) and Academic Heads when a paper is submitted/resubmitted or needs review.
+     *
+     * @param  list<array{field: string, old: string, new: string}>  $changes
+     */
+    public function notifyQaReviewers(
+        int $campusId,
+        int $excludeUserId,
+        string $scheduleDate,
+        string $eventType,
+        string $eventLabel,
+        string $title,
+        string $reason,
+        array $changes,
+        User $actor,
+    ): void {
+        $recipients = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', $excludeUserId)
+            ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
+            ->get()
+            ->filter(function (User $u) use ($campusId): bool {
+                $isQaOrHead = $u->isSuperAdmin()
+                    || $u->role === UserRole::ADMIN_HEAD
+                    || $u->role === UserRole::ACADEMIC_HEAD
+                    || $u->role === UserRole::QA_MANAGER
+                    || $u->hasPermission('qa_paper_manager');
+                if (! $isQaOrHead) {
+                    return false;
+                }
+                $wingId = $u->wingRestrictedCampusId();
+
+                return $wingId === null || ($campusId > 0 && $wingId === $campusId);
+            })
+            ->unique('id');
+
+        foreach ($recipients as $recipient) {
+            $this->notificationService->notifyChange(
+                faculty: null,
+                targetUser: $recipient,
+                scheduleDate: $scheduleDate,
+                eventType: $eventType,
+                eventLabel: $eventLabel,
+                title: $title,
+                reason: $reason,
+                changes: $changes,
+                actor: $actor,
+                targetUrl: '/qa',
+            );
+        }
+    }
+
+    /**
+     * Attach an issued TeacherNotice to a QuestionPaperTask (called when AH / Q & A Manager dispatches a paper notice).
      * Also links any matching unlinked PAPER_TASK_DELAY / PAPER_CORRECTION penalty entry (when the notice
      * did not create its own NOTICE_LINKED entry) so rejecting the notice clears the fault entry too.
      */
-    public function linkNotice(QuestionPaperTask $task, TeacherNotice $notice): void
+    public function linkNotice(QuestionPaperTask $task, TeacherNotice $notice, ?User $actor = null): void
     {
-        $task->update(['linked_notice_id' => $notice->id]);
+        $updates = ['linked_notice_id' => $notice->id];
+        if (self::hasQaColumns()) {
+            $updates['qa_review_history_json'] = $this->appendHistory(
+                $task,
+                'NOTICE_LINKED',
+                (string) ($task->qa_review_status ?: $task->status),
+                $actor,
+                'Linked official notice '.($notice->reference_no ?: "#{$notice->id}")." — {$notice->title}",
+            );
+        }
+        $task->update($updates);
 
         if (
             ! Schema::hasTable('faculty_penalty_entries')

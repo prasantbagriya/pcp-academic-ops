@@ -73,7 +73,7 @@ final class AdminUserQueryService
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms.building', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
             ->orderByDesc('is_active')
             ->orderByDesc('is_super_admin')
-            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'ACADEMIC_HEAD' THEN 1 WHEN 'SCHEDULER' THEN 2 WHEN 'BUILDING_INCHARGE' THEN 3 WHEN 'FLOOR_INCHARGE' THEN 4 ELSE 5 END")
+            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'ACADEMIC_HEAD' THEN 1 WHEN 'SCHEDULER' THEN 2 WHEN 'QA_MANAGER' THEN 3 WHEN 'BUILDING_INCHARGE' THEN 4 WHEN 'FLOOR_INCHARGE' THEN 5 ELSE 6 END")
             ->orderBy('name');
 
         // Default pagination protects against unbounded payloads on large directories.

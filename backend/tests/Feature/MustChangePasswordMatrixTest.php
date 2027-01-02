@@ -170,6 +170,7 @@ final class MustChangePasswordMatrixTest extends TestCase
 
             $token = $user->createToken("matrix-{$index}")->plainTextToken;
             $headers = ['Authorization' => "Bearer {$token}"];
+            $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.'.($index + 1)]);
 
             // Allowlisted endpoints stay reachable (never return PASSWORD_CHANGE_REQUIRED)
             $this->withHeaders($headers)

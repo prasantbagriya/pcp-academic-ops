@@ -144,9 +144,13 @@ final class RoleNoticesAndStaffTemplatesTest extends TestCase
             ->assertOk()
             ->assertJsonCount(4, 'data');
 
+        $this->getJson('/api/v1/admin/notice-templates?target_role=QA_MANAGER')
+            ->assertOk()
+            ->assertJsonCount(3, 'data');
+
         $this->getJson('/api/v1/admin/notice-templates?target_role=ALL')
             ->assertOk()
-            ->assertJsonCount(21, 'data');
+            ->assertJsonCount(24, 'data');
 
         // Custom Floor Incharge template stays isolated from Teacher default list
         $createRes = $this->postJson('/api/v1/admin/notice-templates', [

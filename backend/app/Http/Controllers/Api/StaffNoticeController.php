@@ -150,7 +150,7 @@ final class StaffNoticeController extends Controller
     {
         $data = $request->validate([
             'recipient_user_id' => ['nullable', 'integer', 'exists:users,id'],
-            'recipient_role' => ['nullable', 'in:FLOOR_INCHARGE,BUILDING_INCHARGE,SCHEDULER'],
+            'recipient_role' => ['nullable', 'in:FLOOR_INCHARGE,BUILDING_INCHARGE,SCHEDULER,QA_MANAGER'],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'template_id' => ['nullable', 'integer', 'exists:notice_templates,id'],
         ]);
@@ -175,6 +175,7 @@ final class StaffNoticeController extends Controller
         $defaultPrefix = match ($targetRole) {
             'BUILDING_INCHARGE' => 'No./AHO-BI/',
             'SCHEDULER' => 'No./AHO-OCS/',
+            'QA_MANAGER' => 'No./AHO-QA/',
             default => 'No./AHO-FI/',
         };
         $prefix = ($tpl !== null && trim((string) $tpl->reference_prefix) !== '')
@@ -202,7 +203,7 @@ final class StaffNoticeController extends Controller
 
         $recipient = User::query()->with(['campus', 'assignedBuilding.campus', 'assignedBuildings.campus'])->findOrFail($targetIds[0]);
         if (! $this->isValidStaffRecipient($recipient)) {
-            return response()->json(['success' => false, 'message' => 'Selected user is not a Floor Incharge, Building Incharge, or Scheduler.'], 422);
+            return response()->json(['success' => false, 'message' => 'Selected user is not a Floor Incharge, Building Incharge, Scheduler, or Q & A Manager.'], 422);
         }
 
         $wingCampusId = $request->user()->wingRestrictedCampusId();
@@ -309,7 +310,7 @@ final class StaffNoticeController extends Controller
             if (! $this->isValidStaffRecipient($recipient)) {
                 return response()->json([
                     'success' => false,
-                    'message' => "User {$recipient->name} is not a Floor Incharge, Building Incharge, or OCS Scheduler.",
+                    'message' => "User {$recipient->name} is not a Floor Incharge, Building Incharge, OCS Scheduler, or Q & A Manager.",
                 ], 422);
             }
             if (! $this->isStaffAllowedForWing($recipient, $wingCampusId)) {

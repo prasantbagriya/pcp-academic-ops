@@ -258,7 +258,8 @@ export default function UsersAccessControlPage() {
       nextRole === "TEACHER" ||
       nextRole === "FLOOR_INCHARGE" ||
       nextRole === "BUILDING_INCHARGE" ||
-      nextRole === "SCHEDULER"
+      nextRole === "SCHEDULER" ||
+      nextRole === "QA_MANAGER"
     ) {
       setFormFacVisibilityMode("WING_SCOPED");
       if (formCampusId) {
@@ -331,6 +332,7 @@ export default function UsersAccessControlPage() {
         formRole === "FLOOR_INCHARGE" ||
         formRole === "BUILDING_INCHARGE" ||
         formRole === "SCHEDULER" ||
+        formRole === "QA_MANAGER" ||
         editingUser?.faculty
       ) {
         if (formFacVisibilityMode === "WING_SCOPED" && formFacVisibleCampusIds.length === 0) {
@@ -537,6 +539,7 @@ export default function UsersAccessControlPage() {
                 { id: "ADMIN_HEAD", label: "Super Admins" },
                 { id: "ACADEMIC_HEAD", label: "Academic Heads" },
                 { id: "SCHEDULER", label: "Schedulers" },
+                { id: "QA_MANAGER", label: "Q & A Managers" },
                 { id: "BUILDING_INCHARGE", label: "Building Incharges" },
                 { id: "FLOOR_INCHARGE", label: "Floor Managers" },
                 { id: "TEACHER", label: "Teachers" },
@@ -694,6 +697,8 @@ export default function UsersAccessControlPage() {
                               ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                               : u.role === "SCHEDULER"
                               ? "bg-[#3B4FBF]/15 text-[#010440] border-[#3B4FBF]"
+                              : u.role === "QA_MANAGER"
+                              ? "bg-indigo-50 text-[#010440] border-indigo-400"
                               : u.role === "BUILDING_INCHARGE"
                               ? "bg-[#4B71BF]/15 text-[#010440] border-[#4B71BF]"
                               : u.role === "FLOOR_INCHARGE"
@@ -711,7 +716,8 @@ export default function UsersAccessControlPage() {
                           u.role === "ACADEMIC_HEAD" ||
                           u.role === "FLOOR_INCHARGE" ||
                           u.role === "BUILDING_INCHARGE" ||
-                          u.role === "SCHEDULER") && (
+                          u.role === "SCHEDULER" ||
+                          u.role === "QA_MANAGER") && (
                           <div className="text-[10px] font-sans font-semibold mt-0.5">
                             {(u.faculty?.visibility_mode || u.visibility_mode) === "WING_SCOPED" ? (
                               <span className="px-1.5 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
@@ -1222,6 +1228,7 @@ export default function UsersAccessControlPage() {
               formRole === "FLOOR_INCHARGE" ||
               formRole === "BUILDING_INCHARGE" ||
               formRole === "SCHEDULER" ||
+              formRole === "QA_MANAGER" ||
               Boolean(editingUser?.faculty)) && (
               <div className="pt-2 border-t border-slate-200/60 space-y-2.5">
                 {!editingUser && formRole === "TEACHER" && (

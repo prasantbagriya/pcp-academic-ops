@@ -2,6 +2,7 @@ export type UserRole =
   | "ADMIN_HEAD"
   | "ACADEMIC_HEAD"
   | "SCHEDULER"
+  | "QA_MANAGER"
   | "BUILDING_INCHARGE"
   | "FLOOR_INCHARGE"
   | "TEACHER"
@@ -536,6 +537,7 @@ export interface DprTaskItem {
   clash_details: ClashDetails | null;
   has_started?: boolean;
   has_historical_records?: boolean;
+  admin_change_note?: string | null;
   has_mid_lecture_shift?: boolean;
   shift_segments?: ShiftSegmentItem[];
   dsp_sessions?: DprTaskDspSession[];
@@ -802,7 +804,12 @@ export interface SelectablePenaltyRuleItem {
   description?: string | null;
 }
 
-export type NoticeTargetRole = "TEACHER" | "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER";
+export type NoticeTargetRole =
+  | "TEACHER"
+  | "FLOOR_INCHARGE"
+  | "BUILDING_INCHARGE"
+  | "SCHEDULER"
+  | "QA_MANAGER";
 
 export interface StaffNoticeRecipient {
   id: number;
@@ -898,7 +905,7 @@ export interface StaffPenaltyRuleItem {
   id: number;
   code: string;
   name: string;
-  target_role: "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER" | "ALL" | string;
+  target_role: "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER" | "QA_MANAGER" | "ALL" | string;
   default_points: number;
   description: string | null;
   is_active: boolean;
@@ -1108,6 +1115,14 @@ export interface ProfileStats {
   question_papers_total?: number;
   question_papers_pending?: number;
   question_papers_overdue?: number;
+  question_papers_awaiting_qa?: number;
+  question_papers_changes_requested?: number;
+  question_papers_finalized?: number;
+  qa_total_managed?: number;
+  qa_pending_review_count?: number;
+  qa_changes_requested_count?: number;
+  qa_approved_final_count?: number;
+  qa_overdue_count?: number;
 }
 
 export interface FullProfile {
@@ -1746,6 +1761,17 @@ export interface QuestionPaperNoticeRef {
   reply_status: string | null;
 }
 
+export interface QuestionPaperHistoryEvent {
+  action: string;
+  status: string;
+  note: string | null;
+  actor_id: number | null;
+  actor_name: string;
+  actor_role: string | null;
+  at_ist: string;
+  at_iso: string;
+}
+
 export interface QuestionPaperTaskItem {
   id: number;
   campus_id: number | null;
@@ -1763,15 +1789,48 @@ export interface QuestionPaperTaskItem {
   due_at: string;
   due_at_input: string;
   due_at_label: string;
-  status: "ASSIGNED" | "SUBMITTED_ON_TIME" | "SUBMITTED_LATE" | "VERIFIED" | "CANCELLED" | string;
-  effective_status: "ASSIGNED" | "OVERDUE" | "SUBMITTED_ON_TIME" | "SUBMITTED_LATE" | "VERIFIED" | "CANCELLED" | string;
+  status:
+    | "ASSIGNED"
+    | "SUBMITTED_ON_TIME"
+    | "SUBMITTED_LATE"
+    | "CHANGES_REQUESTED"
+    | "VERIFIED"
+    | "CANCELLED"
+    | string;
+  effective_status:
+    | "ASSIGNED"
+    | "OVERDUE"
+    | "SUBMITTED_ON_TIME"
+    | "SUBMITTED_LATE"
+    | "CHANGES_REQUESTED"
+    | "VERIFIED"
+    | "CANCELLED"
+    | string;
   effective_status_label: string;
+  qa_review_status?:
+    | "PENDING_SUBMISSION"
+    | "PENDING_QA_REVIEW"
+    | "CHANGES_REQUESTED"
+    | "APPROVED_FINAL"
+    | "CANCELLED"
+    | string;
+  qa_review_status_label?: string;
+  qa_decision?: string | null;
+  qa_review_note?: string | null;
+  qa_reviewed_at?: string | null;
+  qa_reviewed_at_label?: string | null;
+  qa_reviewed_by_name?: string | null;
+  is_final?: boolean;
+  finalized_at?: string | null;
+  finalized_at_label?: string | null;
+  revision_count?: number;
   is_overdue: boolean;
   is_late: boolean;
   late_by_minutes: number;
   late_by_label: string | null;
   submitted_at: string | null;
   submitted_at_label: string | null;
+  last_submitted_at_label?: string | null;
   submission_note: string | null;
   submission_link: string | null;
   correction_count: number;
@@ -1783,6 +1842,7 @@ export interface QuestionPaperTaskItem {
   correction_penalty: QuestionPaperPenaltyRef | null;
   linked_notice: QuestionPaperNoticeRef | null;
   suggested_notice_template: string | null;
+  qa_review_history?: QuestionPaperHistoryEvent[];
   created_at: string | null;
 }
 
@@ -1790,9 +1850,14 @@ export interface QuestionPaperSummary {
   total: number;
   pending: number;
   overdue: number;
+  not_submitted_total?: number;
+  awaiting_qa_approval?: number;
+  changes_requested?: number;
+  approved_final?: number;
   on_time: number;
   late: number;
   corrections: number;
+  notices_linked?: number;
 }
 
 export interface QuestionPaperFacultyStat {
@@ -1805,6 +1870,9 @@ export interface QuestionPaperFacultyStat {
   late: number;
   overdue_not_submitted: number;
   pending_upcoming: number;
+  awaiting_qa_approval?: number;
+  changes_requested?: number;
+  approved_final?: number;
   verified: number;
   corrections: number;
   notices_linked: number;
@@ -1820,6 +1888,9 @@ export interface QuestionPaperReportData {
     submitted_late: number;
     overdue_not_submitted: number;
     pending_upcoming: number;
+    awaiting_qa_approval?: number;
+    changes_requested?: number;
+    approved_final?: number;
     verified_count: number;
     total_corrections: number;
     notices_linked: number;

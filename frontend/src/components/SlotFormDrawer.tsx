@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeftRight, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarRange, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
-import { isSlotShiftWindowOpen } from "@/components/MidLectureShiftDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { getTodayIstYmd, isSlotStartedIst, shiftDateYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
@@ -45,7 +44,6 @@ export interface SlotFormDrawerProps {
   onRoomBreaksChanged?: () => Promise<void> | void;
   onSaved: (message: string) => Promise<void> | void;
   onRequestDelete?: (slot: OcsSlotItem) => void;
-  onShiftTeacher?: (slot: OcsSlotItem) => void;
 }
 
 const FALLBACK_TASK_TYPES = [
@@ -398,6 +396,12 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     (editingSlot && (editingSlot.has_started || isSlotStartedIst(editingTargetDate, editingTargetStart))) ||
       (editingDprTask && (editingDprTask.has_started || isSlotStartedIst(editingTargetDate, editingTargetStart)))
   );
+  const canAdminManageStarted = Boolean(
+    user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD"
+  );
+  const [changeReason, setChangeReason] = useState("");
+  const startedEditLockedForUser = isEditingSlotStarted && !canAdminManageStarted;
+  const startedReasonMissing = isEditingSlotStarted && canAdminManageStarted && changeReason.trim().length < 5;
   const isEditingSlotProtectedHistory = Boolean(
     editingSlot?.has_historical_records || editingDprTask?.has_historical_records
   );
@@ -1007,6 +1011,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
             start_time: formStartTime,
             end_time: formEndTime,
             allow_clash: allowClash,
+            ...(isEditingSlotStarted ? { change_reason: changeReason.trim() } : {}),
           }),
         });
       } else if (editingSlot || canUseOcsApi) {
@@ -1042,6 +1047,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           start_time: formStartTime,
           end_time: formEndTime,
           allow_clash: allowClash,
+          ...(isEditingSlotStarted && editingSlot ? { change_reason: changeReason.trim() } : {}),
         };
 
         if (editingSlot) {
@@ -1151,6 +1157,76 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               <div className="text-[11px] text-amber-900 mt-0.5">
                 {isCreateMode ? "New slots are blocked" : "Slot changes are blocked"} on {activeTargetDate} (existing records are preserved). To proceed, turn OFF Lock Schedule in Academic Calendar or add a Working Override.
               </div>
+            </div>
+          </div>
+        )}
+
+        {isEditingSlotStarted && !canAdminManageStarted && (
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
+            Class already started ({editingTargetDate} · {editingTargetStart.slice(0, 5)} IST). Only Admin or Academic Head can edit or cancel a started class with a reason.
+          </div>
+        )}
+
+        {isEditingSlotStarted && canAdminManageStarted && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold">
+                Started Class — Admin Edit Mode ({editingTargetDate} · {editingTargetStart.slice(0, 5)} IST)
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                  changeReason.trim().length >= 5
+                    ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                    : "bg-amber-200/70 text-amber-950 border border-amber-300"
+                }`}
+              >
+                {changeReason.trim().length >= 5
+                  ? "Reason ready"
+                  : `${changeReason.trim().length}/5 min chars`}
+              </span>
+            </div>
+            {editingSlot?.last_change_note && (
+              <div className="px-2.5 py-1.5 rounded-lg bg-white/80 border border-amber-200 text-[11px] text-amber-900">
+                <strong>Previous Note:</strong> {editingSlot.last_change_note}
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-semibold text-amber-950">
+                Change Reason (Required — shown on Floor, Teacher & Audit)
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Teacher Swap",
+                  "Emergency Leave",
+                  "Room Changed",
+                  "Batch Merged",
+                  "Time Adjusted",
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setChangeReason(preset)}
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors ${
+                      changeReason.trim() === preset
+                        ? "bg-amber-700 text-white border-amber-700"
+                        : "bg-white text-amber-900 border-amber-300 hover:bg-amber-100"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={changeReason}
+                onChange={(e) => setChangeReason(e.target.value)}
+                placeholder="Write why this started class is being edited (min 5 chars)..."
+                aria-label="Change reason for started class"
+                className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs text-[#010440] placeholder:text-slate-400 focus:outline-none focus:border-[#3B4FBF]"
+              />
+            </div>
+            <div className="text-[10px] text-amber-900">
+              Tip: To split a running class between 2 teachers, shorten <strong>End Time</strong> here with a reason, save, then add a new slot for the next teacher using the same Add Slot form.
             </div>
           </div>
         )}
@@ -2161,7 +2237,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         )}
 
         <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200/60">
-          {editingSlot && onRequestDelete && !isEditingSlotStarted && !isEditingSlotProtectedHistory ? (
+          {editingSlot && onRequestDelete && ((!isEditingSlotStarted && !isEditingSlotProtectedHistory) || canAdminManageStarted) ? (
             <button
               type="button"
               onClick={() => onRequestDelete(editingSlot)}
@@ -2169,34 +2245,16 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              Delete
+              {isEditingSlotStarted ? "Cancel Slot" : "Delete"}
             </button>
           ) : (
             <div />
           )}
 
           <div className="flex flex-col items-end gap-2">
-            {isEditingSlotStarted && (
-              <div className="w-full p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  Class already started ({editingTargetDate} · {editingTargetStart.slice(0, 5)} IST). Editing and deleting are locked.
-                </span>
-                {editingSlot?.dpr_task_id &&
-                  props.onShiftTeacher &&
-                  isSlotShiftWindowOpen(editingTargetDate, editingSlot.end_time, editingSlot.start_time) &&
-                  (user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      props.onShiftTeacher?.(editingSlot);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
-                  >
-                    <ArrowLeftRight className="w-3 h-3" />
-                    Shift Teacher
-                  </button>
-                )}
+            {isEditingSlotStarted && canAdminManageStarted && startedReasonMissing && (
+              <div className="text-[11px] font-semibold text-amber-800">
+                Enter Change Reason (min 5 chars) at the top to save.
               </div>
             )}
             {slotFormErr && (
@@ -2210,13 +2268,14 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 onClick={onClose}
                 className="px-3.5 py-2 rounded-lg border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
               >
-                Cancel
+                Close
               </button>
               <button
                 type="submit"
                 disabled={
                   saving ||
-                  isEditingSlotStarted ||
+                  startedEditLockedForUser ||
+                  startedReasonMissing ||
                   Boolean(calendarDayLock && (!canPlanFutureDates || planMode === "single")) ||
                   (!allowNoRoom && !isUnifiedRoomBreakManager && formRoomId <= 0) ||
                   (canPlanFutureDates && planMode === "multi" && (multiDatePreview.dates.length === 0 || multiDatePreview.rangeTooWide)) ||
@@ -2230,15 +2289,17 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 {isUnifiedRoomBreakManager && <Plus className="w-3.5 h-3.5" />}
                 {saving
                   ? "Saving..."
-                  : isUnifiedRoomBreakManager
-                    ? "Save Room Break"
-                    : canPlanFutureDates && planMode === "multi"
-                      ? `Plan ${multiDatePreview.dates.length} Date(s) (Draft)`
-                      : isLunchBreak
-                        ? "Save Lunch Break"
-                        : canUseOcsApi
-                          ? "Save & Sync DPR"
-                          : "Save DPR Slot"}
+                  : isEditingSlotStarted && canAdminManageStarted
+                    ? "Save Started Edit"
+                    : isUnifiedRoomBreakManager
+                      ? "Save Room Break"
+                      : canPlanFutureDates && planMode === "multi"
+                        ? `Plan ${multiDatePreview.dates.length} Date(s) (Draft)`
+                        : isLunchBreak
+                          ? "Save Lunch Break"
+                          : canUseOcsApi
+                            ? "Save & Sync DPR"
+                            : "Save DPR Slot"}
               </button>
             </div>
           </div>

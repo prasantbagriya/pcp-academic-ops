@@ -148,12 +148,26 @@ final class FloorMonitoringController extends Controller
                 'campus',
                 'building',
                 'room',
+                'ocsSlot:id,last_change_note',
                 'monitoringLog.substituteFaculty',
                 'monitoringLog.corrector',
                 'missedEscalation.floorUser:id,name',
             ])
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->when($isFloorViewer || $isBuildingViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
+            ->where(function ($q) use ($isFloorViewer, $isBuildingViewer): void {
+                if ($isFloorViewer || $isBuildingViewer) {
+                    $q->where('status', ScheduleStatus::PUBLISHED->value);
+                } else {
+                    $q->where('status', '!=', ScheduleStatus::CANCELLED->value);
+                }
+                $q->orWhere(function ($cq): void {
+                    $cq->where('status', ScheduleStatus::CANCELLED->value)
+                        ->where('source', '!=', 'SHIFT_EXTENSION')
+                        ->where(function ($sq): void {
+                            $sq->whereHas('ocsSlot', fn ($oq) => $oq->where('last_change_note', 'like', 'Cancelled:%'))
+                                ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('status', MonitoringStatus::CANCELLED->value));
+                        });
+                });
+            })
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
             ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
             ->orderBy('start_time');
@@ -232,6 +246,9 @@ final class FloorMonitoringController extends Controller
         $pendingExitCount = 0;
         $unsubmittedOverdueCount = 0;
         foreach ($allScopedTasks as $st) {
+            if ($st->status === ScheduleStatus::CANCELLED) {
+                continue;
+            }
             $sLog = $st->monitoringLog;
             $hasLog = $sLog !== null;
             $isExitPending = $hasLog && $sLog->status === MonitoringStatus::HELD && $sLog->actual_out_time === null;
@@ -490,9 +507,12 @@ final class FloorMonitoringController extends Controller
                     $exitExpired = ! $isStaffHoliday && $win['exit_window_expired'];
                     $isCompleted = $win['is_completed'];
 
-                    $canFloorLog = ! ($isFloorViewer && $isCompleted);
-                    $canFloorEscalate = $isFloorViewer && ! $isCompleted && ($entryExpired || $exitExpired);
+                    $isAdminLeaveOrCancelled = $t->status === ScheduleStatus::CANCELLED
+                        || ($log !== null && in_array($log->status, [MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true));
+                    $canFloorLog = ! ($isFloorViewer && ($isCompleted || $isAdminLeaveOrCancelled));
+                    $canFloorEscalate = $isFloorViewer && ! $isCompleted && ! $isAdminLeaveOrCancelled && ($entryExpired || $exitExpired);
                     $canBuildingFix = ($user->isAdminHead() || $user->isAcademicHead() || $user->isBuildingIncharge())
+                        && ! $isAdminLeaveOrCancelled
                         && ($entryExpired || $exitExpired || ! $isCompleted);
 
                     $escalation = $t->missedEscalation;
@@ -502,11 +522,15 @@ final class FloorMonitoringController extends Controller
 
                     return [
                         'id' => $t->id,
+                        'task_status' => $t->status->value,
                         'faculty_id' => $t->faculty_id,
                         'faculty_code' => $t->faculty?->faculty_code,
                         'faculty_name' => $t->faculty?->name,
                         'teacher_on_leave' => $teacherLeave !== null,
                         'leave_type' => $teacherLeave?->leave_type,
+                        'is_admin_leave_or_cancelled' => $isAdminLeaveOrCancelled,
+                        'admin_change_note' => $t->ocsSlot?->last_change_note
+                            ?? ($t->status === ScheduleStatus::CANCELLED ? 'Cancelled by Admin' : null),
                         'scheduled_substitute_faculty_id' => $t->substitute_faculty_id,
                         'scheduled_substitute_code' => $t->substituteFaculty?->faculty_code,
                         'scheduled_substitute_name' => $t->substituteFaculty?->name,
@@ -886,6 +910,27 @@ final class FloorMonitoringController extends Controller
 
         $status = MonitoringStatus::from($data['status']);
         $activity = HuiActivity::from($data['hui_activity']);
+
+        $canMarkLeaveOrCancel = $user->isAdminHead() || $user->isAcademicHead() || $user->isSuperAdmin();
+        if (! $canMarkLeaveOrCancel) {
+            if (
+                $existing !== null
+                && in_array($existing->status, [MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'READ_ONLY_ADMIN_STATUS',
+                    'message' => 'This slot is marked On Leave or Cancelled by Admin/HR and is read-only for Floor/Building staff.',
+                ], 422);
+            }
+            if (in_array($status, [MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'FLOOR_STATUS_RESTRICTED',
+                    'message' => 'On Leave and Cancelled can only be marked from Leaves/OCS by Admin or Academic Head. Floor monitoring records Held or Not Held only.',
+                ], 422);
+            }
+        }
 
         $inTime = isset($data['actual_in_time']) ? $data['actual_in_time'].':00' : null;
         $outTime = isset($data['actual_out_time']) ? $data['actual_out_time'].':00' : null;
@@ -1742,7 +1787,7 @@ final class FloorMonitoringController extends Controller
         $isTodayIst = $task->schedule_date->toDateString() === $nowCarbon->toDateString();
 
         foreach ($sameDayTasks as $candidate) {
-            if ($candidate->id === $task->id) {
+            if ($candidate->id === $task->id || $candidate->status === ScheduleStatus::CANCELLED) {
                 continue;
             }
             if ($task->building_id !== null && $candidate->building_id !== $task->building_id) {

@@ -1221,7 +1221,7 @@ final class DspTrackingEngineService
         $sessionCount = max(1, $sessions->count());
         foreach ($sessions as $s) {
             $wasMismatch = (bool) $s->mismatch_flag;
-            $mismatch = in_array($dprStatus, ['NAHI_HUA', 'CHHUTTI'], true)
+            $mismatch = in_array($dprStatus, ['NAHI_HUA', 'CHHUTTI', 'CANCELLED'], true)
                 && in_array($s->session_outcome, ['COMPLETED', 'PARTIAL', 'CONTINUED'], true);
             $otherMins = (int) DspLectureSession::query()
                 ->where('dsp_lecture_id', $s->dsp_lecture_id)

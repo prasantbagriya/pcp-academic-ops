@@ -24,6 +24,7 @@ final class CustomBroadcastService
         'AUTO',
         '/',
         '/teacher',
+        '/qa',
         '/ocs',
         '/floor',
         '/notices',
@@ -42,6 +43,7 @@ final class CustomBroadcastService
      */
     private const ROUTE_PERMISSIONS = [
         '/teacher' => ['teacher_portal'],
+        '/qa' => ['qa_paper_manager'],
         '/ocs' => ['ocs_scheduler'],
         '/floor' => ['floor_manager', 'building_incharge'],
         '/notices' => ['notices_self', 'notices_dispatch'],
@@ -79,6 +81,7 @@ final class CustomBroadcastService
 
         return match ($role) {
             UserRole::TEACHER->value => '/teacher',
+            UserRole::QA_MANAGER->value => '/qa',
             UserRole::FLOOR_INCHARGE->value, UserRole::BUILDING_INCHARGE->value => '/floor',
             UserRole::SCHEDULER->value, UserRole::ACADEMIC_HEAD->value => '/ocs',
             UserRole::CA_ACCOUNTS->value => '/ca',

@@ -591,6 +591,7 @@ final class ResolutionAndNoticeController extends Controller
             'FLOOR_INCHARGE' => 'No./AHO-FI/',
             'BUILDING_INCHARGE' => 'No./AHO-BI/',
             'SCHEDULER' => 'No./AHO-OCS/',
+            'QA_MANAGER' => 'No./AHO-QA/',
             default => 'No./AHO/',
         };
 
@@ -679,6 +680,7 @@ final class ResolutionAndNoticeController extends Controller
             'FLOOR_INCHARGE' => 'No./AHO-FI/',
             'BUILDING_INCHARGE' => 'No./AHO-BI/',
             'SCHEDULER' => 'No./AHO-OCS/',
+            'QA_MANAGER' => 'No./AHO-QA/',
             default => 'No./AHO/',
         };
 
@@ -828,6 +830,7 @@ final class ResolutionAndNoticeController extends Controller
                     'FLOOR_INCHARGE' => 'No./AHO-FI/',
                     'BUILDING_INCHARGE' => 'No./AHO-BI/',
                     'SCHEDULER' => 'No./AHO-OCS/',
+                    'QA_MANAGER' => 'No./AHO-QA/',
                     default => $parsed['reference_prefix'],
                 },
                 'default_subject' => $parsed['default_subject'],
@@ -1062,7 +1065,7 @@ final class ResolutionAndNoticeController extends Controller
         if ($hasPaperTaskContext && $issued !== [] && \Illuminate\Support\Facades\Schema::hasTable('question_paper_tasks')) {
             $qpTask = \App\Models\QuestionPaperTask::query()->find((int) $data['question_paper_task_id']);
             if ($qpTask !== null && $qpTask->faculty_id === $issued[0]->faculty_id) {
-                app(\App\Services\QuestionPaperTaskService::class)->linkNotice($qpTask, $issued[0]);
+                app(\App\Services\QuestionPaperTaskService::class)->linkNotice($qpTask, $issued[0], $request->user());
             }
         }
         $serialized = array_map(
@@ -1222,7 +1225,7 @@ final class ResolutionAndNoticeController extends Controller
     {
         return $request->validate([
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
-            'target_role' => ['nullable', 'in:TEACHER,FLOOR_INCHARGE,BUILDING_INCHARGE,SCHEDULER'],
+            'target_role' => ['nullable', 'in:TEACHER,FLOOR_INCHARGE,BUILDING_INCHARGE,SCHEDULER,QA_MANAGER'],
             'name' => ['required', 'string', 'min:2', 'max:140'],
             'category' => ['required', 'in:NOTICE,COMPLAINT,COMPLIANCE_WARNING,CUSTOM'],
             'custom_type_label' => ['nullable', 'string', 'max:80'],

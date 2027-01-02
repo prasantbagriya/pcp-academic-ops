@@ -15,12 +15,14 @@ final class NoticeTemplate extends Model
         'FLOOR_INCHARGE',
         'BUILDING_INCHARGE',
         'SCHEDULER',
+        'QA_MANAGER',
     ];
 
     public const STAFF_TARGET_ROLES = [
         'FLOOR_INCHARGE',
         'BUILDING_INCHARGE',
         'SCHEDULER',
+        'QA_MANAGER',
     ];
 
     protected $fillable = [

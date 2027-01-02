@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  ArrowLeftRight,
   BellRing,
   BookOpenCheck,
   Building2,
@@ -32,7 +31,6 @@ import {
 } from "@/components/DspTeacherPlansDrawer";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
-import { MidLectureShiftDrawer, isSlotShiftWindowOpen, type ShiftTargetSlot } from "@/components/MidLectureShiftDrawer";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import {
   PromptConfirmDialog,
@@ -153,7 +151,11 @@ export default function FacultyDprPage() {
     id: number;
     label: string;
     details: string;
+    isStarted?: boolean;
   } | null>(null);
+  const canAdminManageStarted = Boolean(
+    user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD"
+  );
   const [deletingSlot, setDeletingSlot] = useState(false);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
@@ -168,7 +170,6 @@ export default function FacultyDprPage() {
   const [subBusyId, setSubBusyId] = useState<number | null>(null);
   const [promptDialog, setPromptDialog] = useState<PromptConfirmDialogConfig | null>(null);
   const [applyLeaveOpen, setApplyLeaveOpen] = useState(false);
-  const [shiftTarget, setShiftTarget] = useState<ShiftTargetSlot | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -536,16 +537,20 @@ export default function FacultyDprPage() {
     }
   }
 
-  async function handleConfirmDeleteSlot() {
+  async function handleConfirmDeleteSlot(reason?: string) {
     if (!deleteSlotModal || deletingSlot) return;
     setDeletingSlot(true);
     setFormMsg(null);
     const target = deleteSlotModal;
+    const cleanReason = (reason || "").trim();
     try {
-      const endpoint =
+      const baseEndpoint =
         target.kind === "ocs"
           ? `/ocs/slots/${target.id}`
           : `/dpr-tasks/${target.id}`;
+      const endpoint = cleanReason
+        ? `${baseEndpoint}?reason=${encodeURIComponent(cleanReason)}`
+        : baseEndpoint;
       await apiRequest(endpoint, { method: "DELETE" });
       if (
         (target.kind === "ocs" && editingSlotForDrawer?.id === target.id) ||
@@ -555,9 +560,11 @@ export default function FacultyDprPage() {
       }
       setDeleteSlotModal(null);
       setFormMsg(
-        target.kind === "ocs"
-          ? "Slot removed & Faculty DPR synced."
-          : "Removed manual duty slot."
+        target.isStarted
+          ? "Started slot cancelled (archived with reason) & Faculty/Floor notified."
+          : target.kind === "ocs"
+            ? "Slot removed & Faculty DPR synced."
+            : "Removed manual duty slot."
       );
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("pcp:notifications-refresh"));
@@ -1567,8 +1574,8 @@ export default function FacultyDprPage() {
                                         t.eod_teaching_log ||
                                         (t.dsp_sessions?.length || 0) > 0
                                     );
-                                    const canEditThisSlot = hasRoleForSlot && !slotStarted;
-                                    const canDeleteThisSlot = canEditThisSlot && !hasHistory;
+                                    const canEditThisSlot = hasRoleForSlot && (!slotStarted || canAdminManageStarted);
+                                    const canDeleteThisSlot = hasRoleForSlot && ((!slotStarted && !hasHistory) || canAdminManageStarted);
                                     return (
                                       <tr key={`up-${t.id}`} className="hover:bg-[#F6F8FA]/60 align-top">
                                         <td className="px-3.5 py-2.5 whitespace-nowrap w-[148px]">
@@ -1662,18 +1669,23 @@ export default function FacultyDprPage() {
                                                     kind: t.ocs_slot_id ? "ocs" : "manual",
                                                     id: t.ocs_slot_id || t.id,
                                                     label: t.ocs_slot_id
-                                                      ? `Delete Slot #${t.ocs_slot_id}?`
-                                                      : `Delete Manual Slot #${t.id}?`,
+                                                      ? slotStarted
+                                                        ? `Cancel Started Slot #${t.ocs_slot_id}?`
+                                                        : `Delete Slot #${t.ocs_slot_id}?`
+                                                      : slotStarted
+                                                        ? `Cancel Started Manual Slot #${t.id}?`
+                                                        : `Delete Manual Slot #${t.id}?`,
                                                     details: `${dayGroup.date} · ${t.start_time}–${t.end_time} · ${t.batch_display || t.task_label || t.task_type}${t.room_no ? ` · ${t.room_no}` : ""}`,
+                                                    isStarted: slotStarted,
                                                   })
                                                 }
-                                                title="Delete this slot before class starts"
+                                                title={slotStarted ? "Cancel started slot with reason" : "Delete this slot before class starts"}
                                                 className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-400 hover:bg-rose-50 btn-tactile"
                                               >
                                                 <Trash2 className="w-3.5 h-3.5" />
                                               </button>
                                             )}
-                                            {hasRoleForSlot && slotStarted && (
+                                            {hasRoleForSlot && slotStarted && !canAdminManageStarted && (
                                               <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
                                                 Started
                                               </span>
@@ -1723,8 +1735,8 @@ export default function FacultyDprPage() {
                               t.eod_teaching_log ||
                               (t.dsp_sessions?.length || 0) > 0
                           );
-                          const canEditThisSlot = hasRoleForSlot && !slotStarted;
-                          const canDeleteThisSlot = canEditThisSlot && !hasHistory;
+                          const canEditThisSlot = hasRoleForSlot && (!slotStarted || canAdminManageStarted);
+                          const canDeleteThisSlot = hasRoleForSlot && ((!slotStarted && !hasHistory) || canAdminManageStarted);
                           const eligibleSubs = (meta?.faculty || []).filter(
                             (f) =>
                               f.id !== dpr.faculty.id &&
@@ -1984,53 +1996,26 @@ export default function FacultyDprPage() {
                                           kind: t.ocs_slot_id ? "ocs" : "manual",
                                           id: t.ocs_slot_id || t.id,
                                           label: t.ocs_slot_id
-                                            ? `Delete Slot #${t.ocs_slot_id}?`
-                                            : `Delete Manual Slot #${t.id}?`,
+                                            ? slotStarted
+                                              ? `Cancel Started Slot #${t.ocs_slot_id}?`
+                                              : `Delete Slot #${t.ocs_slot_id}?`
+                                            : slotStarted
+                                              ? `Cancel Started Manual Slot #${t.id}?`
+                                              : `Delete Manual Slot #${t.id}?`,
                                           details: `${dpr.schedule_date} · ${t.start_time}–${t.end_time} · ${t.batch_display || t.task_label || t.task_type}${t.room_no ? ` · ${t.room_no}` : ""}`,
+                                          isStarted: slotStarted,
                                         })
                                       }
-                                      title="Delete this slot before class starts"
+                                      title={slotStarted ? "Cancel started slot with reason" : "Delete this slot before class starts"}
                                       className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-400 hover:bg-rose-50 btn-tactile"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
                                     </button>
                                   )}
                                   {hasRoleForSlot && slotStarted && (
-                                    <div className="inline-flex items-center gap-1">
-                                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
-                                        Started
-                                      </span>
-                                      {(user?.is_super_admin || user?.role === "ADMIN_HEAD" || user?.role === "ACADEMIC_HEAD") &&
-                                        isSlotShiftWindowOpen(dpr.schedule_date, t.end_time, t.start_time) && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setShiftTarget({
-                                              dpr_task_id: t.id,
-                                              schedule_date: dpr.schedule_date,
-                                              campus_id: t.campus_id ?? dpr.faculty.home_campus_id ?? 0,
-                                              campus_code: t.campus_code,
-                                              building_code: t.building_code,
-                                              room_no: t.room_no,
-                                              batch_display: t.batch_display,
-                                              subject: t.subject,
-                                              task_type: t.task_type,
-                                              start_time: t.start_time,
-                                              end_time: t.end_time,
-                                              faculty_id: t.faculty_id ?? dpr.faculty.id,
-                                              faculty_code: t.faculty_code ?? dpr.faculty.faculty_code,
-                                              faculty_name: t.faculty_name ?? dpr.faculty.name,
-                                              shift_segments: t.shift_segments,
-                                            })
-                                          }
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold btn-tactile"
-                                          title="Shift teacher mid-lecture and recalculate duty timings (Academic Head / Super Admin only)"
-                                        >
-                                          <ArrowLeftRight className="w-3 h-3" />
-                                          Shift Teacher
-                                        </button>
-                                      )}
-                                    </div>
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                                      Started
+                                    </span>
                                   )}
                                 </div>
                               </td>
@@ -2508,9 +2493,21 @@ export default function FacultyDprPage() {
                   homeCampusId={dpr.faculty.home_campus_id}
                   defaultSubject={dpr.faculty.subject}
                   canIssueNotice={userHasPermission(user, "notices_dispatch")}
-                  onOpenNoticeStudio={() => {
+                  canApproveQa={userHasPermission(user, "qa_paper_manager")}
+                  onOpenNoticeStudio={(prefill) => {
                     setPaperDrawerOpen(false);
-                    router.push(`/notices?compose=1&faculty_id=${dpr.faculty.id}`);
+                    const qp = new URLSearchParams({
+                      compose: "1",
+                      faculty_id: String(dpr.faculty.id),
+                      task_id: String(prefill.taskId),
+                    });
+                    if (prefill.templateSlug) qp.set("template_slug", prefill.templateSlug);
+                    if (prefill.penaltyRuleCode) qp.set("penalty_rule_code", prefill.penaltyRuleCode);
+                    if (prefill.batchLabel) qp.set("batch_label", prefill.batchLabel);
+                    if (prefill.title) qp.set("paper_title", prefill.title);
+                    if (prefill.category) qp.set("paper_category", prefill.category);
+                    if (prefill.severity) qp.set("paper_severity", prefill.severity);
+                    router.push(`/notices?${qp.toString()}`);
                   }}
                   onSummaryChanged={setPaperSummaryOverride}
                 />
@@ -2739,29 +2736,31 @@ export default function FacultyDprPage() {
       <ConfirmActionModal
         open={Boolean(deleteSlotModal)}
         title={deleteSlotModal?.label || "Delete Slot?"}
-        description="Confirm removal of this upcoming slot before the class starts."
+        description={
+          deleteSlotModal?.isStarted
+            ? "This class has already started. Enter a reason to cancel it (record stays archived safely for audit and Floor/Teacher are notified)."
+            : "Confirm removal of this upcoming slot before the class starts."
+        }
         details={deleteSlotModal?.details}
-        safetyNote="Slots can only be edited or deleted before the class start time (IST) and while no monitoring or EOD logs exist."
-        confirmLabel="Confirm Delete Slot"
+        safetyNote={
+          deleteSlotModal?.isStarted
+            ? "Historical Floor/EOD records stay safely preserved; slot status switches to Cancelled."
+            : "Slots can only be edited or deleted before the class start time (IST) and while no monitoring or EOD logs exist."
+        }
+        reasonLabel={deleteSlotModal?.isStarted ? "Cancellation Reason (Required)" : undefined}
+        reasonPlaceholder={deleteSlotModal?.isStarted ? "e.g., Faculty emergency, merged with next batch..." : undefined}
+        reasonMinLength={deleteSlotModal?.isStarted ? 5 : 0}
+        confirmLabel={deleteSlotModal?.isStarted ? "Cancel Started Slot" : "Confirm Delete Slot"}
         tone="danger"
         busy={deletingSlot}
         onCancel={() => {
           if (!deletingSlot) setDeleteSlotModal(null);
         }}
-        onConfirm={() => {
-          void handleConfirmDeleteSlot();
+        onConfirm={(_otpProof, reason) => {
+          void handleConfirmDeleteSlot(reason);
         }}
       />
       <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
-      <MidLectureShiftDrawer
-        open={Boolean(shiftTarget)}
-        target={shiftTarget}
-        onClose={() => setShiftTarget(null)}
-        onShifted={async (msg) => {
-          setFormMsg(msg);
-          await loadDpr();
-        }}
-      />
     </AppShell>
   );
 }

@@ -525,7 +525,34 @@ export function ProfileBioCard({
           </div>
         }
         stats={
-          profile.stats
+          profile.stats && profile.stats.qa_total_managed !== undefined && !profile.faculty_id
+            ? [
+                {
+                  label: "Awaiting Q & A",
+                  value: String(profile.stats.qa_pending_review_count ?? 0),
+                  sub: "Submitted · Not Final",
+                  tone: (profile.stats.qa_pending_review_count ?? 0) > 0 ? "cobalt" : "default",
+                },
+                {
+                  label: "Approved & Final",
+                  value: String(profile.stats.qa_approved_final_count ?? 0),
+                  sub: `${profile.stats.qa_total_managed} total papers`,
+                  tone: "olive",
+                },
+                {
+                  label: "Changes Req.",
+                  value: String(profile.stats.qa_changes_requested_count ?? 0),
+                  sub: "Returned for revision",
+                  tone: (profile.stats.qa_changes_requested_count ?? 0) > 0 ? "amber" : "default",
+                },
+                {
+                  label: "Overdue / Notices",
+                  value: String(profile.stats.qa_overdue_count ?? 0),
+                  sub: `${profile.stats.notices_count} staff notice(s)`,
+                  tone: (profile.stats.qa_overdue_count ?? 0) > 0 ? "rose" : "default",
+                },
+              ]
+            : profile.stats
             ? [
                 {
                   label: "Total Duties",
@@ -549,7 +576,7 @@ export function ProfileBioCard({
                   value: String(profile.stats.notices_count),
                   sub:
                     (profile.stats.question_papers_total ?? 0) > 0
-                      ? `${profile.stats.question_papers_total} Q. Papers (${profile.stats.question_papers_pending ?? 0} pend)`
+                      ? `${profile.stats.question_papers_finalized ?? 0}/${profile.stats.question_papers_total} final · ${profile.stats.question_papers_awaiting_qa ?? 0} in Q&A`
                       : profile.city || "Sikar",
                 },
               ]

@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\MonitoringStatus;
+use App\Models\AuditTrail;
 use App\Models\FacultyDprTask;
+use App\Models\FacultyPenaltyEntry;
 use App\Models\OcsSlot;
 use App\Models\TaskTypeOption;
+use App\Models\TeacherPunctualityFlag;
+use App\Models\User;
+use App\Support\DateFilter;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class OcsToDprSyncService
 {
@@ -105,5 +112,217 @@ final class OcsToDprSyncService
             $slot->delete();
             $this->clashService->recomputeForDate($scheduleDate);
         });
+    }
+
+    /**
+     * Reconcile MonitoringLog, credit attribution, late flags, penalties, and DSP sessions
+     * after an Admin/Academic Head edits a started class slot.
+     */
+    public function reconcileAfterStartedEdit(
+        FacultyDprTask $task,
+        ?int $oldFacultyId,
+        string $reason,
+        User $actor,
+    ): void {
+        if ((bool) ($task->has_mid_lecture_shift ?? false)) {
+            return;
+        }
+
+        $task->load(['monitoringLog', 'eodTeachingLog']);
+        $log = $task->monitoringLog;
+        $taskDate = $task->schedule_date->toDateString();
+        $newFacultyId = $task->faculty_id !== null ? (int) $task->faculty_id : null;
+
+        if ($log !== null) {
+            $schedStart = $this->clashService->toMinutes((string) $task->start_time);
+            $schedEnd = $this->clashService->toMinutes((string) $task->end_time);
+            $maxDuration = max(0, $schedEnd - $schedStart);
+
+            $creditMins = (int) $log->credit_minutes;
+            $lateRoomJoin = (int) $log->late_room_join_minutes;
+            $creditFacultyId = $log->credit_faculty_id;
+
+            if (in_array($log->status, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)) {
+                $creditMins = 0;
+                $creditFacultyId = null;
+                $lateRoomJoin = 0;
+            } elseif ($log->status === MonitoringStatus::HELD) {
+                $actualIn = $log->actual_in_time ? $this->clashService->toMinutes((string) $log->actual_in_time) : null;
+                $actualOut = $log->actual_out_time ? $this->clashService->toMinutes((string) $log->actual_out_time) : null;
+                if ($actualIn !== null && $actualOut !== null && $actualOut > $actualIn) {
+                    $clampedStart = max($actualIn, $schedStart);
+                    $clampedEnd = min($actualOut, $schedEnd);
+                    $creditMins = $clampedEnd > $clampedStart
+                        ? ($clampedEnd - $clampedStart)
+                        : min($maxDuration, max(0, $actualOut - $actualIn));
+                } elseif ($maxDuration > 0 && $creditMins > $maxDuration) {
+                    $creditMins = $maxDuration;
+                }
+                $lateRoomJoin = $actualIn !== null ? max(0, $actualIn - $schedStart) : 0;
+                $effectiveCreditOwner = $log->substitute_faculty_id ?? $task->substitute_faculty_id ?? $newFacultyId;
+                $creditFacultyId = $creditMins > 0 ? $effectiveCreditOwner : null;
+                $arrivedOnTime = ($actualIn !== null && $actualIn <= $schedStart)
+                    ? true
+                    : (bool) $log->teacher_arrived_on_time;
+            }
+
+            $existingRemark = trim((string) ($log->remark ?? ''));
+            $editTag = 'Admin Edit: '.mb_substr($reason, 0, 140);
+            $nextRemark = str_contains($existingRemark, $editTag)
+                ? $existingRemark
+                : mb_substr(ltrim($existingRemark !== '' ? "{$existingRemark} | {$editTag}" : $editTag, ' |'), 0, 500);
+
+            $logUpdate = [
+                'credit_faculty_id' => $creditFacultyId,
+                'credit_minutes' => $creditMins,
+                'late_room_join_minutes' => $lateRoomJoin,
+                'remark' => $nextRemark,
+            ];
+            if (isset($arrivedOnTime)) {
+                $logUpdate['teacher_arrived_on_time'] = $arrivedOnTime;
+            }
+            $log->update($logUpdate);
+
+            if ($oldFacultyId !== null && $oldFacultyId !== $newFacultyId && $log->substitute_faculty_id === null) {
+                $this->clearTeacherAutoLateArtifacts(
+                    facultyId: $oldFacultyId,
+                    taskId: (int) $task->id,
+                    taskDate: $taskDate,
+                    reason: "Auto-cleared after Admin reassigned started class: {$reason}",
+                    actor: $actor,
+                );
+            }
+
+            app(PunctualityGovernanceService::class)->syncAndAlertForMonitoringLog($task->fresh(), $log->fresh(), $actor);
+        } elseif ($oldFacultyId !== null && $oldFacultyId !== $newFacultyId) {
+            $this->clearTeacherAutoLateArtifacts(
+                facultyId: $oldFacultyId,
+                taskId: (int) $task->id,
+                taskDate: $taskDate,
+                reason: "Auto-cleared after Admin reassigned started class: {$reason}",
+                actor: $actor,
+            );
+        }
+
+        app(DspTrackingEngineService::class)->syncFromMonitoringLog($task->fresh());
+    }
+
+    /**
+     * Reconcile MonitoringLog, auto-late penalties, punctuality flags, and DSP sessions
+     * after an Admin/Academic Head cancels (soft-archives) a started class slot.
+     */
+    public function reconcileAfterStartedCancel(
+        FacultyDprTask $task,
+        string $reason,
+        User $actor,
+    ): void {
+        $task->load(['monitoringLog']);
+        $log = $task->monitoringLog;
+        $taskDate = $task->schedule_date->toDateString();
+
+        if ($log !== null) {
+            $existingRemark = trim((string) ($log->remark ?? ''));
+            $cancelTag = 'Cancelled by Admin: '.mb_substr($reason, 0, 140);
+            $nextRemark = str_contains($existingRemark, $cancelTag)
+                ? $existingRemark
+                : mb_substr(ltrim($existingRemark !== '' ? "{$existingRemark} | {$cancelTag}" : $cancelTag, ' |'), 0, 500);
+
+            $log->update([
+                'status' => MonitoringStatus::CANCELLED->value,
+                'credit_faculty_id' => null,
+                'credit_minutes' => 0,
+                'late_room_join_minutes' => 0,
+                'is_locked' => true,
+                'remark' => $nextRemark,
+            ]);
+
+            app(PunctualityGovernanceService::class)->syncAndAlertForMonitoringLog($task->fresh(), $log->fresh(), $actor);
+        }
+
+        // Defense-in-depth: waive any AUTO_LATE penalty on this task even if monitoringLog was absent or reassigned.
+        $this->waiveTaskAutoLatePenalties(
+            taskId: (int) $task->id,
+            facultyId: null,
+            reason: "Auto-waived after Admin cancelled started class: {$reason}",
+            actor: $actor,
+        );
+        if ($task->faculty_id !== null) {
+            TeacherPunctualityFlag::query()
+                ->where('faculty_id', (int) $task->faculty_id)
+                ->whereIn('flag_scope', ['SINGLE_LATE', 'LUNCH_LATE'])
+                ->where('trigger_mode', 'AUTO_DETECTED')
+                ->where('status', 'OPEN')
+                ->tap(fn ($q) => DateFilter::eq($q, 'flag_date', $taskDate))
+                ->update([
+                    'status' => 'DISMISSED',
+                    'resolution_note' => mb_substr("Auto-dismissed after Admin cancelled class: {$reason}", 0, 250),
+                    'resolved_by_user_id' => $actor->id,
+                    'resolved_at' => now(),
+                ]);
+        }
+
+        app(DspTrackingEngineService::class)->syncFromMonitoringLog($task->fresh());
+    }
+
+    private function clearTeacherAutoLateArtifacts(
+        int $facultyId,
+        int $taskId,
+        string $taskDate,
+        string $reason,
+        User $actor,
+    ): void {
+        $this->waiveTaskAutoLatePenalties($taskId, $facultyId, $reason, $actor);
+
+        if (Schema::hasTable('teacher_punctuality_flags')) {
+            TeacherPunctualityFlag::query()
+                ->where('faculty_id', $facultyId)
+                ->whereIn('flag_scope', ['SINGLE_LATE', 'LUNCH_LATE'])
+                ->where('trigger_mode', 'AUTO_DETECTED')
+                ->where('status', 'OPEN')
+                ->tap(fn ($q) => DateFilter::eq($q, 'flag_date', $taskDate))
+                ->update([
+                    'status' => 'DISMISSED',
+                    'resolution_note' => mb_substr($reason, 0, 250),
+                    'resolved_by_user_id' => $actor->id,
+                    'resolved_at' => now(),
+                ]);
+        }
+    }
+
+    private function waiveTaskAutoLatePenalties(
+        int $taskId,
+        ?int $facultyId,
+        string $reason,
+        User $actor,
+    ): void {
+        if (! Schema::hasTable('faculty_penalty_entries')) {
+            return;
+        }
+        $entries = FacultyPenaltyEntry::query()
+            ->where('dpr_task_id', $taskId)
+            ->where('source', 'AUTO_LATE')
+            ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+            ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
+            ->get();
+
+        foreach ($entries as $entry) {
+            $oldVals = $entry->toArray();
+            $entry->update([
+                'status' => 'WAIVED',
+                'waived_reason' => mb_substr($reason, 0, 500),
+                'waived_by_user_id' => $actor->id,
+                'waived_at' => now(),
+            ]);
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'FacultyPenaltyEntry',
+                'entity_id' => $entry->id,
+                'action' => 'AUTO_WAIVE_LATE_PENALTY',
+                'old_values' => $oldVals,
+                'new_values' => $entry->fresh()?->toArray(),
+                'reason' => mb_substr($reason, 0, 500),
+                'created_at' => now(),
+            ]);
+        }
     }
 }

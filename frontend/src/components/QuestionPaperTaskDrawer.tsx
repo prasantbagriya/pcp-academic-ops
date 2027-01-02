@@ -9,7 +9,9 @@ import {
   ExternalLink,
   FilePlus2,
   FileText,
+  Lock,
   Pencil,
+  RotateCcw,
   Send,
   ShieldCheck,
 } from "lucide-react";
@@ -32,9 +34,12 @@ function statusChip(eff: string): string {
   switch (eff) {
     case "OVERDUE":
       return "bg-rose-50 border-rose-300 text-rose-800";
+    case "CHANGES_REQUESTED":
+      return "bg-orange-50 border-orange-300 text-orange-900";
     case "SUBMITTED_LATE":
       return "bg-amber-50 border-amber-300 text-amber-900";
     case "SUBMITTED_ON_TIME":
+      return "bg-indigo-50 border-indigo-300 text-indigo-900";
     case "VERIFIED":
       return "bg-[#99A637]/20 border-[#99A637] text-[#010440]";
     case "CANCELLED":
@@ -55,6 +60,7 @@ export function QuestionPaperTaskDrawer({
   homeCampusId,
   defaultSubject,
   canIssueNotice,
+  canApproveQa = false,
   onOpenNoticeStudio,
   onSummaryChanged,
 }: {
@@ -68,6 +74,7 @@ export function QuestionPaperTaskDrawer({
   homeCampusId?: number | null;
   defaultSubject?: string | null;
   canIssueNotice: boolean;
+  canApproveQa?: boolean;
   onOpenNoticeStudio: (prefill: QuestionPaperNoticePrefill) => void;
   onSummaryChanged?: (summary: QuestionPaperSummary) => void;
 }) {
@@ -156,6 +163,11 @@ export function QuestionPaperTaskDrawer({
   const [corrCount, setCorrCount] = useState("1");
   const [corrNote, setCorrNote] = useState("");
   const [corrBusy, setCorrBusy] = useState(false);
+
+  // Q & A Manager return-for-revision inline panel
+  const [returnTaskId, setReturnTaskId] = useState<number | null>(null);
+  const [returnNote, setReturnNote] = useState("");
+  const [returnBusy, setReturnBusy] = useState(false);
 
   const onSummaryChangedRef = useRef(onSummaryChanged);
   useEffect(() => {
@@ -272,13 +284,40 @@ export function QuestionPaperTaskDrawer({
   async function handleVerify(t: QuestionPaperTaskItem) {
     setMsg(null);
     try {
-      const res = await apiRequest<{ message?: string }>(`/question-papers/${t.id}/verify`, {
+      const res = await apiRequest<{ message?: string }>(`/question-papers/${t.id}/approve`, {
         method: "POST",
       });
-      setMsg({ type: "ok", text: res.message || "Verified." });
+      setMsg({ type: "ok", text: res.message || "Approved & finalized by Q & A Manager." });
       await loadTasks();
     } catch (err) {
-      setMsg({ type: "err", text: err instanceof ApiError ? err.message : "Verification failed." });
+      setMsg({ type: "err", text: err instanceof ApiError ? err.message : "Approval failed." });
+    }
+  }
+
+  async function handleRequestChanges(e: React.FormEvent, t: QuestionPaperTaskItem) {
+    e.preventDefault();
+    if (returnNote.trim().length < 3) {
+      setMsg({ type: "err", text: "Enter revision feedback (min 3 characters)." });
+      return;
+    }
+    setReturnBusy(true);
+    setMsg(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(
+        `/question-papers/${t.id}/request-changes`,
+        {
+          method: "POST",
+          body: JSON.stringify({ qa_review_note: returnNote.trim() }),
+        }
+      );
+      setReturnTaskId(null);
+      setReturnNote("");
+      setMsg({ type: "ok", text: res.message || "Returned to teacher for revision." });
+      await loadTasks();
+    } catch (err) {
+      setMsg({ type: "err", text: err instanceof ApiError ? err.message : "Return failed." });
+    } finally {
+      setReturnBusy(false);
     }
   }
 
@@ -605,6 +644,21 @@ export function QuestionPaperTaskDrawer({
                         <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${statusChip(t.effective_status)}`}>
                           {t.effective_status_label}
                         </span>
+                        {t.is_final && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-[#010440] text-white text-[10px] font-bold">
+                            <Lock className="w-2.5 h-2.5" /> FINAL
+                          </span>
+                        )}
+                        {t.qa_review_status === "PENDING_QA_REVIEW" && (
+                          <span className="px-1.5 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-bold">
+                            NOT FINAL YET
+                          </span>
+                        )}
+                        {(t.revision_count ?? 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-lg bg-orange-100 border border-orange-300 text-orange-900 text-[10px] font-bold">
+                            Rev #{t.revision_count}
+                          </span>
+                        )}
                         <span className="px-1.5 py-0.5 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
                           {t.exam_type}
                         </span>
@@ -689,6 +743,17 @@ export function QuestionPaperTaskDrawer({
                     </div>
                   )}
 
+                  {t.qa_review_note && (
+                    <div className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                      t.qa_review_status === "CHANGES_REQUESTED"
+                        ? "bg-orange-50 border-orange-300 text-orange-950"
+                        : "bg-[#99A637]/10 border-[#99A637]/40 text-[#010440]"
+                    }`}>
+                      <strong>Q &amp; A Manager Feedback{t.qa_reviewed_by_name ? ` (${t.qa_reviewed_by_name})` : ""}:</strong>{" "}
+                      {t.qa_review_note}
+                    </div>
+                  )}
+
                   {t.correction_note && (
                     <div className="text-[11px] text-rose-900 bg-rose-50/70 px-2.5 py-1.5 rounded-lg border border-rose-200">
                       <strong>Correction Note:</strong> {t.correction_note}
@@ -707,14 +772,26 @@ export function QuestionPaperTaskDrawer({
                           <Pencil className="w-3 h-3" /> Edit Deadline
                         </button>
                       )}
-                      {(t.status === "SUBMITTED_ON_TIME" || t.status === "SUBMITTED_LATE") && (
-                        <button
-                          type="button"
-                          onClick={() => void handleVerify(t)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" /> Mark Verified
-                        </button>
+                      {canApproveQa && (t.status === "SUBMITTED_ON_TIME" || t.status === "SUBMITTED_LATE") && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleVerify(t)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" /> Approve &amp; Finalize
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReturnTaskId(returnTaskId === t.id ? null : t.id);
+                              setReturnNote("");
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-950 text-[11px] font-semibold"
+                          >
+                            <RotateCcw className="w-3 h-3" /> Return for Revision
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -755,6 +832,44 @@ export function QuestionPaperTaskDrawer({
                         </button>
                       )}
                     </div>
+                  )}
+
+                  {returnTaskId === t.id && (
+                    <form
+                      onSubmit={(e) => void handleRequestChanges(e, t)}
+                      className="p-2.5 rounded-lg bg-orange-50/70 border border-orange-200 space-y-2"
+                    >
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] font-bold text-orange-900">
+                          Revision Feedback for Teacher (paper will NOT be final until resubmitted &amp; approved)
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          value={returnNote}
+                          onChange={(e) => setReturnNote(e.target.value)}
+                          placeholder="Describe errors or changes needed..."
+                          className="w-full px-2 py-1 rounded-lg border border-orange-300 bg-white"
+                        />
+                      </label>
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setReturnTaskId(null)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={returnBusy}
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-bold disabled:opacity-60"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          {returnBusy ? "Returning..." : "Send Back to Teacher"}
+                        </button>
+                      </div>
+                    </form>
                   )}
 
                   {corrTaskId === t.id && (

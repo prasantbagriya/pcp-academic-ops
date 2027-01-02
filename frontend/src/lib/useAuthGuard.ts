@@ -21,6 +21,7 @@ const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
     "audit_alerts",
     "profile_directory",
     "user_access_management",
+    "qa_paper_manager",
     "ca_payroll_approval",
     "mail_inbox",
     "mailbox_management",
@@ -40,9 +41,18 @@ const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
     "audit_alerts",
     "profile_directory",
     "user_access_management",
+    "qa_paper_manager",
     "mail_inbox",
   ],
   SCHEDULER: ["ocs_scheduler", "faculty_dpr", "reports_all_faculty", "reports_self", "mail_inbox"],
+  QA_MANAGER: [
+    "qa_paper_manager",
+    "notices_self",
+    "notices_dispatch",
+    "reports_all_faculty",
+    "reports_self",
+    "mail_inbox",
+  ],
   BUILDING_INCHARGE: ["building_incharge", "floor_manager", "reports_self", "mail_inbox"],
   FLOOR_INCHARGE: ["floor_manager", "reports_self", "mail_inbox"],
   TEACHER: ["teacher_portal", "resolutions_self", "notices_self", "reports_self", "mail_inbox"],
@@ -66,6 +76,7 @@ export function userHasPermission(user: AuthUser | null | undefined, ...required
 
 export function defaultRouteForRole(role: UserRole): string {
   if (role === "PLATFORM_OWNER") return "/support-admin";
+  if (role === "QA_MANAGER") return "/qa";
   if (role === "CA_ACCOUNTS") return "/ca";
   if (role === "TEACHER") return "/teacher";
   if (role === "BUILDING_INCHARGE") return "/reports";
@@ -77,8 +88,10 @@ export function defaultRouteForUser(user: AuthUser): string {
   if (user.role === "PLATFORM_OWNER" || userHasPermission(user, "support_owner_panel")) {
     return "/support-admin";
   }
+  if (user.role === "QA_MANAGER") return "/qa";
   if (user.role === "CA_ACCOUNTS") return "/ca";
   if (userHasPermission(user, "ocs_scheduler")) return "/ocs";
+  if (userHasPermission(user, "qa_paper_manager")) return "/qa";
   if (userHasPermission(user, "building_incharge")) return "/reports";
   if (userHasPermission(user, "floor_manager")) return "/floor";
   if (userHasPermission(user, "teacher_portal")) return "/teacher";
