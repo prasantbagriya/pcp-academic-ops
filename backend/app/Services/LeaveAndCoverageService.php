@@ -814,6 +814,7 @@ final class LeaveAndCoverageService
 
         FacultyLeave::query()
             ->where('user_id', $originalFloorUser->id)
+            ->where('status', 'APPROVED')
             ->tap(fn ($q) => DateFilter::eq($q, 'leave_date', $coverageDate))
             ->update(['replacement_user_id' => $replacementFloorUser->id]);
 

@@ -2446,6 +2446,29 @@ final class GovernanceController extends Controller
             }
         }
 
+        if (! $replUser->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => "Cannot assign {$replUser->name} — account is deactivated.",
+            ], 422);
+        }
+
+        if (Schema::hasTable('faculty_leaves')) {
+            $replOnLeave = DateFilter::eq(
+                FacultyLeave::query()
+                    ->where('user_id', $replUser->id)
+                    ->where('status', 'APPROVED'),
+                'leave_date',
+                $data['coverage_date'],
+            )->first();
+            if ($replOnLeave !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Cannot assign {$replUser->name} — already on approved leave ({$replOnLeave->leave_type}) on {$data['coverage_date']}.",
+                ], 422);
+            }
+        }
+
         $override = $this->leaveService->assignFloorReplacement(
             coverageDate: $data['coverage_date'],
             building: $building,

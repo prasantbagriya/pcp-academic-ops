@@ -1094,8 +1094,10 @@ final class FloorMonitoringController extends Controller
             $creditFacultyId = null;
             $creditMinutes = 0;
         } else {
-            if ($activity === HuiActivity::ARRANGEMENT || in_array($activity, [HuiActivity::TEST, HuiActivity::OTHER], true)) {
-                $creditFacultyId = $substituteId ?? ($activity === HuiActivity::ARRANGEMENT ? null : $task->faculty_id);
+            if ($substituteId !== null) {
+                $creditFacultyId = $substituteId;
+            } elseif ($activity === HuiActivity::ARRANGEMENT) {
+                $creditFacultyId = null;
             } else {
                 $creditFacultyId = $task->faculty_id;
             }

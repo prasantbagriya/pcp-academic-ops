@@ -705,7 +705,11 @@ export default function FloorQueuePage() {
     setSelectedTask(task);
     const prop = task.missed_escalation?.proposed_payload;
     setStatus(task.monitoring_log?.status || prop?.status || "HELD");
-    setHuiActivity(task.monitoring_log?.hui_activity || prop?.hui_activity || "AS_SCHEDULED");
+    setHuiActivity(
+      task.monitoring_log?.hui_activity ||
+        prop?.hui_activity ||
+        (task.scheduled_substitute_faculty_id ? "ARRANGEMENT" : "AS_SCHEDULED")
+    );
     setInTime(task.monitoring_log?.actual_in_time || prop?.actual_in_time || task.start_time);
 
     // For a currently running class with no log yet, keep Exit empty until teacher actually exits;
