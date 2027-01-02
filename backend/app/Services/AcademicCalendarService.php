@@ -18,14 +18,15 @@ use App\Models\User;
 use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use App\Support\SchemaMemo;
 use Illuminate\Support\Facades\Schema;
 
 final class AcademicCalendarService
 {
     public function hasExtendedColumns(): bool
     {
-        return Schema::hasTable('academic_calendar_days')
-            && Schema::hasColumn('academic_calendar_days', 'is_active');
+        return SchemaMemo::hasTable('academic_calendar_days')
+            && SchemaMemo::hasColumn('academic_calendar_days', 'is_active');
     }
 
     /**
@@ -146,7 +147,7 @@ final class AcademicCalendarService
      */
     public function activeDayOnDate(string $date, ?int $campusId = null): ?AcademicCalendarDay
     {
-        if (! Schema::hasTable('academic_calendar_days')) {
+        if (! SchemaMemo::hasTable('academic_calendar_days')) {
             return null;
         }
 
@@ -201,7 +202,7 @@ final class AcademicCalendarService
      */
     public function holidayWeightsMap(?string $dateFrom = null, ?string $dateTo = null, int|array|null $campusId = null, bool $includeExamsAndEvents = false): array
     {
-        if (! Schema::hasTable('academic_calendar_days')) {
+        if (! SchemaMemo::hasTable('academic_calendar_days')) {
             return [];
         }
 
@@ -261,7 +262,7 @@ final class AcademicCalendarService
     public function preservedScheduleCounts(string $date, ?int $campusId = null): array
     {
         $ocsCount = 0;
-        if (Schema::hasTable('ocs_slots')) {
+        if (SchemaMemo::hasTable('ocs_slots')) {
             $oq = OcsSlot::query()->where('status', '!=', ScheduleStatus::CANCELLED->value);
             DateFilter::eq($oq, 'schedule_date', $date);
             if ($campusId !== null && $campusId > 0) {
@@ -271,7 +272,7 @@ final class AcademicCalendarService
         }
 
         $dprCount = 0;
-        if (Schema::hasTable('faculty_dpr_tasks')) {
+        if (SchemaMemo::hasTable('faculty_dpr_tasks')) {
             $dq = FacultyDprTask::query()->where('status', '!=', ScheduleStatus::CANCELLED->value);
             DateFilter::eq($dq, 'schedule_date', $date);
             if ($campusId !== null && $campusId > 0) {
@@ -351,7 +352,7 @@ final class AcademicCalendarService
 
         $ocsByDateCampus = [];
         $ocsByDateAll = [];
-        if (Schema::hasTable('ocs_slots')) {
+        if (SchemaMemo::hasTable('ocs_slots')) {
             $oq = OcsSlot::query()
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->select(['schedule_date', 'campus_id']);
@@ -366,7 +367,7 @@ final class AcademicCalendarService
 
         $dprByDateCampus = [];
         $dprByDateAll = [];
-        if (Schema::hasTable('faculty_dpr_tasks')) {
+        if (SchemaMemo::hasTable('faculty_dpr_tasks')) {
             $dq = FacultyDprTask::query()
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->select(['schedule_date', 'campus_id']);
@@ -430,7 +431,7 @@ final class AcademicCalendarService
         }
 
         $calendarDays = collect();
-        if (Schema::hasTable('academic_calendar_days')) {
+        if (SchemaMemo::hasTable('academic_calendar_days')) {
             $cq = AcademicCalendarDay::query()
                 ->with(['campus:id,code,name', 'createdBy:id,name'])
                 ->when($effectiveCampusIds !== null, fn ($q) => $q->where(function ($sub) use ($effectiveCampusIds): void {
@@ -473,7 +474,7 @@ final class AcademicCalendarService
         // Detect teachers / faculty called in on Sunday (weekly off override duty)
         $sundayDutyRecords = [];
         $sundayDutyByFac = [];
-        if ($sundayDates !== [] && Schema::hasTable('faculty_dpr_tasks')) {
+        if ($sundayDates !== [] && SchemaMemo::hasTable('faculty_dpr_tasks')) {
             $sunList = array_keys($sundayDates);
             $dq = FacultyDprTask::query()
                 ->with(['faculty:id,faculty_code,name,home_campus_id', 'campus:id,code'])
@@ -576,7 +577,7 @@ final class AcademicCalendarService
         // Load leaves cleanly within range & scope
         $leaves = $preloadedLeaves;
         if ($leaves === null) {
-            $leaves = Schema::hasTable('faculty_leaves')
+            $leaves = SchemaMemo::hasTable('faculty_leaves')
                 ? DateFilter::range(
                     FacultyLeave::query()
                         ->with(['faculty.homeCampus', 'user.campus', 'replacementUser:id,name', 'approvedBy:id,name'])
@@ -589,7 +590,7 @@ final class AcademicCalendarService
                 : collect();
         }
 
-        $floorOverrides = Schema::hasTable('floor_coverage_overrides')
+        $floorOverrides = SchemaMemo::hasTable('floor_coverage_overrides')
             ? DateFilter::range(
                 FloorCoverageOverride::query()->select(['original_floor_user_id', 'coverage_date']),
                 'coverage_date',
@@ -598,7 +599,7 @@ final class AcademicCalendarService
             )->get()->groupBy(fn (FloorCoverageOverride $o): string => "{$o->original_floor_user_id}|{$o->coverage_date->toDateString()}")
             : collect();
 
-        $staffOverrides = Schema::hasTable('staff_coverage_overrides')
+        $staffOverrides = SchemaMemo::hasTable('staff_coverage_overrides')
             ? DateFilter::range(
                 StaffCoverageOverride::query()->where('is_active', true)->select(['original_user_id', 'coverage_date']),
                 'coverage_date',

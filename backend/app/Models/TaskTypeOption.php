@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\TaskType;
 use Illuminate\Database\Eloquent\Model;
+use App\Support\SchemaMemo;
 use Illuminate\Support\Facades\Schema;
 
 final class TaskTypeOption extends Model
@@ -240,7 +241,7 @@ final class TaskTypeOption extends Model
 
     public static function ensureDefaults(): void
     {
-        if (! Schema::hasTable('task_types')) {
+        if (! SchemaMemo::hasTable('task_types')) {
             return;
         }
 
@@ -248,7 +249,7 @@ final class TaskTypeOption extends Model
             return;
         }
 
-        $hasColor = Schema::hasColumn('task_types', 'color');
+        $hasColor = SchemaMemo::hasColumn('task_types', 'color');
         $now = now();
         foreach (self::defaultRows() as $row) {
             $attrs = [
@@ -294,7 +295,7 @@ final class TaskTypeOption extends Model
             return self::$cachedCatalog;
         }
 
-        if (! Schema::hasTable('task_types')) {
+        if (! SchemaMemo::hasTable('task_types')) {
             $fallback = [];
             foreach (self::defaultRows() as $row) {
                 $fallback[$row['code']] = array_merge($row, ['is_active' => true]);

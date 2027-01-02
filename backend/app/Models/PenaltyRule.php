@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use App\Support\SchemaMemo;
 use Illuminate\Support\Facades\Schema;
 
 final class PenaltyRule extends Model
@@ -50,8 +51,8 @@ final class PenaltyRule extends Model
 
     public static function hasMinuteRangeColumns(): bool
     {
-        return Schema::hasColumn('penalty_rules', 'min_late_minutes')
-            && Schema::hasColumn('penalty_rules', 'max_late_minutes');
+        return SchemaMemo::hasColumn('penalty_rules', 'min_late_minutes')
+            && SchemaMemo::hasColumn('penalty_rules', 'max_late_minutes');
     }
 
     public static function ensureDefaults(): void
@@ -60,7 +61,7 @@ final class PenaltyRule extends Model
             return;
         }
 
-        if (! Schema::hasTable('penalty_rules')) {
+        if (! SchemaMemo::hasTable('penalty_rules')) {
             return;
         }
 
@@ -114,7 +115,7 @@ final class PenaltyRule extends Model
      */
     public static function resolvePaperCorrectionTier(int $correctionCount): ?self
     {
-        if (! Schema::hasTable('penalty_rules')) {
+        if (! SchemaMemo::hasTable('penalty_rules')) {
             return null;
         }
         self::ensureDefaults();
@@ -141,7 +142,7 @@ final class PenaltyRule extends Model
      */
     public static function resolveAutoLateRuleForMinutes(int $lateMins, ?string $dateYmd = null): ?self
     {
-        if ($lateMins <= 0 || ! Schema::hasTable('penalty_rules')) {
+        if ($lateMins <= 0 || ! SchemaMemo::hasTable('penalty_rules')) {
             return null;
         }
 

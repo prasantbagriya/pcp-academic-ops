@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use App\Support\SchemaMemo;
 use Illuminate\Support\Facades\Schema;
 
 final class RoomType extends Model
@@ -98,7 +99,7 @@ final class RoomType extends Model
 
     public static function ensureDefaults(): void
     {
-        if (! Schema::hasTable('room_types')) {
+        if (! SchemaMemo::hasTable('room_types')) {
             return;
         }
 
@@ -129,7 +130,7 @@ final class RoomType extends Model
      */
     public static function exclusiveCodes(): array
     {
-        if (! Schema::hasTable('room_types')) {
+        if (! SchemaMemo::hasTable('room_types')) {
             return ['CLASSROOM', 'STUDIO'];
         }
 
@@ -152,7 +153,7 @@ final class RoomType extends Model
      */
     public static function activeCodes(): array
     {
-        if (! Schema::hasTable('room_types')) {
+        if (! SchemaMemo::hasTable('room_types')) {
             return ['CLASSROOM', 'STUDIO', 'DOUBT_HALL', 'SMTP', 'AJC', 'TPF', 'COMMON'];
         }
 

@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Support\DateFilter;
 use Illuminate\Database\Eloquent\Model;
+use App\Support\SchemaMemo;
 use Illuminate\Support\Facades\Schema;
 
 final class StaffScopeSnapshot extends Model
@@ -52,7 +53,7 @@ final class StaffScopeSnapshot extends Model
      */
     public static function preloadForUserIds(array $userIds): void
     {
-        if ($userIds === [] || ! Schema::hasTable('staff_scope_snapshots')) {
+        if ($userIds === [] || ! SchemaMemo::hasTable('staff_scope_snapshots')) {
             return;
         }
         $clean = array_values(array_unique(array_filter(array_map('intval', $userIds), static fn (int $id): bool => $id > 0)));
@@ -93,7 +94,7 @@ final class StaffScopeSnapshot extends Model
      */
     public static function effectiveForUserOnDate(User $user, string $dateYmd): ?array
     {
-        if (! Schema::hasTable('staff_scope_snapshots')) {
+        if (! SchemaMemo::hasTable('staff_scope_snapshots')) {
             return null;
         }
         $normalized = preg_match('/^\d{4}-\d{2}-\d{2}/', trim($dateYmd), $m) === 1
@@ -197,7 +198,7 @@ final class StaffScopeSnapshot extends Model
 
     public static function ensureBaseline(User $user, ?int $actorId = null): void
     {
-        if (! $user->exists || ! Schema::hasTable('staff_scope_snapshots')) {
+        if (! $user->exists || ! SchemaMemo::hasTable('staff_scope_snapshots')) {
             return;
         }
         if (self::query()->where('user_id', $user->id)->exists()) {
@@ -208,7 +209,7 @@ final class StaffScopeSnapshot extends Model
 
     public static function recordForToday(User $user, ?int $actorId = null): void
     {
-        if (! $user->exists || ! Schema::hasTable('staff_scope_snapshots')) {
+        if (! $user->exists || ! SchemaMemo::hasTable('staff_scope_snapshots')) {
             return;
         }
         self::writeSnapshot($user, now('Asia/Kolkata')->toDateString(), $actorId);

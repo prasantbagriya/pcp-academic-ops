@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\FacultyDprTask;
 use App\Models\FacultyDprTaskSegment;
 use App\Models\TaskTypeOption;
+use App\Support\SchemaMemo;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
@@ -18,8 +19,8 @@ final class EffectiveSegmentResolver
 {
     public static function hasSchema(): bool
     {
-        return Schema::hasTable('faculty_dpr_task_segments')
-            && Schema::hasColumn('faculty_dpr_tasks', 'has_mid_lecture_shift');
+        return SchemaMemo::hasTable('faculty_dpr_task_segments')
+            && SchemaMemo::hasColumn('faculty_dpr_tasks', 'has_mid_lecture_shift');
     }
 
     public static function toMinutes(string $time): int

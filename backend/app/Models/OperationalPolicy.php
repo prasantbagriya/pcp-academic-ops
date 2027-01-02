@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Support\DateFilter;
+use App\Support\SchemaMemo;
 use Carbon\Carbon;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -303,7 +304,7 @@ final class OperationalPolicy extends Model
 
     private static function resolveSnapshotRecordForDate(string $dateYmd): ?OperationalPolicySnapshot
     {
-        if (! Schema::hasTable('operational_policy_snapshots')) {
+        if (! SchemaMemo::hasTable('operational_policy_snapshots')) {
             return null;
         }
 
@@ -343,10 +344,10 @@ final class OperationalPolicy extends Model
      */
     public static function captureCurrentWingPoliciesMap(): array
     {
-        if (! Schema::hasTable('campuses')) {
+        if (! SchemaMemo::hasTable('campuses')) {
             return [];
         }
-        $hasPeriodCol = Schema::hasColumn('campuses', 'default_period_minutes');
+        $hasPeriodCol = SchemaMemo::hasColumn('campuses', 'default_period_minutes');
         $cols = ['id', 'lunch_window_start', 'lunch_window_end', 'lunch_break_enabled', 'mid_break_max_minutes', 'cross_wing_transit_max_minutes', 'lunch_break_late_alert_minutes'];
         if ($hasPeriodCol) {
             $cols[] = 'default_period_minutes';
@@ -412,11 +413,11 @@ final class OperationalPolicy extends Model
      */
     public static function captureCurrentPenaltyRulesMap(): array
     {
-        if (! Schema::hasTable('penalty_rules')) {
+        if (! SchemaMemo::hasTable('penalty_rules')) {
             return [];
         }
-        $hasRangeCols = Schema::hasColumn('penalty_rules', 'min_late_minutes')
-            && Schema::hasColumn('penalty_rules', 'max_late_minutes');
+        $hasRangeCols = SchemaMemo::hasColumn('penalty_rules', 'min_late_minutes')
+            && SchemaMemo::hasColumn('penalty_rules', 'max_late_minutes');
         $map = [];
         foreach (PenaltyRule::query()->orderBy('sort_order')->orderBy('id')->get() as $r) {
             $map[(string) $r->code] = [
@@ -441,7 +442,7 @@ final class OperationalPolicy extends Model
      */
     public static function captureCurrentTaskTypesMap(): array
     {
-        if (! Schema::hasTable('task_types')) {
+        if (! SchemaMemo::hasTable('task_types')) {
             return [];
         }
         $map = [];
@@ -466,7 +467,7 @@ final class OperationalPolicy extends Model
      */
     public static function ensureBaselineSnapshot(?int $actorId = null): void
     {
-        if (! Schema::hasTable('operational_policy_snapshots')) {
+        if (! SchemaMemo::hasTable('operational_policy_snapshots')) {
             return;
         }
         if (OperationalPolicySnapshot::query()->exists()) {
@@ -480,10 +481,10 @@ final class OperationalPolicy extends Model
             'created_by_user_id' => $actorId,
             'note' => 'Baseline policy snapshot preserved prior to forward-only change.',
         ];
-        if (Schema::hasColumn('operational_policy_snapshots', 'penalty_rules_json')) {
+        if (SchemaMemo::hasColumn('operational_policy_snapshots', 'penalty_rules_json')) {
             $payload['penalty_rules_json'] = self::captureCurrentPenaltyRulesMap();
         }
-        if (Schema::hasColumn('operational_policy_snapshots', 'task_types_json')) {
+        if (SchemaMemo::hasColumn('operational_policy_snapshots', 'task_types_json')) {
             $payload['task_types_json'] = self::captureCurrentTaskTypesMap();
         }
         OperationalPolicySnapshot::query()->create($payload);
@@ -505,7 +506,7 @@ final class OperationalPolicy extends Model
         ?array $penaltyRulesJson = null,
         ?array $taskTypesJson = null,
     ): ?OperationalPolicySnapshot {
-        if (! Schema::hasTable('operational_policy_snapshots')) {
+        if (! SchemaMemo::hasTable('operational_policy_snapshots')) {
             return null;
         }
 
@@ -521,13 +522,13 @@ final class OperationalPolicy extends Model
             'created_by_user_id' => $actorId,
             'note' => $note,
         ];
-        if (Schema::hasColumn('operational_policy_snapshots', 'penalty_rules_json')) {
+        if (SchemaMemo::hasColumn('operational_policy_snapshots', 'penalty_rules_json')) {
             $attrs['penalty_rules_json'] = $penaltyRulesJson
                 ?? ($prevPenaltyBase !== []
                     ? $prevPenaltyBase
                     : self::captureCurrentPenaltyRulesMap());
         }
-        if (Schema::hasColumn('operational_policy_snapshots', 'task_types_json')) {
+        if (SchemaMemo::hasColumn('operational_policy_snapshots', 'task_types_json')) {
             $attrs['task_types_json'] = $taskTypesJson
                 ?? ($prevTaskTypesBase !== []
                     ? $prevTaskTypesBase
@@ -555,8 +556,8 @@ final class OperationalPolicy extends Model
             ->whereDate('effective_from', '>', $effectiveFrom)
             ->orderBy('effective_from')
             ->get();
-        $hasPenaltyCol = Schema::hasColumn('operational_policy_snapshots', 'penalty_rules_json');
-        $hasTaskCol = Schema::hasColumn('operational_policy_snapshots', 'task_types_json');
+        $hasPenaltyCol = SchemaMemo::hasColumn('operational_policy_snapshots', 'penalty_rules_json');
+        $hasTaskCol = SchemaMemo::hasColumn('operational_policy_snapshots', 'task_types_json');
         $valuesEqual = static function (mixed $a, mixed $b): bool {
             if (is_numeric($a) && is_numeric($b)) {
                 return abs((float) $a - (float) $b) < 0.00001;
@@ -637,7 +638,7 @@ final class OperationalPolicy extends Model
      */
     public static function recordPenaltyRulesSnapshot(?int $actorId = null, ?string $note = null): ?OperationalPolicySnapshot
     {
-        if (! Schema::hasTable('operational_policy_snapshots')) {
+        if (! SchemaMemo::hasTable('operational_policy_snapshots')) {
             return null;
         }
         $todayIst = now('Asia/Kolkata')->toDateString();
@@ -660,7 +661,7 @@ final class OperationalPolicy extends Model
      */
     public static function recordTaskTypesSnapshot(?int $actorId = null, ?string $note = null): ?OperationalPolicySnapshot
     {
-        if (! Schema::hasTable('operational_policy_snapshots')) {
+        if (! SchemaMemo::hasTable('operational_policy_snapshots')) {
             return null;
         }
         $todayIst = now('Asia/Kolkata')->toDateString();
@@ -683,7 +684,7 @@ final class OperationalPolicy extends Model
      */
     public static function upcomingScheduledSnapshots(): array
     {
-        if (! Schema::hasTable('operational_policy_snapshots')) {
+        if (! SchemaMemo::hasTable('operational_policy_snapshots')) {
             return [];
         }
         $todayIst = now('Asia/Kolkata')->toDateString();

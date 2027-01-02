@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Support\DateFilter;
+use App\Support\SchemaMemo;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 
@@ -49,7 +50,7 @@ final class FacultyNormSnapshot extends Model
      */
     public static function preloadForFacultyIds(array $facultyIds): void
     {
-        if ($facultyIds === [] || ! Schema::hasTable('faculty_norm_snapshots')) {
+        if ($facultyIds === [] || ! SchemaMemo::hasTable('faculty_norm_snapshots')) {
             return;
         }
         $clean = array_values(array_unique(array_filter(array_map('intval', $facultyIds), static fn (int $id): bool => $id > 0)));
@@ -91,7 +92,7 @@ final class FacultyNormSnapshot extends Model
             ? $m[0]
             : now('Asia/Kolkata')->toDateString();
 
-        if (Schema::hasTable('faculty_norm_snapshots')) {
+        if (SchemaMemo::hasTable('faculty_norm_snapshots')) {
             self::preloadForFacultyIds([(int) $faculty->id]);
             /** @var array<int, list<array<string, mixed>>> $cache */
             $cache = app()->bound(self::MEMO_KEY) ? (array) app()->make(self::MEMO_KEY) : [];
@@ -120,7 +121,7 @@ final class FacultyNormSnapshot extends Model
      */
     public static function ensureBaselineFromOriginal(Faculty $faculty, ?int $actorId = null): void
     {
-        if (! $faculty->exists || ! Schema::hasTable('faculty_norm_snapshots')) {
+        if (! $faculty->exists || ! SchemaMemo::hasTable('faculty_norm_snapshots')) {
             return;
         }
         if (self::query()->where('faculty_id', $faculty->id)->exists()) {
@@ -140,7 +141,7 @@ final class FacultyNormSnapshot extends Model
 
     public static function recordForDate(Faculty $faculty, ?string $effectiveFrom = null, ?int $actorId = null): void
     {
-        if (! $faculty->exists || ! Schema::hasTable('faculty_norm_snapshots')) {
+        if (! $faculty->exists || ! SchemaMemo::hasTable('faculty_norm_snapshots')) {
             return;
         }
         $date = $effectiveFrom ?: now('Asia/Kolkata')->toDateString();
