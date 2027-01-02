@@ -530,10 +530,17 @@ final class User extends Authenticatable
         }
 
         if (is_array($this->permissions)) {
-            return array_values(array_intersect(PermissionCatalog::keys(), $this->permissions));
+            $resolved = array_values(array_intersect(PermissionCatalog::keys(), $this->permissions));
+        } else {
+            $resolved = PermissionCatalog::defaultsForRole($this->role, false);
         }
 
-        return PermissionCatalog::defaultsForRole($this->role, false);
+        // Q & A Manager strictly reviews/approves submitted papers and flags errors; formal notices always go via Academic Head.
+        if ($this->role === UserRole::QA_MANAGER) {
+            return array_values(array_diff($resolved, ['notices_dispatch', 'notices_self']));
+        }
+
+        return $resolved;
     }
 
     public function hasPermission(string ...$requiredPermissions): bool

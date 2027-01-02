@@ -201,7 +201,6 @@ const NAV_ITEMS: NavItem[] = [
       "floor_manager",
       "building_incharge",
       "ocs_scheduler",
-      "qa_paper_manager",
     ],
   },
   {

@@ -463,11 +463,11 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/export-csv', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'exportCsv'])
                 ->middleware('perm:qa_paper_manager,teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
             Route::post('/', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'store'])
-                ->middleware('perm:qa_paper_manager,faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
             Route::put('/{task}', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'update'])
-                ->middleware('perm:qa_paper_manager,faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
             Route::post('/{task}/submit', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'submit'])
-                ->middleware('perm:qa_paper_manager,teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler');
             // Final approval & return-for-revision strictly gated by Q & A Manager permission
             Route::post('/{task}/approve', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'approve'])
                 ->middleware('perm:qa_paper_manager');
@@ -478,7 +478,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/{task}/corrections', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'recordCorrection'])
                 ->middleware('perm:qa_paper_manager,faculty_dpr,notices_dispatch,ocs_scheduler');
             Route::post('/{task}/cancel', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'cancel'])
-                ->middleware('perm:qa_paper_manager,faculty_dpr,notices_dispatch,ocs_scheduler');
+                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
         });
     });
 

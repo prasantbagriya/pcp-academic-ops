@@ -104,7 +104,7 @@ final class PermissionCatalog
                 'key' => 'qa_paper_manager',
                 'label' => 'Q & A Manager (Question Paper Review & Approval)',
                 'category' => 'Question Papers & Q & A',
-                'description' => 'Assign question papers, track teacher submissions, review & approve submitted papers to finalize them, return papers for correction, and issue linked notices.',
+                'description' => 'Review and approve teacher-submitted question papers, return papers for revision, and log corrections for Academic Head to issue notices.',
             ],
             [
                 'key' => 'ca_payroll_approval',
@@ -190,8 +190,6 @@ final class PermissionCatalog
             ],
             UserRole::QA_MANAGER => [
                 'qa_paper_manager',
-                'notices_self',
-                'notices_dispatch',
                 'reports_all_faculty',
                 'reports_self',
                 'mail_inbox',

@@ -343,17 +343,28 @@ export function QuestionPaperTaskDrawer({
     setCorrBusy(true);
     setMsg(null);
     try {
-      const res = await apiRequest<{ message?: string }>(`/question-papers/${t.id}/corrections`, {
-        method: "POST",
-        body: JSON.stringify({
-          correction_count: Math.max(1, Number(corrCount) || 1),
-          correction_note: corrNote.trim(),
-        }),
-      });
+      const res = await apiRequest<{ message?: string; data?: QuestionPaperTaskItem }>(
+        `/question-papers/${t.id}/corrections`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            correction_count: Math.max(1, Number(corrCount) || 1),
+            correction_note: corrNote.trim(),
+          }),
+        }
+      );
       setCorrTaskId(null);
       setCorrNote("");
-      setMsg({ type: "ok", text: res.message || "Corrections logged." });
+      setMsg({
+        type: "ok",
+        text: canIssueNotice
+          ? "Corrections saved — Notice Studio opened prefilled. Review and click Send."
+          : res.message || "Corrections logged.",
+      });
       await loadTasks();
+      if (canIssueNotice && res.data) {
+        triggerCorrectionNotice(res.data);
+      }
     } catch (err) {
       setMsg({
         type: "err",
@@ -400,6 +411,10 @@ export function QuestionPaperTaskDrawer({
       templateSlug: "pcp-question-paper-correction",
       batchLabel: t.batch_label || undefined,
       penaltyRuleCode: ruleCode,
+      paperTitle: t.title,
+      correctionCount: c,
+      correctionNote: t.correction_note || undefined,
+      alreadyLoggedPenaltyPoints: t.correction_penalty?.total_points ?? null,
     });
   }
 

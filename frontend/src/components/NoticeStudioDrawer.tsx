@@ -85,6 +85,10 @@ export interface QuestionPaperNoticePrefill {
   actionRequired?: string;
   batchLabel?: string;
   penaltyRuleCode?: string;
+  paperTitle?: string;
+  correctionCount?: number;
+  correctionNote?: string;
+  alreadyLoggedPenaltyPoints?: number | null;
   category?: "NOTICE" | "COMPLAINT" | "COMPLIANCE_WARNING" | "CUSTOM";
   severity?: "INFO" | "WARNING" | "URGENT";
 }
@@ -128,7 +132,7 @@ export function NoticeStudioDrawer({
     >
       {open ? (
         <NoticeStudioDrawerBody
-          key={`${presetFacultyId || "any"}-${presetStaffUserId || "any"}-${initialTargetRole || "TEACHER"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${defaultDate}`}
+          key={`${presetFacultyId || "any"}-${presetStaffUserId || "any"}-${initialTargetRole || "TEACHER"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${paperPrefill?.penaltyRuleCode || ""}-${paperPrefill?.correctionCount || ""}-${defaultDate}`}
           onClose={onClose}
           meta={meta}
           user={user}
@@ -496,16 +500,45 @@ function NoticeStudioDrawerBody({
           if (paperPrefill.category) setCategory(paperPrefill.category);
           if (paperPrefill.severity) setSeverity(paperPrefill.severity);
           if (paperPrefill.title) setTitle(paperPrefill.title);
-          if (paperPrefill.bodyHtml) setBodyHtml(paperPrefill.bodyHtml);
+          if (paperPrefill.bodyHtml) {
+            setBodyHtml(paperPrefill.bodyHtml);
+          } else if (
+            paperPrefill.templateSlug === "pcp-question-paper-correction" &&
+            (paperPrefill.correctionCount || paperPrefill.correctionNote || paperPrefill.paperTitle)
+          ) {
+            const esc = (s: string) =>
+              s
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+            const parts: string[] = [];
+            if (paperPrefill.paperTitle) {
+              parts.push(`<strong>Paper:</strong> ${esc(paperPrefill.paperTitle)}`);
+            }
+            if (paperPrefill.correctionCount && paperPrefill.correctionCount > 0) {
+              parts.push(`<strong>Total Corrections:</strong> ${paperPrefill.correctionCount}`);
+            }
+            if (paperPrefill.correctionNote) {
+              parts.push(`<strong>Details:</strong> ${esc(paperPrefill.correctionNote)}`);
+            }
+            if (parts.length > 0) {
+              setBodyHtml((prev) => `${prev}\n<p>${parts.join(" &middot; ")}</p>`);
+            }
+          }
           if (paperPrefill.actionRequired) setActionRequired(paperPrefill.actionRequired);
           if (paperPrefill.batchLabel) setCtxBatchName(paperPrefill.batchLabel);
           if (paperPrefill.penaltyRuleCode) {
             const ruleMatch = rulesList.find((r) => r.code === paperPrefill.penaltyRuleCode);
             if (ruleMatch) {
-              setApplyFaultPoints(true);
+              const alreadyLogged =
+                paperPrefill.alreadyLoggedPenaltyPoints !== null &&
+                paperPrefill.alreadyLoggedPenaltyPoints !== undefined;
               setPenaltyRuleId(String(ruleMatch.id));
               setFaultQuantity("1");
               setFaultPointsOverride(String(ruleMatch.default_points));
+              // Avoid double-charging when Log Corrections already recorded the fault entry on this paper task.
+              setApplyFaultPoints(!alreadyLogged);
             }
           }
         }
@@ -1504,6 +1537,17 @@ function NoticeStudioDrawerBody({
                   </span>
                 )}
               </div>
+
+              {paperPrefill?.alreadyLoggedPenaltyPoints != null && !applyFaultPoints && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]/50 text-[11px] font-semibold text-[#010440]">
+                  Already logged on this paper:{" "}
+                  <span className="font-mono font-bold">
+                    {paperPrefill.penaltyRuleCode || "PAPER_CORRECTION"} (+
+                    {paperPrefill.alreadyLoggedPenaltyPoints} pt)
+                  </span>{" "}
+                  — sending this notice links the existing record with no duplicate points.
+                </div>
+              )}
 
               {applyFaultPoints && (
                 <div className="space-y-2">

@@ -47,8 +47,6 @@ const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
   SCHEDULER: ["ocs_scheduler", "faculty_dpr", "reports_all_faculty", "reports_self", "mail_inbox"],
   QA_MANAGER: [
     "qa_paper_manager",
-    "notices_self",
-    "notices_dispatch",
     "reports_all_faculty",
     "reports_self",
     "mail_inbox",

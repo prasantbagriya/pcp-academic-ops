@@ -29,11 +29,30 @@ final class QuestionPaperTaskService
 
     public static function canAssignOrManage(User $user): bool
     {
-        return $user->isSuperAdmin()
-            || $user->role === UserRole::ADMIN_HEAD
-            || $user->role === UserRole::QA_MANAGER
-            || $user->role === UserRole::SCHEDULER
-            || $user->hasPermission('qa_paper_manager', 'faculty_dpr', 'notices_dispatch', 'ocs_scheduler');
+        if ($user->isSupportOwner()) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin() || $user->role === UserRole::ADMIN_HEAD) {
+            return true;
+        }
+
+        // Q & A Manager only reviews/approves submitted papers and logs errors; Academic Head/Scheduler assign & manage tasks.
+        if ($user->role === UserRole::QA_MANAGER) {
+            return false;
+        }
+
+        return $user->role === UserRole::SCHEDULER
+            || $user->hasPermission('faculty_dpr', 'notices_dispatch', 'ocs_scheduler');
+    }
+
+    /**
+     * Logging correction errors is permitted for both task managers (Academic Head/Scheduler) and Q & A Manager reviewers.
+     * Formal Correction Notices are always dispatched exclusively by Academic Head / Super Admin (notices_dispatch).
+     */
+    public static function canLogCorrections(User $user): bool
+    {
+        return self::canAssignOrManage($user) || self::canApproveAndFinalize($user);
     }
 
     /**
@@ -461,6 +480,28 @@ final class QuestionPaperTaskService
             ]);
         });
 
+        // Alert Academic Head / Super Admin (never only QA Manager) so formal Correction Notices always go through Academic Head.
+        if ($faculty !== null) {
+            $ruleLabel = $rule !== null ? "{$rule->code} (+".max(1, (int) $rule->default_points).' pt)' : 'Correction logged';
+            $this->notifyAcademicHeads(
+                campusId: (int) ($task->campus_id ?? $faculty->home_campus_id ?? 0),
+                excludeUserId: (int) $actor->id,
+                scheduleDate: $entryDate,
+                eventType: 'PAPER_CORRECTION_NOTICE_NEEDED',
+                eventLabel: 'Paper Correction Notice Needed',
+                title: "Corrections Found: {$faculty->faculty_code} — {$task->title} ({$count} err.)",
+                reason: "Logged by {$actor->name}: ".mb_substr(trim($note), 0, 220).'. Please review and issue the formal Correction Notice via Academic Head.',
+                changes: [
+                    ['field' => 'Paper', 'old' => '—', 'new' => $task->title],
+                    ['field' => 'Errors', 'old' => '—', 'new' => (string) $count],
+                    ['field' => 'Rule', 'old' => '—', 'new' => $ruleLabel],
+                ],
+                actor: $actor,
+                targetUrl: '/qa',
+                includeQaManagers: false,
+            );
+        }
+
         return $task->fresh(self::defaultEagerLoads());
     }
 
@@ -665,7 +706,7 @@ final class QuestionPaperTaskService
         $wingCampusId = $viewer->wingRestrictedCampusId();
         $campusId = $wingCampusId ?? (isset($params['campus_id']) && (int) $params['campus_id'] > 0 ? (int) $params['campus_id'] : null);
         $facultyId = isset($params['faculty_id']) && (int) $params['faculty_id'] > 0 ? (int) $params['faculty_id'] : null;
-        if (! self::canAssignOrManage($viewer) && ! $viewer->hasPermission('reports_all_faculty')) {
+        if (! self::canAssignOrManage($viewer) && ! self::canApproveAndFinalize($viewer) && ! $viewer->hasPermission('reports_all_faculty')) {
             $facultyId = $viewer->faculty?->id ?? -1;
         }
 
@@ -837,15 +878,18 @@ final class QuestionPaperTaskService
         array $changes,
         User $actor,
         string $targetUrl,
+        bool $includeQaManagers = true,
     ): void {
         $recipients = User::query()
             ->where('is_active', true)
             ->where('id', '!=', $excludeUserId)
-            ->where(function ($q): void {
+            ->where(function ($q) use ($includeQaManagers): void {
                 $q->where('role', UserRole::ADMIN_HEAD->value)
                     ->orWhere('role', UserRole::ACADEMIC_HEAD->value)
-                    ->orWhere('role', UserRole::QA_MANAGER->value)
                     ->orWhere('is_super_admin', true);
+                if ($includeQaManagers) {
+                    $q->orWhere('role', UserRole::QA_MANAGER->value);
+                }
             })
             ->get()
             ->filter(function (User $u) use ($campusId): bool {

@@ -20,7 +20,6 @@ import {
   Search,
   Send,
   ShieldCheck,
-  UserCircle,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -89,7 +88,11 @@ function statusChipClasses(eff: string): string {
 export default function QaManagerPage() {
   const { user, loading } = useAuthGuard({ permissions: ["qa_paper_manager"] });
   const restrictedCampusId = user?.wing_restricted_campus_id ?? null;
-  const canDispatchNotices = userHasPermission(user, "notices_dispatch");
+  const isQaRoleOnly = Boolean(
+    user && user.role === "QA_MANAGER" && !user.is_super_admin
+  );
+  const canDispatchNotices =
+    !isQaRoleOnly && userHasPermission(user, "notices_dispatch");
 
   const [activeTab, setActiveTab] = useState<QaTabId>("approval_queue");
   const [meta, setMeta] = useState<BootstrapData | null>(null);
@@ -109,6 +112,8 @@ export default function QaManagerPage() {
   });
   const [reportData, setReportData] = useState<QuestionPaperReportData | null>(null);
   const [canApproveQa, setCanApproveQa] = useState(true);
+  const [canManagePapers, setCanManagePapers] = useState(false);
+  const [canLogCorrections, setCanLogCorrections] = useState(true);
 
   const [campusFilter, setCampusFilter] = useState<string>("");
   const [examTypeFilter, setExamTypeFilter] = useState<string>("ALL");
@@ -174,12 +179,20 @@ export default function QaManagerPage() {
           tasks: QuestionPaperTaskItem[];
           summary: QuestionPaperSummary;
           can_approve_qa?: boolean;
+          can_manage?: boolean;
+          can_log_corrections?: boolean;
         };
       }>(`/question-papers${qs.toString() ? `?${qs.toString()}` : ""}`);
       setTasks(res.data?.tasks || []);
       if (res.data?.summary) setSummary(res.data.summary);
       if (typeof res.data?.can_approve_qa === "boolean") {
         setCanApproveQa(res.data.can_approve_qa);
+      }
+      if (typeof res.data?.can_manage === "boolean") {
+        setCanManagePapers(res.data.can_manage);
+      }
+      if (typeof res.data?.can_log_corrections === "boolean") {
+        setCanLogCorrections(res.data.can_log_corrections);
       }
     } catch (err) {
       setBanner({
@@ -456,16 +469,27 @@ export default function QaManagerPage() {
     setActionBusy(true);
     setBanner(null);
     try {
-      const res = await apiRequest<{ message?: string }>(`/question-papers/${t.id}/corrections`, {
-        method: "POST",
-        body: JSON.stringify({
-          correction_count: Math.max(1, Number(corrCount) || 1),
-          correction_note: corrNote.trim(),
-        }),
-      });
+      const res = await apiRequest<{ message?: string; data?: QuestionPaperTaskItem }>(
+        `/question-papers/${t.id}/corrections`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            correction_count: Math.max(1, Number(corrCount) || 1),
+            correction_note: corrNote.trim(),
+          }),
+        }
+      );
       setCorrOpen(false);
-      setBanner({ type: "ok", text: res.message || "Corrections logged." });
+      setBanner({
+        type: "ok",
+        text: canDispatchNotices
+          ? "Corrections saved — Notice Studio opened prefilled. Review and click Send."
+          : res.message || "Corrections logged — Academic Head alerted to issue the notice.",
+      });
       await loadTasks();
+      if (canDispatchNotices && res.data) {
+        openCorrectionNoticeStudio(res.data);
+      }
     } catch (err) {
       setBanner({
         type: "err",
@@ -535,6 +559,10 @@ export default function QaManagerPage() {
       templateSlug: "pcp-question-paper-correction",
       batchLabel: t.batch_label || undefined,
       penaltyRuleCode: ruleCode,
+      paperTitle: t.title,
+      correctionCount: c,
+      correctionNote: t.correction_note || undefined,
+      alreadyLoggedPenaltyPoints: t.correction_penalty?.total_points ?? null,
     });
     setStudioOpen(true);
   }
@@ -568,7 +596,11 @@ export default function QaManagerPage() {
     <AppShell
       user={user}
       title="Q & A Manager — Question Paper Desk"
-      subtitle="Verify teacher submissions, approve & finalize papers, return revisions, and dispatch linked notices"
+      subtitle={
+        canManagePapers || canDispatchNotices
+          ? "Review teacher submissions, approve & finalize papers, return revisions, and manage linked Academic Head notices"
+          : "Review teacher-submitted papers, approve & finalize, return revisions, and flag errors for Academic Head"
+      }
       headerActions={
         <div className="flex items-center gap-1.5">
           <button
@@ -579,14 +611,16 @@ export default function QaManagerPage() {
             <Download className="w-3.5 h-3.5" />
             Export CSV
           </button>
-          <button
-            type="button"
-            onClick={openAssignDrawer}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-bold whitespace-nowrap btn-tactile"
-          >
-            <FilePlus2 className="w-3.5 h-3.5" />
-            Assign Paper
-          </button>
+          {canManagePapers && (
+            <button
+              type="button"
+              onClick={openAssignDrawer}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-bold whitespace-nowrap btn-tactile"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              Assign Paper
+            </button>
+          )}
         </div>
       }
     >
@@ -643,12 +677,16 @@ export default function QaManagerPage() {
             },
           ]}
           actions={[
-            {
-              label: "Assign Question Paper",
-              icon: <FilePlus2 className="w-3.5 h-3.5" />,
-              onClick: openAssignDrawer,
-              tone: "navy",
-            },
+            ...(canManagePapers
+              ? [
+                  {
+                    label: "Assign Question Paper",
+                    icon: <FilePlus2 className="w-3.5 h-3.5" />,
+                    onClick: openAssignDrawer,
+                    tone: "navy" as const,
+                  },
+                ]
+              : []),
             ...(canDispatchNotices
               ? [
                   {
@@ -661,18 +699,13 @@ export default function QaManagerPage() {
                     },
                     tone: "cobalt" as const,
                   },
+                  {
+                    label: "Notices Console",
+                    icon: <Send className="w-3.5 h-3.5" />,
+                    href: "/notices",
+                  },
                 ]
               : []),
-            {
-              label: "My Profile & Notices",
-              icon: <UserCircle className="w-3.5 h-3.5" />,
-              href: "/profile",
-            },
-            {
-              label: "Notices Console",
-              icon: <Send className="w-3.5 h-3.5" />,
-              href: "/notices",
-            },
           ]}
         />
 
@@ -798,13 +831,17 @@ export default function QaManagerPage() {
                 runs every 15 minutes and flags unsubmitted tasks past deadline, queues a{" "}
                 <code className="font-mono">PENDING_APPROVAL</code> fault entry (
                 <code className="font-mono">PAPER_DELAY</code> ≤24h /{" "}
-                <code className="font-mono">PAPER_DELAY_OVER_1D</code> &gt;24h), and alerts both
-                the Q &amp; A Manager and Academic Head. Formal Teacher Notices start when you click{" "}
-                <strong>Send Delay Notice</strong> on a task (or dispatch manually from{" "}
-                <Link href="/notices" className="text-[#3B4FBF] font-semibold underline">
-                  Notices &amp; PDF
-                </Link>
-                ).
+                <code className="font-mono">PAPER_DELAY_OVER_1D</code> &gt;24h), and alerts the
+                Academic Head. Formal Delay Notices are issued exclusively by Academic Head
+                {canDispatchNotices ? (
+                  <>
+                    {" "}via <strong>Send Delay Notice</strong> or{" "}
+                    <Link href="/notices" className="text-[#3B4FBF] font-semibold underline">
+                      Notices &amp; PDF
+                    </Link>
+                  </>
+                ) : null}
+                .
               </p>
             </div>
             <div className="card-clean rounded-xl p-4 bg-white space-y-2">
@@ -812,48 +849,44 @@ export default function QaManagerPage() {
                 2. Question Paper Correction Notice (Tiered)
               </div>
               <p className="text-slate-600 leading-relaxed">
-                Logging corrections via <strong>Return for Revision</strong> or{" "}
-                <strong>Log Corrections</strong> auto-links the PDF tiered rule (1→2, 2→3, 3→4,
-                4→5, 5+→10 pts). Clicking <strong>Send Correction Notice</strong> opens the Notice
-                Studio prefilled with the official template{" "}
+                When Q &amp; A Manager flags errors via <strong>Return for Revision</strong> or{" "}
+                <strong>Log Corrections</strong>, the system auto-links the tiered rule (1→2, 2→3,
+                3→4, 4→5, 5+→10 pts) and alerts Academic Head. Academic Head issues the formal
+                notice using template{" "}
                 <code className="font-mono text-[#3B4FBF]">pcp-question-paper-correction</code> (
-                <code className="font-mono">No./CORR./-WING/SEQ/</code>) and links the notice
-                directly to the paper task.
+                <code className="font-mono">No./CORR./-WING/SEQ/</code>).
               </p>
             </div>
             <div className="card-clean rounded-xl p-4 bg-white space-y-2">
               <div className="font-bold text-[#010440] text-sm">
-                3. Manual &amp; Penalty-Linked Notices
+                3. Approval &amp; Responsibility Split
               </div>
               <p className="text-slate-600 leading-relaxed">
-                Manual notices start from{" "}
-                <Link href="/notices" className="text-[#3B4FBF] font-semibold underline">
-                  /notices
-                </Link>{" "}
-                (and from the Teacher Daily Record drawer). Penalty-linked notices start when
-                Academic Head approves a fault entry in{" "}
-                <Link href="/governance" className="text-[#3B4FBF] font-semibold underline">
-                  /governance
-                </Link>{" "}
-                or clicks Generate Notice (with zero duplicate points).
+                Academic Head / Scheduler assigns question papers and deadlines. Teacher submits
+                the paper to Q &amp; A Manager. Q &amp; A Manager reviews, approves &amp; finalizes
+                (or returns for revision) and logs any error found — even after approval.
               </p>
             </div>
             <div className="card-clean rounded-xl p-4 bg-white space-y-2">
               <div className="font-bold text-[#010440] text-sm">
-                4. Staff Notices for Q &amp; A Manager
+                4. All Notices Issued via Academic Head
               </div>
               <p className="text-slate-600 leading-relaxed">
-                Super Admin and Academic Heads can issue official notices directly to Q &amp; A
-                Managers using prefix <code className="font-mono text-[#3B4FBF]">No./AHO-QA/</code>{" "}
-                and 3 built-in templates (Delayed Review, Post-Approval Error Audit, Overdue
-                Tracking). View received notices in{" "}
-                <Link
-                  href="/profile?tab=mine&section=notices"
-                  className="text-[#3B4FBF] font-semibold underline"
-                >
-                  My Profile → Notices
-                </Link>
-                .
+                Formal notices, penalties, and acknowledgements are controlled strictly by Academic
+                Head / Super Admin
+                {canDispatchNotices ? (
+                  <>
+                    {" "}in{" "}
+                    <Link href="/notices" className="text-[#3B4FBF] font-semibold underline">
+                      /notices
+                    </Link>{" "}
+                    and{" "}
+                    <Link href="/governance" className="text-[#3B4FBF] font-semibold underline">
+                      /governance
+                    </Link>
+                  </>
+                ) : null}
+                . Q &amp; A Manager does not issue or manage notices directly.
               </p>
             </div>
           </div>
@@ -1281,67 +1314,75 @@ export default function QaManagerPage() {
             )}
 
             {/* Utility Actions: Edit / Log Corrections / Notices / Archive */}
-            {selectedTask.status !== "CANCELLED" && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200">
-                {selectedTask.status === "ASSIGNED" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const t = selectedTask;
-                      setSelectedTaskId(null);
-                      openEditDrawer(t);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 font-semibold text-[#010440]"
-                  >
-                    <Pencil className="w-3 h-3" /> Edit Deadline
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setCorrOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold"
-                >
-                  <AlertTriangle className="w-3 h-3" /> Log Corrections
-                </button>
-                {canDispatchNotices &&
-                  (selectedTask.effective_status === "OVERDUE" ||
-                    selectedTask.effective_status === "SUBMITTED_LATE" ||
-                    selectedTask.late_by_minutes > 0) && (
+            {selectedTask.status !== "CANCELLED" &&
+              (canManagePapers || canLogCorrections || canDispatchNotices) && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200">
+                  {canManagePapers && selectedTask.status === "ASSIGNED" && (
                     <button
                       type="button"
-                      onClick={() => openDelayNoticeStudio(selectedTask)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold"
+                      onClick={() => {
+                        const t = selectedTask;
+                        setSelectedTaskId(null);
+                        openEditDrawer(t);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 font-semibold text-[#010440]"
                     >
-                      <FileText className="w-3 h-3" /> Send Delay Notice
+                      <Pencil className="w-3 h-3" /> Edit Deadline
                     </button>
                   )}
-                {canDispatchNotices && selectedTask.correction_count > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => openCorrectionNoticeStudio(selectedTask)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-bold"
-                  >
-                    <FileText className="w-3 h-3" /> Send Correction Notice
-                  </button>
-                )}
-                {selectedTask.status === "ASSIGNED" && (
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={() => void handleArchiveTask(selectedTask)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-500 font-semibold ml-auto"
-                  >
-                    <Archive className="w-3 h-3" /> Archive
-                  </button>
-                )}
-              </div>
-            )}
+                  {canLogCorrections && (
+                    <button
+                      type="button"
+                      onClick={() => setCorrOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold"
+                    >
+                      <AlertTriangle className="w-3 h-3" /> Log Corrections
+                    </button>
+                  )}
+                  {canDispatchNotices &&
+                    (selectedTask.effective_status === "OVERDUE" ||
+                      selectedTask.effective_status === "SUBMITTED_LATE" ||
+                      selectedTask.late_by_minutes > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => openDelayNoticeStudio(selectedTask)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold"
+                      >
+                        <FileText className="w-3 h-3" /> Send Delay Notice
+                      </button>
+                    )}
+                  {canDispatchNotices && selectedTask.correction_count > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openCorrectionNoticeStudio(selectedTask)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-bold"
+                    >
+                      <FileText className="w-3 h-3" /> Send Correction Notice
+                    </button>
+                  )}
+                  {canManagePapers && selectedTask.status === "ASSIGNED" && (
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void handleArchiveTask(selectedTask)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-rose-300 text-slate-500 font-semibold ml-auto"
+                    >
+                      <Archive className="w-3 h-3" /> Archive
+                    </button>
+                  )}
+                </div>
+              )}
 
-            {corrOpen && (
+            {canLogCorrections && corrOpen && (
               <form
                 onSubmit={(e) => void handleSaveCorrection(e, selectedTask)}
                 className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-2"
               >
+                {!canDispatchNotices && (
+                  <div className="text-[11px] font-medium text-rose-900 bg-white/80 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                    Saving notifies Academic Head to review and issue the formal Correction Notice.
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                   <label className="block space-y-0.5">
                     <span className="text-[10px] font-bold text-rose-900">
@@ -1412,15 +1453,21 @@ export default function QaManagerPage() {
                       {selectedTask.correction_penalty.status})
                     </span>
                   )}
-                  {selectedTask.linked_notice && (
-                    <Link
-                      href="/notices"
-                      className="px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold hover:underline"
-                    >
-                      Notice {selectedTask.linked_notice.reference_no || `#${selectedTask.linked_notice.id}`} ·{" "}
-                      {selectedTask.linked_notice.reply_status || "SENT"}
-                    </Link>
-                  )}
+                  {selectedTask.linked_notice &&
+                    (canDispatchNotices ? (
+                      <Link
+                        href="/notices"
+                        className="px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold hover:underline"
+                      >
+                        Notice {selectedTask.linked_notice.reference_no || `#${selectedTask.linked_notice.id}`} ·{" "}
+                        {selectedTask.linked_notice.reply_status || "SENT"}
+                      </Link>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold">
+                        Notice {selectedTask.linked_notice.reference_no || `#${selectedTask.linked_notice.id}`} ·{" "}
+                        {selectedTask.linked_notice.reply_status || "SENT"}
+                      </span>
+                    ))}
                 </div>
                 {selectedTask.correction_note && (
                   <p className="text-[11px] text-rose-900">{selectedTask.correction_note}</p>
@@ -1460,6 +1507,7 @@ export default function QaManagerPage() {
       </SideDrawer>
 
       {/* Assign / Edit Question Paper Drawer */}
+      {canManagePapers && (
       <SideDrawer
         open={formDrawerOpen}
         onClose={() => setFormDrawerOpen(false)}
@@ -1618,6 +1666,7 @@ export default function QaManagerPage() {
           </div>
         </form>
       </SideDrawer>
+      )}
 
       {/* Inline Notice Studio Drawer for Question Paper Delay / Correction Notices */}
       {canDispatchNotices && studioOpen && (

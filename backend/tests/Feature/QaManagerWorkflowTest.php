@@ -30,6 +30,8 @@ final class QaManagerWorkflowTest extends TestCase
 
     private User $superAdmin;
 
+    private User $ahParc;
+
     private User $qaParc;
 
     private User $qaPirc;
@@ -65,6 +67,7 @@ final class QaManagerWorkflowTest extends TestCase
             'is_active' => true,
         ])->save();
 
+        $this->ahParc = $this->makeUser('PARC Academic Head', 'ah.parc.qa@pcp.local', UserRole::ACADEMIC_HEAD, $this->parc->id, 'WING_SCOPED');
         $this->qaParc = $this->makeUser('PARC QA Manager', 'qa.parc@pcp.local', UserRole::QA_MANAGER, $this->parc->id, 'WING_SCOPED');
         $this->qaPirc = $this->makeUser('PIRC QA Manager', 'qa.pirc@pcp.local', UserRole::QA_MANAGER, $this->pirc->id, 'WING_SCOPED');
         $this->qaGlobal = $this->makeUser('Global QA Manager', 'qa.global@pcp.local', UserRole::QA_MANAGER, null, 'GLOBAL');
@@ -134,14 +137,49 @@ final class QaManagerWorkflowTest extends TestCase
             ->assertJsonPath('data.profile.department', 'Question Paper & Q & A')
             ->assertJsonPath('data.profile.stats.qa_total_managed', 0);
 
-        // 2. Wing-scoped QA Manager cannot assign to another wing faculty
+        // 2. QA Manager is strictly read/review/approve/error-flag only: CANNOT assign papers or access/send notices
+        $this->assertNotContains('notices_dispatch', $this->qaParc->resolvedPermissions());
+        $this->assertNotContains('notices_self', $this->qaParc->resolvedPermissions());
+
+        $this->postJson('/api/v1/question-papers', [
+            'faculty_id' => $this->facParc->id,
+            'title' => 'Forbidden QA Assign',
+            'due_at' => '2027-01-03T18:00',
+        ])->assertForbidden();
+
+        $this->getJson('/api/v1/admin/notices')->assertForbidden();
+        $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc->id,
+            'notice_date' => '2027-01-02',
+            'category' => 'COMPLAINT',
+            'severity' => 'WARNING',
+            'title' => 'Forbidden QA Notice',
+            'body_html' => '<p>Blocked.</p>',
+        ])->assertForbidden();
+        $this->postJson('/api/v1/admin/staff-notices', [
+            'recipient_user_id' => $this->qaPirc->id,
+            'title' => 'Forbidden QA Staff Notice',
+            'body_html' => '<p>Blocked.</p>',
+        ])->assertForbidden();
+
+        // Even if stale DB permissions include notices_dispatch/notices_self, QA_MANAGER role strips them automatically.
+        $this->qaParc->forceFill([
+            'permissions' => ['qa_paper_manager', 'notices_dispatch', 'notices_self', 'reports_all_faculty'],
+        ])->save();
+        $this->assertNotContains('notices_dispatch', $this->qaParc->fresh()->resolvedPermissions());
+        $this->assertNotContains('notices_self', $this->qaParc->fresh()->resolvedPermissions());
+        Sanctum::actingAs($this->qaParc->fresh());
+        $this->getJson('/api/v1/admin/notices')->assertForbidden();
+        $this->qaParc->forceFill(['permissions' => null])->save();
+
+        // 3. Academic Head assigns paper to PARC teacher (and wing-scoped AH cannot assign across wings)
+        Sanctum::actingAs($this->ahParc);
         $this->postJson('/api/v1/question-papers', [
             'faculty_id' => $this->facPirc->id,
             'title' => 'Forbidden PIRC Paper',
             'due_at' => '2027-01-03T18:00',
         ])->assertForbidden();
 
-        // 3. QA Manager assigns paper to PARC teacher
         $createRes = $this->postJson('/api/v1/question-papers', [
             'faculty_id' => $this->facParc->id,
             'title' => 'NEET Minor Test-12 Physics',
@@ -153,6 +191,23 @@ final class QaManagerWorkflowTest extends TestCase
             ->assertJsonPath('data.qa_review_status', 'PENDING_SUBMISSION')
             ->assertJsonPath('data.is_final', false);
         $taskId = (int) $createRes->json('data.id');
+
+        // QA Manager also CANNOT edit deadline, cancel/archive, or submit on teacher's behalf
+        Sanctum::actingAs($this->qaParc);
+        $this->putJson("/api/v1/question-papers/{$taskId}", [
+            'title' => 'Blocked Edit',
+        ])->assertForbidden();
+        $this->postJson("/api/v1/question-papers/{$taskId}/cancel")->assertForbidden();
+        $this->postJson("/api/v1/question-papers/{$taskId}/submit", [
+            'submission_note' => 'Blocked Submit',
+        ])->assertForbidden();
+
+        // Index exposes exact capability flags for the UI
+        $this->getJson('/api/v1/question-papers')
+            ->assertOk()
+            ->assertJsonPath('data.can_approve_qa', true)
+            ->assertJsonPath('data.can_manage', false)
+            ->assertJsonPath('data.can_log_corrections', true);
 
         // 4. Cannot approve before teacher submits
         $this->postJson("/api/v1/question-papers/{$taskId}/approve")
@@ -277,9 +332,43 @@ final class QaManagerWorkflowTest extends TestCase
             'qa_review_note' => 'Re-open attempt',
         ])->assertStatus(422);
 
-        // 10. QA Manager can issue linked Correction Notice to teacher (uses pcp-question-paper-correction)
+        // 10. QA Manager can log post-approval corrections, which alerts Academic Head (NOT QA Manager) to issue the formal notice
+        $this->postJson("/api/v1/question-papers/{$taskId}/corrections", [
+            'correction_count' => 2,
+            'correction_note' => 'Post-approval typo noticed in Q.12 & Q.34 during print proof.',
+        ])->assertOk()
+            ->assertJsonPath('data.correction_count', 2);
+
+        $this->assertTrue(
+            NotificationLog::query()
+                ->where('user_id', $this->ahParc->id)
+                ->where('event_type', 'PAPER_CORRECTION_NOTICE_NEEDED')
+                ->exists()
+        );
+        $this->assertFalse(
+            NotificationLog::query()
+                ->where('user_id', $this->qaParc->id)
+                ->where('event_type', 'PAPER_CORRECTION_NOTICE_NEEDED')
+                ->exists()
+        );
+
+        // QA Manager CANNOT issue the notice directly
         app(NoticeTemplateService::class)->ensureSystemTemplates();
         $corrTpl = NoticeTemplate::query()->where('slug', 'pcp-question-paper-correction')->firstOrFail();
+        $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc->id,
+            'question_paper_task_id' => $taskId,
+            'template_id' => $corrTpl->id,
+            'notice_date' => '2027-01-02',
+            'category' => 'COMPLAINT',
+            'severity' => 'WARNING',
+            'title' => 'Correction in question paper',
+            'body_html' => '<p>2 corrections found during Q &amp; A review.</p>',
+            'apply_fault_points' => false,
+        ])->assertForbidden();
+
+        // Academic Head issues the linked Correction Notice to the teacher
+        Sanctum::actingAs($this->ahParc);
         $noticeRes = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facParc->id,
             'question_paper_task_id' => $taskId,
@@ -292,6 +381,14 @@ final class QaManagerWorkflowTest extends TestCase
             'apply_fault_points' => false,
         ])->assertCreated();
         $this->assertSame((int) $noticeRes->json('data.id'), QuestionPaperTask::query()->findOrFail($taskId)->linked_notice_id);
+
+        // QA Manager can still view summary report & export CSV
+        Sanctum::actingAs($this->qaParc);
+        $this->getJson('/api/v1/question-papers/report?date_from=2027-01-01&date_to=2027-01-31')
+            ->assertOk()
+            ->assertJsonPath('data.summary.approved_final', 1);
+        $this->get('/api/v1/question-papers/export-csv?date_from=2027-01-01&date_to=2027-01-31')
+            ->assertOk();
 
         // 11. Super Admin can create & send official Staff Notice to QA_MANAGER (No./AHO-QA/)
         Sanctum::actingAs($this->superAdmin);

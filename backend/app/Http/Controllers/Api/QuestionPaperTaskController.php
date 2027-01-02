@@ -126,6 +126,7 @@ final class QuestionPaperTaskController extends Controller
                 'summary' => $summary,
                 'can_approve_qa' => QuestionPaperTaskService::canApproveAndFinalize($user),
                 'can_manage' => QuestionPaperTaskService::canAssignOrManage($user),
+                'can_log_corrections' => QuestionPaperTaskService::canLogCorrections($user),
             ],
         ]);
     }
@@ -629,7 +630,7 @@ final class QuestionPaperTaskController extends Controller
     public function recordCorrection(Request $request, QuestionPaperTask $task): JsonResponse
     {
         $user = $request->user();
-        if (! QuestionPaperTaskService::canAssignOrManage($user)) {
+        if (! QuestionPaperTaskService::canLogCorrections($user)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
         $wingCampusId = $user->wingRestrictedCampusId();
