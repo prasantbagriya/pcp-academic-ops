@@ -291,9 +291,7 @@ final class AnalyticsController extends Controller
             if ($state['cleared_before_id'] > 0) {
                 $logQuery->where('id', '>', $state['cleared_before_id']);
             }
-            if ($state['dismissed_ids'] !== []) {
-                $logQuery->whereNotIn('id', $state['dismissed_ids']);
-            }
+            $this->applyNotDismissedFilter($logQuery, $user, $state['has_dismissal_table']);
         }
 
         $statusDate = $date ?? now('Asia/Kolkata')->toDateString();
@@ -405,9 +403,6 @@ final class AnalyticsController extends Controller
                         'notification_log_id' => $nid,
                         'created_at' => now(),
                     ]);
-                    if (! in_array($nid, $state['dismissed_ids'], true)) {
-                        $state['dismissed_ids'][] = $nid;
-                    }
                 }
             }
         }
@@ -446,7 +441,7 @@ final class AnalyticsController extends Controller
             if ($user->isTeacher()) {
                 $logQuery->where(function ($q) use ($tomorrowIst): void {
                     $q->whereNull('schedule_date')
-                        ->orWhereDate('schedule_date', '<=', $tomorrowIst);
+                        ->orWhere(fn ($sq) => DateFilter::lte($sq, 'schedule_date', $tomorrowIst));
                 });
             }
         } elseif (($user->isFloorIncharge() || $user->isBuildingIncharge()) && ! $user->hasPermission('audit_alerts')) {
@@ -463,7 +458,7 @@ final class AnalyticsController extends Controller
     }
 
     /**
-     * @return array{has_state_columns: bool, has_dismissal_table: bool, seen_before_id: int, cleared_before_id: int, dismissed_ids: list<int>}
+     * @return array{has_state_columns: bool, has_dismissal_table: bool, seen_before_id: int, cleared_before_id: int}
      */
     private function resolveUserNotificationState(User $user): array
     {
@@ -475,25 +470,34 @@ final class AnalyticsController extends Controller
         $seenBeforeId = $hasStateCols
             ? max($clearedBeforeId, (int) ($user->notifications_seen_before_id ?? 0))
             : 0;
-        $dismissedIds = $hasDismissTable
-            ? DB::table('notification_dismissals')
-                ->where('user_id', $user->id)
-                ->pluck('notification_log_id')
-                ->map(static fn ($id): int => (int) $id)
-                ->all()
-            : [];
 
         return [
             'has_state_columns' => $hasStateCols,
             'has_dismissal_table' => $hasDismissTable,
             'seen_before_id' => $seenBeforeId,
             'cleared_before_id' => $clearedBeforeId,
-            'dismissed_ids' => $dismissedIds,
         ];
     }
 
     /**
-     * @param  array{seen_before_id: int, cleared_before_id: int, dismissed_ids: list<int>}  $state
+     * @param  Builder<NotificationLog>  $query
+     */
+    private function applyNotDismissedFilter(Builder $query, User $user, bool $hasDismissalTable): void
+    {
+        if (! $hasDismissalTable) {
+            return;
+        }
+
+        $query->whereNotExists(function ($sub) use ($user): void {
+            $sub->select(DB::raw(1))
+                ->from('notification_dismissals')
+                ->whereColumn('notification_dismissals.notification_log_id', 'notification_logs.id')
+                ->where('notification_dismissals.user_id', $user->id);
+        });
+    }
+
+    /**
+     * @param  array{has_dismissal_table: bool, seen_before_id: int, cleared_before_id: int}  $state
      */
     private function countUnreadNotifications(User $user, array $state): int
     {
@@ -502,9 +506,7 @@ final class AnalyticsController extends Controller
         if ($floorId > 0) {
             $q->where('id', '>', $floorId);
         }
-        if ($state['dismissed_ids'] !== []) {
-            $q->whereNotIn('id', $state['dismissed_ids']);
-        }
+        $this->applyNotDismissedFilter($q, $user, $state['has_dismissal_table']);
 
         return $q->count();
     }
@@ -586,9 +588,21 @@ final class AnalyticsController extends Controller
         $effectiveCampusId = ($requestedCampusId !== null && $requestedCampusId > 0)
             ? $requestedCampusId
             : ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null);
+        $effectiveCampusIds = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? [$requestedCampusId]
+            : $wingCampusIds;
         $facultyFilterId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
         $buildingFilterId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
         $buildingInchargeUserId = $request->filled('building_incharge_user_id') ? (int) $request->query('building_incharge_user_id') : null;
+        if ($wingCampusIds !== null && $buildingInchargeUserId !== null) {
+            $biUser = User::query()->with(['assignedBuildings', 'assignedRooms'])->find($buildingInchargeUserId);
+            if ($biUser !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $biUser->isVisibleInCampus($cid))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: selected Building Incharge is outside your assigned wing(s).',
+                ], 403);
+            }
+        }
         if ($wingCampusIds !== null && $buildingFilterId !== null) {
             $bldCampusId = Building::query()->whereKey($buildingFilterId)->value('campus_id');
             if ($bldCampusId !== null && ! in_array((int) $bldCampusId, $wingCampusIds, true)) {
@@ -640,21 +654,12 @@ final class AnalyticsController extends Controller
         ]);
 
         $analytics = $from === $to
-            ? $this->dutyService->buildDailyAnalytics($to, $effectiveCampusId, $facultyFilterId)
+            ? $this->dutyService->buildDailyAnalytics($to, $effectiveCampusIds, $facultyFilterId)
             : null;
         $dailyByFac = $analytics !== null
             ? collect($analytics['faculty_audits'])->keyBy('faculty_id')
             : collect();
-
-        $tasksQuery = FacultyDprTask::query()
-            ->with(['faculty', 'campus', 'creditCampus', 'building', 'room'])
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
-            ->when($facultyFilterId !== null, fn ($q) => $q->where('faculty_id', $facultyFilterId))
-            ->orderBy('schedule_date')
-            ->orderBy('campus_id')
-            ->orderBy('start_time');
-        $tasks = DateFilter::range($tasksQuery, 'schedule_date', $from, $to)->get();
+        unset($analytics);
 
         $sanitizeFormula = static function (mixed $v): mixed {
             if (! is_string($v)) {
@@ -698,6 +703,17 @@ final class AnalyticsController extends Controller
             ]], null, "A{$r}");
             $r++;
         }
+        unset($overview, $dailyByFac);
+
+        $tasksQuery = FacultyDprTask::query()
+            ->with(['faculty:id,faculty_code,name', 'campus:id,code', 'creditCampus:id,code', 'building:id,code', 'room:id,room_no'])
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effectiveCampusIds))
+            ->when($facultyFilterId !== null, fn ($q) => $q->where('faculty_id', $facultyFilterId))
+            ->orderBy('schedule_date')
+            ->orderBy('campus_id')
+            ->orderBy('start_time');
+        $tasks = DateFilter::range($tasksQuery, 'schedule_date', $from, $to)->get();
 
         $sheet2 = $spreadsheet->createSheet();
         $sheet2->setTitle('ALL_TASKS');
@@ -715,7 +731,7 @@ final class AnalyticsController extends Controller
                 $sanitizeFormula($t->creditCampus?->code),
                 $sanitizeFormula($t->building?->code),
                 $sanitizeFormula($t->room?->room_no),
-                $t->task_type,
+                $sanitizeFormula($t->task_type),
                 substr((string) $t->start_time, 0, 5),
                 substr((string) $t->end_time, 0, 5),
                 CrossWingBreakAnalysisService::taskDurationMinutes($t),
@@ -728,6 +744,7 @@ final class AnalyticsController extends Controller
             ]], null, "A{$r}");
             $r++;
         }
+        unset($tasks);
 
         $oversight = $this->floorReportService->buildWeeklyReport(
             viewer: $user,
@@ -826,6 +843,8 @@ final class AnalyticsController extends Controller
                 $r++;
             }
         }
+
+        unset($oversight);
 
         $rangeTag = $from !== $to ? "{$from}_to_{$to}" : $to;
 

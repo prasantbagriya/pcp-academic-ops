@@ -81,6 +81,8 @@ final class MetaController extends Controller
             ->where('is_active', true)
             ->whereIn('role', [UserRole::ACADEMIC_HEAD->value, UserRole::ADMIN_HEAD->value, UserRole::SCHEDULER->value])
             ->whereNotNull('campus_id')
+            ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
+            ->when($allowedMetaCampusIds === null && $visibleCampusIds !== [], fn ($q) => $q->whereIn('campus_id', $visibleCampusIds))
             ->orderBy('id')
             ->get(['id', 'name', 'phone', 'email', 'role', 'campus_id']);
 

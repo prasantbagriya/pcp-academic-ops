@@ -687,13 +687,6 @@ final class FloorMonitoringController extends Controller
                 'message' => 'Cannot mark waiting state on a cancelled or lunch break slot.',
             ], 422);
         }
-        if ($task->status === ScheduleStatus::CANCELLED) {
-            return response()->json([
-                'success' => false,
-                'code' => 'READ_ONLY_ADMIN_STATUS',
-                'message' => 'This slot was cancelled by Admin/Academic Head and is read-only.',
-            ], 422);
-        }
         if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
             return response()->json([
                 'success' => false,
@@ -1665,12 +1658,12 @@ final class FloorMonitoringController extends Controller
             }
         }
 
-        $warnHoliday = app(AcademicCalendarService::class)->activeDayOnDate($warnDate, $warnCampusId ? (int) $warnCampusId : null);
+        $warnHoliday = app(AcademicCalendarService::class)->activeDayOnDate($warningDateStr, $warnCampusId ? (int) $warnCampusId : null);
         if ($warnHoliday !== null && $warnHoliday->blocksOperations()) {
             return response()->json([
                 'success' => false,
                 'code' => 'HOLIDAY_LOCKED',
-                'message' => "{$warnDate} is marked as {$warnHoliday->day_type} ({$warnHoliday->title}). Floor warnings are paused during this holiday.",
+                'message' => "{$warningDateStr} is marked as {$warnHoliday->day_type} ({$warnHoliday->title}). Floor warnings are paused during this holiday.",
             ], 422);
         }
 

@@ -396,6 +396,10 @@ export function ReportsWorkspace({
   );
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("monthly");
   const defaultFacultyPickedRef = useRef(false);
+  const reportReqSeqRef = useRef(0);
+  const oversightReqSeqRef = useRef(0);
+  const reportAbortRef = useRef<AbortController | null>(null);
+  const oversightAbortRef = useRef<AbortController | null>(null);
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
 
@@ -443,6 +447,10 @@ export function ReportsWorkspace({
       setLoading(false);
       return;
     }
+    const reqSeq = ++reportReqSeqRef.current;
+    reportAbortRef.current?.abort();
+    const controller = new AbortController();
+    reportAbortRef.current = controller;
     setLoading(true);
     setError(null);
     try {
@@ -458,8 +466,10 @@ export function ReportsWorkspace({
       if (dateTo) qs.set("date_to", dateTo);
 
       const res = await apiRequest<{ success: boolean; data: ReportsOverviewData }>(
-        `/reports/overview?${qs.toString()}`
+        `/reports/overview?${qs.toString()}`,
+        { signal: controller.signal }
       );
+      if (reqSeq !== reportReqSeqRef.current) return;
       setData(res.data);
 
       if (!defaultFacultyPickedRef.current && res.data.faculty_options?.[0]) {
@@ -468,9 +478,12 @@ export function ReportsWorkspace({
         setSelectedFacultyId((prev) => prev || String(rsz?.id || res.data.faculty_options[0].id));
       }
     } catch (err) {
+      if (reqSeq !== reportReqSeqRef.current || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Failed to load report analytics.");
     } finally {
-      setLoading(false);
+      if (reqSeq === reportReqSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [isPureOversightMode, canAllFaculty, forcedFacultyId, scope, effectiveFacultyId, campusId, dateFrom, dateTo]);
 
@@ -481,11 +494,16 @@ export function ReportsWorkspace({
     });
     return () => {
       cancelled = true;
+      reportAbortRef.current?.abort();
     };
   }, [loadReport]);
 
   const loadFloorOversight = useCallback(async () => {
     if (!canFloorBuilding) return;
+    const reqSeq = ++oversightReqSeqRef.current;
+    oversightAbortRef.current?.abort();
+    const controller = new AbortController();
+    oversightAbortRef.current = controller;
     setFloorOversightLoading(true);
     try {
       const qs = new URLSearchParams();
@@ -498,12 +516,18 @@ export function ReportsWorkspace({
       const res = await apiRequest<{
         success: boolean;
         data: FloorBuildingOversightPayload;
-      }>(`/reports/floor-building?${qs.toString()}`);
+      }>(`/reports/floor-building?${qs.toString()}`, {
+        signal: controller.signal,
+      });
+      if (reqSeq !== oversightReqSeqRef.current) return;
       setFloorOversight(res.data);
     } catch (err) {
+      if (reqSeq !== oversightReqSeqRef.current || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Failed to load floor & building report.");
     } finally {
-      setFloorOversightLoading(false);
+      if (reqSeq === oversightReqSeqRef.current) {
+        setFloorOversightLoading(false);
+      }
     }
   }, [canFloorBuilding, dateFrom, dateTo, campusId, oversightBuildingId, oversightFloorUserId, oversightBiUserId]);
 
@@ -516,6 +540,7 @@ export function ReportsWorkspace({
     });
     return () => {
       cancelled = true;
+      oversightAbortRef.current?.abort();
     };
   }, [canFloorBuilding, activeTab, isPureOversightMode, loadFloorOversight]);
 

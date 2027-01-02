@@ -181,7 +181,11 @@ export function useAuthGuard(
         const fresh = res.data.user;
         const freshJson = JSON.stringify(fresh);
         if (freshJson !== cachedJson) {
-          window.localStorage.setItem("pcp_ops_user", freshJson);
+          try {
+            window.localStorage.setItem("pcp_ops_user", freshJson);
+          } catch {
+            // ignore storage quota/privacy-mode errors
+          }
         }
         if (!isAuthorizedUser(fresh, allowedSet, permSet, superAdminOnly)) {
           navigateClientHref(defaultRouteForUser(fresh), router);

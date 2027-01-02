@@ -324,43 +324,95 @@ final class SupportAnalyticsService
         $loginEventsTotalInRange = 0;
 
         if ($userIds !== [] && $hasLoginEventsTable) {
-            $eventRows = DB::table('user_login_events')
+            // SQL aggregate for range metrics (avoids 15k row cap & silent truncation; DateFilter handles SQLite date format)
+            $rangeAggsQuery = UserLoginEvent::query()
                 ->whereIn('user_id', $userIds)
-                ->select(['user_id', 'login_date_ist', 'logged_in_at', 'device_type', 'device_label'])
-                ->orderByDesc('logged_in_at')
-                ->limit(15000)
-                ->get();
+                ->selectRaw('user_id, login_date_ist, device_type, COUNT(*) as cnt')
+                ->groupBy('user_id', 'login_date_ist', 'device_type');
+            \App\Support\DateFilter::range($rangeAggsQuery, 'login_date_ist', $f['date_from'], $f['date_to']);
+            $rangeAggs = $rangeAggsQuery->toBase()->get();
 
-            foreach ($eventRows as $er) {
-                $uid = (int) $er->user_id;
-                $loginDate = substr((string) $er->login_date_ist, 0, 10);
-                $loggedAt = $er->logged_in_at ? Carbon::parse($er->logged_in_at) : null;
+            foreach ($rangeAggs as $ra) {
+                $uid = (int) $ra->user_id;
+                $loginDate = substr((string) $ra->login_date_ist, 0, 10);
+                $devType = (string) ($ra->device_type ?? 'DESKTOP_WEB');
+                $cnt = (int) ($ra->cnt ?? 0);
 
                 if (! isset($loginStatsByUser[$uid])) {
                     $loginStatsByUser[$uid] = [
-                        'last_login_at' => $loggedAt,
-                        'last_login_date' => $loginDate,
-                        'device_type' => (string) ($er->device_type ?? 'DESKTOP_WEB'),
-                        'device_label' => (string) ($er->device_label ?? ''),
+                        'last_login_at' => null,
+                        'last_login_date' => '',
+                        'device_type' => $devType,
+                        'device_label' => '',
                         'logins_in_range' => 0,
                         'days_in_range' => [],
                         'has_app_login' => false,
                     ];
                 }
-                if (in_array((string) $er->device_type, ['ANDROID_APP', 'IOS_APP'], true)) {
+                if (in_array($devType, ['ANDROID_APP', 'IOS_APP'], true)) {
                     $loginStatsByUser[$uid]['has_app_login'] = true;
                 }
-                if ($loginDate >= $f['date_from'] && $loginDate <= $f['date_to']) {
-                    $loginStatsByUser[$uid]['logins_in_range']++;
-                    $loginStatsByUser[$uid]['days_in_range'][$loginDate] = true;
-                    $loginEventsTotalInRange++;
-                    $dailyLoginCounts[$loginDate] = ($dailyLoginCounts[$loginDate] ?? 0) + 1;
-                    $dailyLoginUsers[$loginDate][$uid] = true;
-                    if (in_array((string) $er->device_type, ['ANDROID_APP', 'IOS_APP'], true)) {
-                        $dailyAppLogins[$loginDate] = ($dailyAppLogins[$loginDate] ?? 0) + 1;
+                $loginStatsByUser[$uid]['logins_in_range'] += $cnt;
+                $loginStatsByUser[$uid]['days_in_range'][$loginDate] = true;
+                $loginEventsTotalInRange += $cnt;
+                $dailyLoginCounts[$loginDate] = ($dailyLoginCounts[$loginDate] ?? 0) + $cnt;
+                $dailyLoginUsers[$loginDate][$uid] = true;
+                if (in_array($devType, ['ANDROID_APP', 'IOS_APP'], true)) {
+                    $dailyAppLogins[$loginDate] = ($dailyAppLogins[$loginDate] ?? 0) + $cnt;
+                } else {
+                    $dailyWebLogins[$loginDate] = ($dailyWebLogins[$loginDate] ?? 0) + $cnt;
+                }
+            }
+
+            // Latest login timestamp + device per user via grouped MAX(id) join
+            $latestLoginIds = DB::table('user_login_events')
+                ->whereIn('user_id', $userIds)
+                ->selectRaw('MAX(id) as max_id')
+                ->groupBy('user_id')
+                ->pluck('max_id')
+                ->all();
+            if ($latestLoginIds !== []) {
+                $latestRows = DB::table('user_login_events')
+                    ->whereIn('id', $latestLoginIds)
+                    ->select(['user_id', 'login_date_ist', 'logged_in_at', 'device_type', 'device_label'])
+                    ->get();
+                foreach ($latestRows as $er) {
+                    $uid = (int) $er->user_id;
+                    $loggedAt = $er->logged_in_at ? Carbon::parse($er->logged_in_at) : null;
+                    $devType = (string) ($er->device_type ?? 'DESKTOP_WEB');
+                    if (! isset($loginStatsByUser[$uid])) {
+                        $loginStatsByUser[$uid] = [
+                            'last_login_at' => $loggedAt,
+                            'last_login_date' => substr((string) $er->login_date_ist, 0, 10),
+                            'device_type' => $devType,
+                            'device_label' => (string) ($er->device_label ?? ''),
+                            'logins_in_range' => 0,
+                            'days_in_range' => [],
+                            'has_app_login' => in_array($devType, ['ANDROID_APP', 'IOS_APP'], true),
+                        ];
                     } else {
-                        $dailyWebLogins[$loginDate] = ($dailyWebLogins[$loginDate] ?? 0) + 1;
+                        $loginStatsByUser[$uid]['last_login_at'] = $loggedAt;
+                        $loginStatsByUser[$uid]['last_login_date'] = substr((string) $er->login_date_ist, 0, 10);
+                        $loginStatsByUser[$uid]['device_type'] = $devType;
+                        $loginStatsByUser[$uid]['device_label'] = (string) ($er->device_label ?? '');
+                        if (in_array($devType, ['ANDROID_APP', 'IOS_APP'], true)) {
+                            $loginStatsByUser[$uid]['has_app_login'] = true;
+                        }
                     }
+                }
+            }
+
+            // Capture app-login presence across full history via distinct SQL query
+            $appLoginUserIds = DB::table('user_login_events')
+                ->whereIn('user_id', $userIds)
+                ->whereIn('device_type', ['ANDROID_APP', 'IOS_APP'])
+                ->distinct()
+                ->pluck('user_id')
+                ->all();
+            foreach ($appLoginUserIds as $auid) {
+                $uid = (int) $auid;
+                if (isset($loginStatsByUser[$uid])) {
+                    $loginStatsByUser[$uid]['has_app_login'] = true;
                 }
             }
         }
@@ -394,13 +446,14 @@ final class SupportAnalyticsService
         $hasNotifTable = Schema::hasTable('notification_logs');
 
         if ($userIds !== [] && $hasNotifTable) {
-            $notifRows = DB::table('notification_logs')
+            // Stream notification logs via cursor to keep memory O(1) while preserving exact IST day bucketing.
+            $notifCursor = DB::table('notification_logs')
                 ->whereIn('user_id', $userIds)
                 ->whereBetween('created_at', [$rangeStartStorage, $rangeEndStorage])
                 ->select(['user_id', 'channel', 'event_type', 'status', 'sent_at', 'created_at'])
-                ->get();
+                ->cursor();
 
-            foreach ($notifRows as $nr) {
+            foreach ($notifCursor as $nr) {
                 $uid = (int) $nr->user_id;
                 $chan = strtoupper(trim((string) ($nr->channel ?? 'UNKNOWN')));
                 $stat = strtoupper(trim((string) ($nr->status ?? 'QUEUED')));

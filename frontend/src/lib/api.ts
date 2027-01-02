@@ -172,8 +172,12 @@ export function getStoredUser(): AuthUser | null {
 
 export function setAuthSession(user: AuthUser): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
-  window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  try {
+    window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+    window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    // ignore storage quota/privacy-mode errors
+  }
   window.dispatchEvent(new CustomEvent("pcp:user-updated", { detail: user }));
 }
 
@@ -181,16 +185,24 @@ export function updateStoredUser(partialOrFull: AuthUser | Partial<AuthUser>): v
   if (typeof window === "undefined") return;
   const current = getStoredUser();
   const next = (current ? { ...current, ...partialOrFull } : partialOrFull) as AuthUser;
-  window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(next));
+  try {
+    window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota/privacy-mode errors
+  }
   window.dispatchEvent(new CustomEvent("pcp:user-updated", { detail: next }));
 }
 
 export function clearAuthSession(): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
-  window.localStorage.removeItem(USER_STORAGE_KEY);
-  window.localStorage.removeItem("pcp_mobile_bio_lock_enabled");
-  window.localStorage.removeItem("pcp_mobile_bio_lock_user_id");
+  try {
+    window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(USER_STORAGE_KEY);
+    window.localStorage.removeItem("pcp_mobile_bio_lock_enabled");
+    window.localStorage.removeItem("pcp_mobile_bio_lock_user_id");
+  } catch {
+    // ignore storage errors
+  }
   try {
     window.sessionStorage.removeItem("pcp_mobile_bio_unlocked_user_id");
     window.sessionStorage.removeItem("pcp_offer_bio_lock");
@@ -294,15 +306,26 @@ export async function apiRequest<T>(
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 25000;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const callerSignal = options.signal;
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort(callerSignal.reason);
+    } else {
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
   const {
     isFormData: _isFormData,
     timeoutMs: _timeoutMs,
     skipAuthRedirect,
     skipBugReport,
+    signal: _callerSignal,
     ...fetchOptions
   } = options;
   void _isFormData;
   void _timeoutMs;
+  void _callerSignal;
 
   let res: Response;
   try {
@@ -310,7 +333,7 @@ export async function apiRequest<T>(
       ...fetchOptions,
       credentials: "include",
       headers: buildHeaders(),
-      signal: options.signal ?? controller.signal,
+      signal: controller.signal,
     });
     if (res.status === 419 && mutating) {
       await ensureCsrfCookie(true);
@@ -318,11 +341,15 @@ export async function apiRequest<T>(
         ...fetchOptions,
         credentials: "include",
         headers: buildHeaders(),
-        signal: options.signal ?? controller.signal,
+        signal: controller.signal,
       });
     }
   } catch (err) {
+    const isCallerAbort = Boolean(callerSignal?.aborted);
     const isAbort = err instanceof DOMException && err.name === "AbortError";
+    if (isCallerAbort) {
+      throw err;
+    }
     const safePath = path.split(/[?#]/, 1)[0] || path;
     if (!skipBugReport && !safePath.startsWith("/support-desk")) {
       reportRuntimeBug({
@@ -334,6 +361,9 @@ export async function apiRequest<T>(
     throw isAbort ? new Error("Request timed out. Please check your connection and try again.") : err;
   } finally {
     clearTimeout(timeoutId);
+    if (callerSignal) {
+      callerSignal.removeEventListener("abort", onCallerAbort);
+    }
   }
 
   const json = await res.json().catch(() => ({}));

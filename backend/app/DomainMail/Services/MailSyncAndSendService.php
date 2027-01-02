@@ -85,9 +85,10 @@ final class MailSyncAndSendService
             $uids = $imap->searchUids('ALL');
             if ($uids !== []) {
                 $recentUids = array_slice($uids, -$batchLimit);
+                $recentUidKeys = array_map(static fn (int $uid): string => "INBOX:{$uid}", $recentUids);
                 $existingUids = MailMessage::query()
                     ->where('mailbox_id', $mailbox->id)
-                    ->whereNotNull('remote_uid')
+                    ->whereIn('remote_uid', $recentUidKeys)
                     ->pluck('remote_uid')
                     ->map(static fn ($v): string => (string) $v)
                     ->all();

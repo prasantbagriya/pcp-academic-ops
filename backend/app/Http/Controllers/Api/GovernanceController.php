@@ -2727,8 +2727,22 @@ final class GovernanceController extends Controller
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
         $campusIdsFilter = ($requestedCampusId !== null && $requestedCampusId > 0) ? [$requestedCampusId] : $wingCampusIds;
-        $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : now('Asia/Kolkata')->subDays(14)->toDateString();
-        $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : now('Asia/Kolkata')->addDays(1)->toDateString();
+        $rawFrom = trim((string) ($request->query('date_from') ?? ''));
+        $rawTo = trim((string) ($request->query('date_to') ?? ''));
+        $dateFrom = ($rawFrom !== '' && Carbon::canBeCreatedFromFormat($rawFrom, 'Y-m-d'))
+            ? $rawFrom
+            : now('Asia/Kolkata')->subDays(14)->toDateString();
+        $dateTo = ($rawTo !== '' && Carbon::canBeCreatedFromFormat($rawTo, 'Y-m-d'))
+            ? $rawTo
+            : now('Asia/Kolkata')->addDays(1)->toDateString();
+        if ($dateFrom > $dateTo) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+        $fromCarbon = Carbon::createFromFormat('Y-m-d', $dateFrom, 'Asia/Kolkata');
+        $toCarbon = Carbon::createFromFormat('Y-m-d', $dateTo, 'Asia/Kolkata');
+        if ($fromCarbon && $toCarbon && $fromCarbon->diffInDays($toCarbon) > 92) {
+            $dateFrom = $toCarbon->copy()->subDays(92)->toDateString();
+        }
 
         $logs = SchedulerComplianceLog::query()
             ->with(['campus:id,code,name', 'actor:id,name'])
@@ -2784,10 +2798,18 @@ final class GovernanceController extends Controller
         $items = [];
         $seenKeys = [];
 
+        $monthDays = array_keys($upcomingMap);
+        $driver = DB::connection()->getDriverName();
+        $mdExpr = $driver === 'sqlite'
+            ? "strftime('%m-%d', date_of_birth)"
+            : "DATE_FORMAT(date_of_birth, '%m-%d')";
+        $mdPlaceholders = implode(',', array_fill(0, count($monthDays), '?'));
+
         $faculties = Faculty::query()
             ->excludeAdminAccounts()
             ->with('homeCampus:id,code')
             ->whereNotNull('date_of_birth')
+            ->whereRaw("{$mdExpr} IN ({$mdPlaceholders})", $monthDays)
             ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('home_campus_id', $wingCampusIds))
             ->get(['id', 'user_id', 'faculty_code', 'name', 'home_campus_id', 'date_of_birth']);
 
@@ -2819,6 +2841,7 @@ final class GovernanceController extends Controller
             ->where('is_active', true)
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->whereNotNull('date_of_birth')
+            ->whereRaw("{$mdExpr} IN ({$mdPlaceholders})", $monthDays)
             ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $wingCampusIds))
             ->get(['id', 'name', 'role', 'campus_id', 'date_of_birth']);
 

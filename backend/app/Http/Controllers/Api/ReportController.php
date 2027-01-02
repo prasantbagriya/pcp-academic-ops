@@ -328,7 +328,7 @@ final class ReportController extends Controller
                 : ($request->filled('week_start') ? (string) $request->query('week_start') : now('Asia/Kolkata')->toDateString());
             $coveringIds = app(\App\Services\LeaveAndCoverageService::class)
                 ->coveringBuildingIdsForIncharge($user, $date);
-            $allowed = array_values(array_unique(array_merge($user->assignedBuildingIds(), $coveringIds)));
+            $allowed = array_values(array_unique(array_merge($user->effectiveAccessibleBuildingIds(), $coveringIds)));
             if ($buildingId !== null && ! in_array($buildingId, $allowed, true)) {
                 return response()->json([
                     'success' => false,

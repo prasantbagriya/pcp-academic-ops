@@ -310,7 +310,7 @@ final class InfrastructureController extends Controller
 
         $divisions = OcsDivision::query()
             ->with('campus:id,code,name')
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
             ->orderByDesc('is_active')
             ->orderBy('sort_order')
             ->orderBy('name')

@@ -117,6 +117,7 @@ final class DspTrackingEngineService
             $ownerLeaveDates = FacultyLeave::query()
                 ->where('faculty_id', $plan->owner_faculty_id)
                 ->where('status', 'APPROVED')
+                ->tap(fn ($q) => DateFilter::gte($q, 'leave_date', $startDateStr))
                 ->where(function ($q): void {
                     $q->whereNull('leave_scope')->orWhere('leave_scope', 'FULL_DAY');
                 })
@@ -130,21 +131,29 @@ final class DspTrackingEngineService
         $startStr = $plan->start_date->toDateString();
         $isMasterTemplate = Schema::hasColumn('dsp_plans', 'is_master_plan') && (bool) $plan->is_master_plan;
         $normPlanBatch = self::normalizeBatchKey((string) $plan->batch_display);
-        $actualSlotDates = $isMasterTemplate
-            ? []
-            : FacultyDprTask::query()
+        $actualSlotDates = [];
+        if (! $isMasterTemplate) {
+            $slotQuery = FacultyDprTask::query()
                 ->where('campus_id', $plan->campus_id)
                 ->where('task_type', 'OFFLINE_CLASS')
                 ->where('status', ScheduleStatus::PUBLISHED->value)
                 ->tap(fn ($q) => DateFilter::gte($q, 'schedule_date', $startStr))
                 ->orderBy('schedule_date')
                 ->orderBy('start_time')
-                ->get(['schedule_date', 'batch_display', 'subject'])
-                ->filter(static fn ($t): bool => self::normalizeBatchKey((string) $t->batch_display) === $normPlanBatch && self::subjectsMatch((string) $t->subject, (string) $plan->subject))
-                ->map(static fn ($t): string => $t->schedule_date->toDateString())
-                ->reject(static fn (string $d): bool => isset($skipDates[$d]))
-                ->values()
-                ->all();
+                ->select(['schedule_date', 'batch_display', 'subject']);
+            foreach ($slotQuery->cursor() as $t) {
+                if (
+                    self::normalizeBatchKey((string) $t->batch_display) !== $normPlanBatch
+                    || ! self::subjectsMatch((string) $t->subject, (string) $plan->subject)
+                ) {
+                    continue;
+                }
+                $dStr = $t->schedule_date->toDateString();
+                if (! isset($skipDates[$dStr])) {
+                    $actualSlotDates[] = $dStr;
+                }
+            }
+        }
 
         // Build expanded ordered session dates: actual published OCS dates first, then project Mon–Sat skipping holidays
         $totalSessionsNeeded = 0;
@@ -512,17 +521,27 @@ final class DspTrackingEngineService
         $hasPlansTable = Schema::hasTable('dsp_plans') && Schema::hasTable('dsp_lectures');
         $hasOwnerCol = $hasPlansTable && Schema::hasColumn('dsp_plans', 'owner_faculty_id');
         $hasMasterCol = $hasPlansTable && Schema::hasColumn('dsp_plans', 'is_master_plan');
-        $batchPlans = $hasPlansTable
-            ? DspPlan::query()
-                ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
+        $batchPlans = collect();
+        if ($hasPlansTable && $normTarget !== '') {
+            // Load lightweight plan headers first so we only eager-load lectures for matching batch plans.
+            $matchedPlanIds = DspPlan::query()
                 ->where('campus_id', $campusId)
                 ->where('status', 'ACTIVE')
                 ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
                 ->orderByDesc('id')
-                ->get()
-                ->filter(static fn (DspPlan $p): bool => $normTarget !== '' && self::normalizeBatchKey($p->batch_display) === $normTarget)
-                ->values()
-            : collect();
+                ->get(['id', 'batch_display'])
+                ->filter(static fn (DspPlan $p): bool => self::normalizeBatchKey($p->batch_display) === $normTarget)
+                ->pluck('id')
+                ->all();
+
+            if ($matchedPlanIds !== []) {
+                $batchPlans = DspPlan::query()
+                    ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
+                    ->whereIn('id', $matchedPlanIds)
+                    ->orderByDesc('id')
+                    ->get();
+            }
+        }
 
         $serializePlan = static function (DspPlan $p) use ($hasOwnerCol, $campusDefaultMins): array {
             $ordered = $p->lectures->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])->values();
@@ -702,15 +721,54 @@ final class DspTrackingEngineService
             }
         }
 
-        $plans = DspPlan::query()
-            ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
-            ->whereIn('campus_id', $campusIds)
-            ->where('status', 'ACTIVE')
-            ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
-            ->orderByDesc('id')
-            ->get()
-            ->filter(static fn (DspPlan $p): bool => $p->lectures->isNotEmpty())
-            ->values();
+        // Match lightweight plan headers against the tasks' batches first so unrelated lecture JSON trees are never loaded.
+        $neededBatchKeysByCampus = [];
+        $neededBatchIdsByCampus = [];
+        foreach ($tasks as $t) {
+            if ($t->task_type !== 'OFFLINE_CLASS') {
+                continue;
+            }
+            if ($hasPlannedLecCol && $t->planned_dsp_lecture_id !== null && isset($explicitLecturesById[(int) $t->planned_dsp_lecture_id])) {
+                continue;
+            }
+            $cid = (int) $t->campus_id;
+            $nb = self::normalizeBatchKey((string) ($t->batch_display ?? ''));
+            if ($nb !== '') {
+                $neededBatchKeysByCampus[$cid][$nb] = true;
+            }
+            if ($t->batch_id !== null) {
+                $neededBatchIdsByCampus[$cid][(int) $t->batch_id] = true;
+            }
+        }
+
+        $matchedPlanIds = [];
+        if ($neededBatchKeysByCampus !== [] || $neededBatchIdsByCampus !== []) {
+            $planHeaders = DspPlan::query()
+                ->whereIn('campus_id', $campusIds)
+                ->where('status', 'ACTIVE')
+                ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
+                ->orderByDesc('id')
+                ->get(['id', 'campus_id', 'batch_id', 'batch_display']);
+            foreach ($planHeaders as $ph) {
+                $cid = (int) $ph->campus_id;
+                $nb = self::normalizeBatchKey((string) $ph->batch_display);
+                $idMatch = $ph->batch_id !== null && isset($neededBatchIdsByCampus[$cid][(int) $ph->batch_id]);
+                $keyMatch = $nb !== '' && isset($neededBatchKeysByCampus[$cid][$nb]);
+                if ($idMatch || $keyMatch) {
+                    $matchedPlanIds[] = (int) $ph->id;
+                }
+            }
+        }
+
+        $plans = $matchedPlanIds !== []
+            ? DspPlan::query()
+                ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
+                ->whereIn('id', $matchedPlanIds)
+                ->orderByDesc('id')
+                ->get()
+                ->filter(static fn (DspPlan $p): bool => $p->lectures->isNotEmpty())
+                ->values()
+            : collect();
 
         // Group plans by campus_id + normalized batch key for fast lookup
         $plansByCampusBatch = [];
@@ -859,19 +917,43 @@ final class DspTrackingEngineService
 
     /**
      * Find matching active DSP plan for a FacultyDprTask (strictly scoped to the task's campus & batch).
+     *
+     * @param  array<string, mixed>|null  $memo  Optional per-request memo array to avoid N+1 loads in loops.
      */
-    public function findActivePlanForTask(FacultyDprTask $task): ?DspPlan
+    public function findActivePlanForTask(FacultyDprTask $task, ?array &$memo = null): ?DspPlan
     {
-        if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
-            return null;
+        if ($memo !== null) {
+            $memo['schema']['has_dsp_tables'] ??= Schema::hasTable('dsp_plans') && Schema::hasTable('dsp_lectures');
+            if (! $memo['schema']['has_dsp_tables']) {
+                return null;
+            }
+            $memo['schema']['has_master_col'] ??= Schema::hasColumn('dsp_plans', 'is_master_plan');
+            $memo['schema']['has_planned_lec_col'] ??= Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id');
+            $memo['schema']['has_owner_col'] ??= Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+            $hasMasterCol = (bool) $memo['schema']['has_master_col'];
+            $hasPlannedLecCol = (bool) $memo['schema']['has_planned_lec_col'];
+            $hasOwnerCol = (bool) $memo['schema']['has_owner_col'];
+        } else {
+            if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
+                return null;
+            }
+            $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
+            $hasPlannedLecCol = Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id');
+            $hasOwnerCol = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
         }
 
-        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
-        $hasPlannedLecCol = Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id');
         if ($hasPlannedLecCol && $task->planned_dsp_lecture_id !== null) {
-            $explicitLec = \App\Models\DspLecture::query()
-                ->with('plan.lectures')
-                ->find((int) $task->planned_dsp_lecture_id);
+            $lecId = (int) $task->planned_dsp_lecture_id;
+            if ($memo !== null && array_key_exists($lecId, $memo['explicit_lec'] ?? [])) {
+                $explicitLec = $memo['explicit_lec'][$lecId];
+            } else {
+                $explicitLec = \App\Models\DspLecture::query()
+                    ->with('plan.lectures')
+                    ->find($lecId);
+                if ($memo !== null) {
+                    $memo['explicit_lec'][$lecId] = $explicitLec;
+                }
+            }
             if (
                 $explicitLec?->plan !== null
                 && (int) $explicitLec->plan->campus_id === (int) $task->campus_id
@@ -890,19 +972,26 @@ final class DspTrackingEngineService
             return null;
         }
 
-        $candidates = DspPlan::query()
-            ->with('lectures')
-            ->where('campus_id', $task->campus_id)
-            ->where('status', 'ACTIVE')
-            ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
-            ->orderByDesc('id')
-            ->get();
+        $campusId = (int) $task->campus_id;
+        if ($memo !== null && array_key_exists($campusId, $memo['plans_by_campus'] ?? [])) {
+            $candidates = $memo['plans_by_campus'][$campusId];
+        } else {
+            $candidates = DspPlan::query()
+                ->with('lectures')
+                ->where('campus_id', $task->campus_id)
+                ->where('status', 'ACTIVE')
+                ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
+                ->orderByDesc('id')
+                ->get();
+            if ($memo !== null) {
+                $memo['plans_by_campus'][$campusId] = $candidates;
+            }
+        }
 
         if ($candidates->isEmpty()) {
             return null;
         }
 
-        $hasOwnerCol = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
         $taskSub = trim((string) ($task->subject ?? ''));
         $scored = [];
 
@@ -1305,12 +1394,15 @@ final class DspTrackingEngineService
             ->whereIn('id', $lectureIds)
             ->get();
 
+        $sessionsByLectureId = DspLectureSession::query()
+            ->whereIn('dsp_lecture_id', $lectures->pluck('id')->all())
+            ->orderBy('schedule_date')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('dsp_lecture_id');
+
         foreach ($lectures as $lec) {
-            $sess = DspLectureSession::query()
-                ->where('dsp_lecture_id', $lec->id)
-                ->orderBy('schedule_date')
-                ->orderBy('id')
-                ->get();
+            $sess = $sessionsByLectureId->get($lec->id, collect());
 
             if ($sess->isEmpty()) {
                 $emptyUpdate = [
@@ -1529,6 +1621,44 @@ final class DspTrackingEngineService
         $teacherBuckets = [];
         $batchesSet = [];
 
+        // Bulk-load published OFFLINE_CLASS schedule dates once across all active plans (eliminates per-plan N+1 scan).
+        $ocsDatesByPlanKey = [];
+        if ($plans->isNotEmpty()) {
+            $planCampusIds = $plans->pluck('campus_id')->filter()->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+            $minPlanStart = $plans->map(static fn (DspPlan $p): string => $p->start_date->toDateString())->min();
+            $neededPlanKeys = [];
+            $lowerBatches = [];
+            $lowerSubjects = [];
+            foreach ($plans as $pl) {
+                $b = strtolower(trim((string) $pl->batch_display));
+                $s = strtolower(trim((string) $pl->subject));
+                $neededPlanKeys[((int) $pl->campus_id).'|'.$b.'|'.$s] = true;
+                $lowerBatches[$b] = $b;
+                $lowerSubjects[$s] = $s;
+            }
+            if ($planCampusIds !== [] && $minPlanStart !== null) {
+                $batchVals = array_values($lowerBatches);
+                $subVals = array_values($lowerSubjects);
+                $ocsQuery = FacultyDprTask::query()
+                    ->whereIn('campus_id', $planCampusIds)
+                    ->where('task_type', 'OFFLINE_CLASS')
+                    ->where('status', ScheduleStatus::PUBLISHED->value)
+                    ->tap(fn ($q) => DateFilter::gte($q, 'schedule_date', $minPlanStart));
+                if (count($batchVals) <= 300 && count($subVals) <= 300) {
+                    $bPh = implode(',', array_fill(0, count($batchVals), '?'));
+                    $sPh = implode(',', array_fill(0, count($subVals), '?'));
+                    $ocsQuery->whereRaw("LOWER(TRIM(COALESCE(batch_display, ''))) IN ({$bPh})", $batchVals)
+                        ->whereRaw("LOWER(TRIM(COALESCE(subject, ''))) IN ({$sPh})", $subVals);
+                }
+                foreach ($ocsQuery->get(['campus_id', 'batch_display', 'subject', 'schedule_date']) as $ot) {
+                    $ok = ((int) $ot->campus_id).'|'.strtolower(trim((string) $ot->batch_display)).'|'.strtolower(trim((string) $ot->subject));
+                    if (isset($neededPlanKeys[$ok])) {
+                        $ocsDatesByPlanKey[$ok][] = $ot->schedule_date->toDateString();
+                    }
+                }
+            }
+        }
+
         foreach ($plans as $plan) {
             $batchesSet[$plan->batch_display] = true;
             $planPlannedMins = 0;
@@ -1538,15 +1668,11 @@ final class DspTrackingEngineService
             $planMaxDelay = 0;
 
             $sessByLec = $hasSessTable ? $plan->sessions->groupBy('dsp_lecture_id') : collect();
-            $planOcsDates = FacultyDprTask::query()
-                ->where('campus_id', $plan->campus_id)
-                ->where('task_type', 'OFFLINE_CLASS')
-                ->where('status', ScheduleStatus::PUBLISHED->value)
-                ->whereRaw('LOWER(batch_display) = ?', [strtolower(trim((string) $plan->batch_display))])
-                ->whereRaw('LOWER(subject) = ?', [strtolower(trim((string) $plan->subject))])
-                ->tap(fn ($q) => DateFilter::gte($q, 'schedule_date', $plan->start_date->toDateString()))
-                ->get(['schedule_date'])
-                ->map(static fn ($t): string => $t->schedule_date->toDateString());
+            $planKey = ((int) $plan->campus_id).'|'.strtolower(trim((string) $plan->batch_display)).'|'.strtolower(trim((string) $plan->subject));
+            $planStartStr = $plan->start_date->toDateString();
+            $planOcsDates = collect($ocsDatesByPlanKey[$planKey] ?? [])
+                ->filter(static fn (string $d): bool => $d >= $planStartStr)
+                ->values();
 
             $planDefaultMins = (int) (($hasNewCols ? $plan->default_minutes_per_lecture : 0) ?: self::defaultPeriodMinutesForCampus($plan->campus_id ? (int) $plan->campus_id : null));
             foreach ($plan->lectures as $lec) {

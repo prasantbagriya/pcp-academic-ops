@@ -535,13 +535,47 @@ final class DspService
      *
      * @return array<string, mixed>|null
      */
-    public function resolveTargetForTask(FacultyDprTask $task): ?array
+    /**
+     * @param  array<string, mixed>|null  $memo  Optional per-request memo array to avoid N+1 loads in loops.
+     */
+    public function resolveTargetForTask(FacultyDprTask $task, ?array &$memo = null): ?array
     {
-        if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
-            return null;
+        if ($memo !== null) {
+            $memo['schema']['has_dsp_tables'] ??= Schema::hasTable('dsp_plans') && Schema::hasTable('dsp_lectures');
+            if (! $memo['schema']['has_dsp_tables']) {
+                return null;
+            }
+            $memo['schema']['has_leaves_table'] ??= Schema::hasTable('faculty_leaves');
+            $memo['schema']['has_new_lec_cols'] ??= Schema::hasColumn('dsp_lectures', 'status');
+            $memo['schema']['has_planned_lec_col'] ??= Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id');
+            $memo['schema']['has_sess_table'] ??= Schema::hasTable('dsp_lecture_sessions');
+            $memo['schema']['has_covered_paths_col'] ??= $memo['schema']['has_sess_table'] && Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
+            $memo['schema']['has_sess_topic_prog_col'] ??= $memo['schema']['has_sess_table'] && Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
+            $memo['schema']['has_lec_topic_prog_col'] ??= Schema::hasColumn('dsp_lectures', 'topic_progress_json');
+            $memo['schema']['has_default_mins_col'] ??= Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture');
+            $hasLeavesTable = (bool) $memo['schema']['has_leaves_table'];
+            $hasNewLecCols = (bool) $memo['schema']['has_new_lec_cols'];
+            $hasPlannedLecCol = (bool) $memo['schema']['has_planned_lec_col'];
+            $hasSessTable = (bool) $memo['schema']['has_sess_table'];
+            $hasCoveredPathsCol = (bool) $memo['schema']['has_covered_paths_col'];
+            $hasSessTopicProgCol = (bool) $memo['schema']['has_sess_topic_prog_col'];
+            $hasLecTopicProgCol = (bool) $memo['schema']['has_lec_topic_prog_col'];
+            $hasDefaultMinsCol = (bool) $memo['schema']['has_default_mins_col'];
+        } else {
+            if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
+                return null;
+            }
+            $hasLeavesTable = Schema::hasTable('faculty_leaves');
+            $hasNewLecCols = Schema::hasColumn('dsp_lectures', 'status');
+            $hasPlannedLecCol = Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id');
+            $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
+            $hasCoveredPathsCol = $hasSessTable && Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
+            $hasSessTopicProgCol = $hasSessTable && Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
+            $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
+            $hasDefaultMinsCol = Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture');
         }
 
-        $plan = app(DspTrackingEngineService::class)->findActivePlanForTask($task);
+        $plan = app(DspTrackingEngineService::class)->findActivePlanForTask($task, $memo);
         if ($plan === null || $plan->lectures->isEmpty()) {
             return null;
         }
@@ -550,12 +584,20 @@ final class DspService
         $planStart = $plan->start_date->copy();
 
         $approvedLeaveDays = 0;
-        if ($task->faculty_id !== null && Schema::hasTable('faculty_leaves')) {
-            $approvedLeaveDays = FacultyLeave::query()
-                ->where('faculty_id', $task->faculty_id)
-                ->where('status', 'APPROVED')
-                ->tap(fn ($q) => DateFilter::range($q, 'leave_date', $planStart->toDateString(), $taskDateStr))
-                ->count();
+        if ($task->faculty_id !== null && $hasLeavesTable) {
+            $leaveKey = "{$task->faculty_id}|{$planStart->toDateString()}|{$taskDateStr}";
+            if ($memo !== null && array_key_exists($leaveKey, $memo['leave_counts'] ?? [])) {
+                $approvedLeaveDays = (int) $memo['leave_counts'][$leaveKey];
+            } else {
+                $approvedLeaveDays = FacultyLeave::query()
+                    ->where('faculty_id', $task->faculty_id)
+                    ->where('status', 'APPROVED')
+                    ->tap(fn ($q) => DateFilter::range($q, 'leave_date', $planStart->toDateString(), $taskDateStr))
+                    ->count();
+                if ($memo !== null) {
+                    $memo['leave_counts'][$leaveKey] = $approvedLeaveDays;
+                }
+            }
         }
 
         // Count working days (Mon–Sat) from start_date through taskDateStr inclusive
@@ -571,7 +613,6 @@ final class DspService
 
         $effectiveDayIndex = max(1, $workingDaysElapsed - $approvedLeaveDays);
         $maxLectureNo = (int) $plan->lectures->max('lecture_no');
-        $hasNewLecCols = Schema::hasColumn('dsp_lectures', 'status');
         $orderedLectures = $plan->lectures->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])->values();
         $inProgressLecture = $hasNewLecCols
             ? $orderedLectures->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') === 'IN_PROGRESS')
@@ -588,7 +629,7 @@ final class DspService
         // 2) Else keep the leave-shifted calendar target if still PENDING (preserves leave auto-shift).
         // 3) Else if that calendar target is already COMPLETED, auto-advance to the next incomplete lecture.
         $explicitPlannedLecture = (
-            Schema::hasColumn('faculty_dpr_tasks', 'planned_dsp_lecture_id')
+            $hasPlannedLecCol
             && $task->planned_dsp_lecture_id !== null
         )
             ? $orderedLectures->firstWhere('id', (int) $task->planned_dsp_lecture_id)
@@ -599,10 +640,17 @@ final class DspService
                 ? $calendarTarget
                 : ($firstIncompleteLecture ?? $calendarTarget));
 
-        $completedLectureNo = (int) (EodTeachingLog::query()
-            ->where('dsp_plan_id', $plan->id)
-            ->where('eod_status', 'COMPLETED')
-            ->max('dsp_completed_lecture_no') ?? 0);
+        if ($memo !== null && array_key_exists((int) $plan->id, $memo['completed_max'] ?? [])) {
+            $completedLectureNo = (int) $memo['completed_max'][(int) $plan->id];
+        } else {
+            $completedLectureNo = (int) (EodTeachingLog::query()
+                ->where('dsp_plan_id', $plan->id)
+                ->where('eod_status', 'COMPLETED')
+                ->max('dsp_completed_lecture_no') ?? 0);
+            if ($memo !== null) {
+                $memo['completed_max'][(int) $plan->id] = $completedLectureNo;
+            }
+        }
 
         $lastPlannedDate = $plan->lectures->last()?->planned_date?->copy() ?? $planStart->copy()->addDays($plan->total_lectures);
         $revisedEndDate = $lastPlannedDate->copy();
@@ -630,19 +678,24 @@ final class DspService
         $dprStatus = $task->monitoringLog?->status?->value ?? 'PENDING';
         $dprTimeInfo = DspTrackingEngineService::resolveTaskActualMinutesInfo($task, 'PARTIAL', $dprStatus);
 
-        $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
-        $allPlanSessions = $hasSessTable
-            ? DspLectureSession::query()->where('dsp_plan_id', $plan->id)->orderBy('schedule_date')->orderBy('id')->get()
-            : collect();
+        if ($hasSessTable) {
+            if ($memo !== null && array_key_exists((int) $plan->id, $memo['sessions_by_plan'] ?? [])) {
+                $allPlanSessions = $memo['sessions_by_plan'][(int) $plan->id];
+            } else {
+                $allPlanSessions = DspLectureSession::query()->where('dsp_plan_id', $plan->id)->orderBy('schedule_date')->orderBy('id')->get();
+                if ($memo !== null) {
+                    $memo['sessions_by_plan'][(int) $plan->id] = $allPlanSessions;
+                }
+            }
+        } else {
+            $allPlanSessions = collect();
+        }
         $currentTaskLecIds = $allPlanSessions
             ->where('dpr_task_id', $task->id)
             ->pluck('dsp_lecture_id')
             ->map(static fn ($id): int => (int) $id)
             ->unique()
             ->all();
-        $hasCoveredPathsCol = $hasSessTable && Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
-        $hasSessTopicProgCol = $hasSessTable && Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
-        $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
 
         $selectableLectures = $orderedLectures
             ->reject(static fn (DspLecture $l): bool => $hasNewLecCols
@@ -658,7 +711,7 @@ final class DspService
             ? $plan->loadMissing('ownerFaculty:id,faculty_code,name')->ownerFaculty
             : null;
 
-        $planDefaultMins = Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture')
+        $planDefaultMins = $hasDefaultMinsCol
             ? (int) ($plan->default_minutes_per_lecture ?: DspTrackingEngineService::defaultPeriodMinutesForCampus($plan->campus_id ? (int) $plan->campus_id : null))
             : DspTrackingEngineService::defaultPeriodMinutesForCampus($plan->campus_id ? (int) $plan->campus_id : null);
 
@@ -871,11 +924,15 @@ final class DspService
 
         $facultyByPlanKey = [];
         if ($campusIds !== [] && $neededPlanKeys !== []) {
+            $minStartDate = $plans->map(static fn (DspPlan $p): string => $p->start_date->toDateString())->min();
             $tasksQuery = FacultyDprTask::query()
                 ->whereIn('campus_id', $campusIds)
                 ->whereNotNull('faculty_id')
                 ->whereNotNull('batch_display')
                 ->whereNotNull('subject');
+            if ($minStartDate !== null) {
+                DateFilter::gte($tasksQuery, 'schedule_date', $minStartDate);
+            }
 
             if (count($lowerBatches) <= 400 && count($lowerSubjects) <= 400) {
                 $batchValues = array_values($lowerBatches);

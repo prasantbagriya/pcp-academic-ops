@@ -209,10 +209,11 @@ export default function LiveClassesPage() {
     };
   }, [user, loadLive]);
 
-  // Auto-refresh every 60s when watching today's live IST time
+  // Auto-refresh every 60s when watching today's live IST time (pauses when tab is hidden)
   useEffect(() => {
     if (!user || customTime || date !== getTodayIstYmd()) return;
     const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       void loadLive();
     }, 60_000);
     return () => clearInterval(id);

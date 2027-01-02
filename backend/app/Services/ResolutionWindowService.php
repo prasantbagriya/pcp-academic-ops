@@ -15,6 +15,19 @@ final class ResolutionWindowService
 {
     private const TIMEZONE = 'Asia/Kolkata';
 
+    private ?bool $hasPoliciesTable = null;
+
+    private ?bool $hasEodCutoffCol = null;
+
+    private ?bool $hasEodModeCol = null;
+
+    private ?bool $hasEodGraceCol = null;
+
+    private ?bool $hasDprTasksTable = null;
+
+    /** @var array<string, OperationalPolicy|null> */
+    private array $policyMemo = [];
+
     /**
      * Weekly cycle: Monday to Sunday.
      * Teacher resolution requests remain enabled until the following Monday 23:59:59 IST.
@@ -95,26 +108,35 @@ final class ResolutionWindowService
             ?: Carbon::parse($scheduleDate, self::TIMEZONE))->startOfDay();
         $dateStr = $day->toDateString();
 
-        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($dateStr) : null;
-        $rawCutoff = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff'))
+        $this->hasPoliciesTable ??= Schema::hasTable('operational_policies');
+        $this->hasEodCutoffCol ??= $this->hasPoliciesTable && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff');
+        $this->hasEodModeCol ??= $this->hasPoliciesTable && Schema::hasColumn('operational_policies', 'eod_deadline_mode');
+        $this->hasEodGraceCol ??= $this->hasPoliciesTable && Schema::hasColumn('operational_policies', 'eod_after_last_class_minutes');
+        $this->hasDprTasksTable ??= Schema::hasTable('faculty_dpr_tasks');
+
+        if ($this->hasPoliciesTable && ! array_key_exists($dateStr, $this->policyMemo)) {
+            $this->policyMemo[$dateStr] = OperationalPolicy::forDate($dateStr);
+        }
+        $policy = $this->hasPoliciesTable ? ($this->policyMemo[$dateStr] ?? null) : null;
+        $rawCutoff = ($policy !== null && $this->hasEodCutoffCol)
             ? (string) ($policy->eod_on_time_cutoff ?? '23:59')
             : '23:59';
         $cutoffTime = preg_match('/^\d{2}:\d{2}$/', $rawCutoff) === 1 ? $rawCutoff : '23:59';
 
-        $deadlineMode = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_deadline_mode'))
+        $deadlineMode = ($policy !== null && $this->hasEodModeCol)
             ? strtoupper(trim((string) ($policy->eod_deadline_mode ?: 'FIXED_CUTOFF')))
             : 'FIXED_CUTOFF';
         if (! in_array($deadlineMode, ['FIXED_CUTOFF', 'AFTER_LAST_CLASS'], true)) {
             $deadlineMode = 'FIXED_CUTOFF';
         }
-        $graceMinutes = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_after_last_class_minutes'))
+        $graceMinutes = ($policy !== null && $this->hasEodGraceCol)
             ? max(5, min(720, (int) ($policy->eod_after_last_class_minutes ?? 60)))
             : 60;
 
         $lastClassEnd = null;
         if ($precomputedLastClassEnd !== null && preg_match('/^\d{2}:\d{2}/', $precomputedLastClassEnd) === 1) {
             $lastClassEnd = substr($precomputedLastClassEnd, 0, 5);
-        } elseif ($deadlineMode === 'AFTER_LAST_CLASS' && $facultyId !== null && $facultyId > 0 && Schema::hasTable('faculty_dpr_tasks')) {
+        } elseif ($deadlineMode === 'AFTER_LAST_CLASS' && $facultyId !== null && $facultyId > 0 && $this->hasDprTasksTable) {
             $lastClassEnd = $this->resolveLastClassEndTimeForFaculty($facultyId, $dateStr);
         }
 

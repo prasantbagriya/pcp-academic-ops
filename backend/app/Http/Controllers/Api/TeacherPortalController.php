@@ -95,6 +95,8 @@ final class TeacherPortalController extends Controller
         $facultyNotices = TeacherNotice::query()
             ->activeForProfileAndReports()
             ->where('faculty_id', $faculty->id)
+            ->orderByDesc('id')
+            ->limit(500)
             ->get(['id', 'notice_date', 'reply_due_date', 'acknowledged_at', 'reply_status']);
         $noticesCount = $facultyNotices->count();
         $openNoticesCount = $facultyNotices->filter(
@@ -310,6 +312,8 @@ final class TeacherPortalController extends Controller
             }
         }
 
+        $dspMemo = [];
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -345,7 +349,7 @@ final class TeacherPortalController extends Controller
                 'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                 'notices_count' => $noticesCount,
                 'open_notices_count' => $openNoticesCount,
-                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap, $dspSessionsByTask, $segmentEodsByTask, $weeklyFreqByTask): array {
+                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap, $dspSessionsByTask, $segmentEodsByTask, $weeklyFreqByTask, &$dspMemo): array {
                     $nowIst = now('Asia/Kolkata');
                     $taskEndAt = Carbon::createFromFormat(
                         'Y-m-d H:i:s',
@@ -513,7 +517,7 @@ final class TeacherPortalController extends Controller
                                 'delay_reason_code' => $first->delay_reason_code,
                             ];
                         })(),
-                        'dsp_progress' => $isBreakTask ? null : $this->dspService->resolveTargetForTask($t),
+                        'dsp_progress' => $isBreakTask ? null : $this->dspService->resolveTargetForTask($t, $dspMemo),
                         'has_mid_lecture_shift' => (bool) ($t->has_mid_lecture_shift ?? false),
                         'shift_segments' => \App\Services\EffectiveSegmentResolver::serializeSegmentsForTask($t),
                         'objections' => $t->objections->map(fn (PunctualityObjection $o): array => $this->serializeObjection($o))->values()->all(),
@@ -538,6 +542,23 @@ final class TeacherPortalController extends Controller
 
         $todayIst = now('Asia/Kolkata')->toDateString();
         $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
+        $rawFrom = trim((string) $request->query('date_from', ''));
+        $rawTo = trim((string) $request->query('date_to', ''));
+        $historyTo = ($rawTo !== '' && Carbon::canBeCreatedFromFormat($rawTo, 'Y-m-d')) ? $rawTo : $todayIst;
+        if ($isTeacherViewer && $historyTo > $todayIst) {
+            $historyTo = $todayIst;
+        }
+        $historyFrom = ($rawFrom !== '' && Carbon::canBeCreatedFromFormat($rawFrom, 'Y-m-d'))
+            ? $rawFrom
+            : Carbon::createFromFormat('Y-m-d', $historyTo, 'Asia/Kolkata')->subDays(365)->toDateString();
+        if ($historyFrom > $historyTo) {
+            [$historyFrom, $historyTo] = [$historyTo, $historyFrom];
+        }
+        $hFromC = Carbon::createFromFormat('Y-m-d', $historyFrom, 'Asia/Kolkata');
+        $hToC = Carbon::createFromFormat('Y-m-d', $historyTo, 'Asia/Kolkata');
+        if ($hFromC && $hToC && $hFromC->diffInDays($hToC) > 366) {
+            $historyFrom = $hToC->copy()->subDays(366)->toDateString();
+        }
 
         $tasksQuery = FacultyDprTask::query()
             ->with(['monitoringLog', 'eodTeachingLog'])
@@ -553,9 +574,7 @@ final class TeacherPortalController extends Controller
             ->when($isTeacherViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderByDesc('schedule_date')
             ->orderBy('start_time');
-        if ($isTeacherViewer) {
-            DateFilter::lte($tasksQuery, 'schedule_date', $todayIst);
-        }
+        DateFilter::range($tasksQuery, 'schedule_date', $historyFrom, $historyTo);
         $tasks = $tasksQuery->get();
         \App\Services\EffectiveSegmentResolver::preloadActiveSegments($tasks);
 
@@ -574,15 +593,24 @@ final class TeacherPortalController extends Controller
             }
         }
 
-        $objectionsByDate = PunctualityObjection::query()
-            ->where('faculty_id', $faculty->id)
+        $objectionsByDate = DateFilter::range(
+            PunctualityObjection::query()->where('faculty_id', $faculty->id),
+            'week_start_date',
+            $historyFrom,
+            $historyTo,
+        )
             ->get()
             ->groupBy(fn (PunctualityObjection $o): string => $o->task_date?->toDateString() ?? $o->week_start_date->toDateString())
             ->when($isTeacherViewer, fn ($c) => $c->filter(fn ($_, string $d): bool => $d <= $todayIst));
 
-        $noticesByDate = TeacherNotice::query()
-            ->activeForProfileAndReports()
-            ->where('faculty_id', $faculty->id)
+        $noticesByDate = DateFilter::range(
+            TeacherNotice::query()
+                ->activeForProfileAndReports()
+                ->where('faculty_id', $faculty->id),
+            'notice_date',
+            $historyFrom,
+            $historyTo,
+        )
             ->get()
             ->groupBy(fn (TeacherNotice $n): string => $n->notice_date->toDateString())
             ->when($isTeacherViewer, fn ($c) => $c->filter(fn ($_, string $d): bool => $d <= $todayIst));

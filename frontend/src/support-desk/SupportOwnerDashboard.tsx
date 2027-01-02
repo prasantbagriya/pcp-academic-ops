@@ -633,6 +633,7 @@ export function SupportOwnerDashboard() {
   useEffect(() => {
     if (!user || !autoRefresh) return;
     const id = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       refreshActiveTab();
     }, 30000);
     return () => window.clearInterval(id);

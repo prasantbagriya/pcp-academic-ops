@@ -69,6 +69,14 @@ final class ProfileDirectoryService
         $isBuildingTeamOnly = ! $isFullDirectory && $viewer->isBuildingIncharge();
 
         $users = User::query()
+            ->select([
+                'id', 'name', 'email', 'phone', 'role', 'campus_id', 'assigned_building_id',
+                'assigned_floor', 'assigned_floors', 'visibility_mode', 'visible_campus_ids',
+                'employee_code', 'department', 'designation', 'qualification', 'experience_years',
+                'date_of_birth', 'joining_date', 'gender', 'blood_group',
+                'emergency_contact_name', 'emergency_contact_phone', 'address', 'city', 'bio_notes',
+                'avatar_data', 'is_active', 'is_super_admin',
+            ])
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
             ->where('is_active', true)
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)

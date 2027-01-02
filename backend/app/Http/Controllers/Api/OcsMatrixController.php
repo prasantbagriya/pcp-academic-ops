@@ -792,6 +792,12 @@ final class OcsMatrixController extends Controller
         )) {
             return $denied;
         }
+        $requestedExecCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
+        if ($requestedExecCampusId !== (int) $data['campus_id']) {
+            if ($deniedExec = $this->enforceWingScope($request->user(), $requestedExecCampusId, null, null, $data['schedule_date'])) {
+                return $deniedExec;
+            }
+        }
 
         if (! $this->validateLocationHierarchy($data)) {
             return response()->json([
@@ -1031,6 +1037,12 @@ final class OcsMatrixController extends Controller
             $data['schedule_date'],
         )) {
             return $denied;
+        }
+        $requestedExecCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
+        if ($requestedExecCampusId !== (int) $data['campus_id']) {
+            if ($deniedExec = $this->enforceWingScope($request->user(), $requestedExecCampusId, null, null, $data['schedule_date'])) {
+                return $deniedExec;
+            }
         }
 
         if (! $this->validateLocationHierarchy($data)) {
@@ -2518,6 +2530,10 @@ final class OcsMatrixController extends Controller
         $pdfRoomBreaksMap = ($resolvedDate !== null && $pdfRoomIds !== [])
             ? $this->roomBreakService->effectiveBreaksByRoomIds($pdfRoomIds, $resolvedDate)
             : [];
+        $pdfSlotDates = $slots->map(static fn (OcsSlot $s): string => $s->schedule_date->toDateString())->filter()->unique()->values();
+        $pdfLeaveMap = $pdfSlotDates->isNotEmpty()
+            ? $this->leaveService->activeLeavesMapForRange((string) $pdfSlotDates->min(), (string) $pdfSlotDates->max())
+            : ['by_faculty_date' => [], 'by_user_date' => []];
         $grouped = [];
 
         foreach ($matchingDivisions as $div) {
@@ -2602,7 +2618,7 @@ final class OcsMatrixController extends Controller
                 return 'C'.($s->campus_id ?? 0).'::'.($s->building_id ?? 0).'::'.$batchKey;
             };
 
-            $serializeShift = function (Collection $shiftSlots) use ($resolveColKey, $pdfRoomBreaksMap): ?array {
+            $serializeShift = function (Collection $shiftSlots) use ($resolveColKey, $pdfRoomBreaksMap, $pdfLeaveMap): ?array {
                 if ($shiftSlots->isEmpty()) {
                     return null;
                 }
@@ -2687,7 +2703,7 @@ final class OcsMatrixController extends Controller
                     $cellKey = "{$timeKey}::{$colKey}";
                     $sDate = $s->schedule_date->toDateString();
                     $cellLeave = $s->faculty_id !== null && ! in_array($s->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
-                        ? $this->leaveService->activeFacultyLeave((int) $s->faculty_id, $sDate, (string) $s->start_time, (string) $s->end_time)
+                        ? $this->leaveService->matchLeaveFromMap($pdfLeaveMap, (int) $s->faculty_id, null, $sDate, (string) $s->start_time, (string) $s->end_time)
                         : null;
 
                     $cells[$cellKey][] = [

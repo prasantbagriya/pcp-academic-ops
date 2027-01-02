@@ -523,7 +523,11 @@ export default function OcsMatrixPage() {
 
     const initialCheck = setTimeout(syncTodayRollover, 0);
     scheduleMidnightCheck();
-    const pollInterval = setInterval(syncTodayRollover, 60_000);
+    const pollInterval = setInterval(() => {
+      if (document.visibilityState !== "hidden") {
+        syncTodayRollover();
+      }
+    }, 60_000);
     window.addEventListener("focus", handleVisibilityOrFocus);
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
 

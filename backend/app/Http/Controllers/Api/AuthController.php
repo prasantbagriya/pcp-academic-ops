@@ -1163,23 +1163,28 @@ final class AuthController extends Controller
             }
         };
 
+        // Fast path: indexed exact candidate match first; fall back to normalized LIKE scan only if empty.
         $directQuery = User::query()
             ->with(['campus', 'faculty.homeCampus'])
-            ->where(static function ($q) use ($candidates, $last10): void {
-                $q->whereIn('phone', $candidates)
-                    ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10]);
-            });
+            ->whereIn('phone', $candidates);
         $applyUserFilters($directQuery);
         $directUsers = $directQuery->get()->filter(
             fn (User $u): bool => $this->firebasePhoneService->normalizePhone((string) ($u->phone ?? '')) === $targetE164
         );
 
+        if ($directUsers->isEmpty()) {
+            $directFallback = User::query()
+                ->with(['campus', 'faculty.homeCampus'])
+                ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10]);
+            $applyUserFilters($directFallback);
+            $directUsers = $directFallback->get()->filter(
+                fn (User $u): bool => $this->firebasePhoneService->normalizePhone((string) ($u->phone ?? '')) === $targetE164
+            );
+        }
+
         $facultyQuery = Faculty::query()
             ->with('user.campus')
-            ->where(static function ($q) use ($candidates, $last10): void {
-                $q->whereIn('phone', $candidates)
-                    ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10]);
-            })
+            ->whereIn('phone', $candidates)
             ->whereNotNull('user_id');
         if ($activeOnly || $excludeSupportOwner) {
             $facultyQuery->whereHas('user', $applyUserFilters);
@@ -1188,6 +1193,20 @@ final class AuthController extends Controller
             ->filter(fn (Faculty $f): bool => $this->firebasePhoneService->normalizePhone((string) ($f->phone ?? '')) === $targetE164)
             ->map(static fn (Faculty $f): ?User => $f->user?->loadMissing(['campus', 'faculty.homeCampus']))
             ->filter();
+
+        if ($facultyUsers->isEmpty()) {
+            $facultyFallback = Faculty::query()
+                ->with('user.campus')
+                ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10])
+                ->whereNotNull('user_id');
+            if ($activeOnly || $excludeSupportOwner) {
+                $facultyFallback->whereHas('user', $applyUserFilters);
+            }
+            $facultyUsers = $facultyFallback->get()
+                ->filter(fn (Faculty $f): bool => $this->firebasePhoneService->normalizePhone((string) ($f->phone ?? '')) === $targetE164)
+                ->map(static fn (Faculty $f): ?User => $f->user?->loadMissing(['campus', 'faculty.homeCampus']))
+                ->filter();
+        }
 
         return $directUsers
             ->concat($facultyUsers)

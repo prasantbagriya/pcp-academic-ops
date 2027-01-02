@@ -60,6 +60,9 @@ final class FloorAccountabilityReportService
             if ($periodEnd->lessThan($periodStart)) {
                 [$periodStart, $periodEnd] = [$periodEnd, $periodStart];
             }
+            if ($periodStart->diffInDays($periodEnd) > 92) {
+                $periodStart = $periodEnd->copy()->subDays(92)->startOfDay();
+            }
         } else {
             $anchorCarbon = Carbon::createFromFormat('Y-m-d', $anchorDate, self::TIMEZONE)
                 ?: Carbon::parse($anchorDate, self::TIMEZONE);
@@ -841,7 +844,7 @@ final class FloorAccountabilityReportService
             $dailyRows[] = [
                 'date' => $dStr,
                 'day_name' => $cursor->format('D'),
-                'window_minutes' => (int) (OperationalPolicy::forDate($dStr)->floor_submission_window_minutes ?? 30),
+                'window_minutes' => $windowByDate[$dStr] ?? (int) (OperationalPolicy::forDate($dStr)->floor_submission_window_minutes ?? 30),
                 'assigned_slots' => $isUserOnApprovedLeave ? 0 : $dayAssigned,
                 'submitted_complete' => $daySubmittedComplete,
                 'not_submitted' => $isUserOnApprovedLeave ? 0 : $dayNotSubmitted,

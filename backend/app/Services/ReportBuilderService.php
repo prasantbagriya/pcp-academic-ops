@@ -240,6 +240,7 @@ final class ReportBuilderService
         $monthlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'MONTH', $facultyId);
         $yearlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'YEAR', $facultyId);
         $eodDailyReportsMap = collect();
+        $eodFacIds = [];
         if (Schema::hasTable('teacher_daily_eod_reports') && $reportableTasks->isNotEmpty()) {
             $eodFacIds = $reportableTasks->flatMap(static function (FacultyDprTask $t): array {
                 $ids = [];
@@ -275,7 +276,7 @@ final class ReportBuilderService
         $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
         $batchRows = $this->buildBatchSummaryRows($reportableTasks);
         $batchPlannedVsTaken = $this->buildBatchPlannedVsTakenReport($reportableTasks, $reportCampusScope, $dateFrom, $dateTo, $effectiveScope);
-        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId, $reportCampusScope, $segmentEodsByTask);
+        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId, $reportCampusScope, $segmentEodsByTask, $eodDailyReportsMap, $eodFacIds);
         $holidayLeaveReport = app(AcademicCalendarService::class)->buildHolidayAndLeaveReport(
             dateFrom: $dateFrom,
             dateTo: $dateTo,
@@ -622,6 +623,9 @@ final class ReportBuilderService
         $objByFac = $objections->groupBy('faculty_id');
         $noticesByFac = $notices->groupBy('faculty_id');
         $leavesByFac = ($approvedLeaves ?? collect())->whereNotNull('faculty_id')->groupBy('faculty_id');
+        \App\Models\FacultyNormSnapshot::preloadForFacultyIds(
+            $faculties->pluck('id')->map(static fn ($id): int => (int) $id)->values()->all()
+        );
 
         return $faculties->map(function (Faculty $f) use ($tasksByFac, $objByFac, $noticesByFac, $leavesByFac, $coveredInBySub, $segmentEodsByTask): array {
             $fTasks = collect(array_values($tasksByFac[$f->id] ?? []));
@@ -664,7 +668,6 @@ final class ReportBuilderService
             $normTotalMin = 0;
             $anyMonitoring = false;
             $allHodExcluded = $taskDates !== [];
-            \App\Models\FacultyNormSnapshot::preloadForFacultyIds([(int) $f->id]);
             foreach ($taskDates as $dStr) {
                 $dayNorm = \App\Models\FacultyNormSnapshot::effectiveForFacultyOnDate($f, $dStr);
                 if ($dayNorm['monitoring_enabled']) {
@@ -2277,6 +2280,8 @@ final class ReportBuilderService
         ?int $focusFacultyId,
         int|array|null $campusId = null,
         ?Collection $segmentEodsByTask = null,
+        ?Collection $preloadedDailyReports = null,
+        ?array $preloadedReportFacIds = null,
     ): array {
         $calService = app(AcademicCalendarService::class);
         $holidayWeightsMap = $calService->holidayWeightsMap($dateFrom, $dateTo, $campusId, false);
@@ -2431,15 +2436,28 @@ final class ReportBuilderService
             : collect();
 
         $dailyReportsByFacDate = [];
-        if ($neededFacIds !== [] && Schema::hasTable('teacher_daily_eod_reports')) {
+        $missingReportFacIds = [];
+        if ($preloadedDailyReports !== null) {
+            foreach ($preloadedDailyReports as $rep) {
+                $dailyReportsByFacDate["{$rep->schedule_date->toDateString()}|{$rep->faculty_id}"] = $rep;
+            }
+            $queriedIds = $preloadedReportFacIds !== null
+                ? array_map('intval', $preloadedReportFacIds)
+                : $preloadedDailyReports->pluck('faculty_id')->map(static fn ($id): int => (int) $id)->unique()->all();
+            $missingReportFacIds = array_values(array_diff(array_map('intval', array_keys($neededFacIds)), $queriedIds));
+        } else {
+            $missingReportFacIds = array_map('intval', array_keys($neededFacIds));
+        }
+        if ($missingReportFacIds !== [] && Schema::hasTable('teacher_daily_eod_reports')) {
             $reportsQuery = TeacherDailyEodReport::query()
-                ->whereIn('faculty_id', array_keys($neededFacIds));
+                ->whereIn('faculty_id', $missingReportFacIds);
             DateFilter::range($reportsQuery, 'schedule_date', $dateFrom, $dateTo);
             foreach ($reportsQuery->get() as $rep) {
                 $dailyReportsByFacDate["{$rep->schedule_date->toDateString()}|{$rep->faculty_id}"] = $rep;
             }
         }
 
+        $windowSvc = app(ResolutionWindowService::class);
         $rows = [];
         $availableDates = [];
 
@@ -2527,7 +2545,7 @@ final class ReportBuilderService
                     $lastClassEnd = $tEnd;
                 }
             }
-            $windowMeta = app(ResolutionWindowService::class)->eodWindowForDate($dStr, $submittedAtIst, $fId, $lastClassEnd);
+            $windowMeta = $windowSvc->eodWindowForDate($dStr, $submittedAtIst, $fId, $lastClassEnd);
             $cutoffAt = Carbon::parse($windowMeta['eod_deadline'], 'Asia/Kolkata');
             $rowCutoffTime = $windowMeta['cutoff_time'];
             $rowCutoffLabel = $windowMeta['eod_deadline_label'];

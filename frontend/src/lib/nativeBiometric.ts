@@ -132,8 +132,12 @@ export function isMobileBiometricLockEnabled(userId?: number): boolean {
 export function setMobileBiometricLockEnabled(enabled: boolean, userId?: number): void {
   if (typeof window === "undefined") return;
   if (enabled && userId !== undefined) {
-    window.localStorage.setItem(MOBILE_BIO_LOCK_KEY, "1");
-    window.localStorage.setItem(MOBILE_BIO_LOCK_USER_KEY, String(userId));
+    try {
+      window.localStorage.setItem(MOBILE_BIO_LOCK_KEY, "1");
+      window.localStorage.setItem(MOBILE_BIO_LOCK_USER_KEY, String(userId));
+    } catch {
+      // ignore storage quota/privacy-mode errors
+    }
   } else {
     clearMobileBiometricLock();
   }
@@ -141,8 +145,12 @@ export function setMobileBiometricLockEnabled(enabled: boolean, userId?: number)
 
 export function clearMobileBiometricLock(): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(MOBILE_BIO_LOCK_KEY);
-  window.localStorage.removeItem(MOBILE_BIO_LOCK_USER_KEY);
+  try {
+    window.localStorage.removeItem(MOBILE_BIO_LOCK_KEY);
+    window.localStorage.removeItem(MOBILE_BIO_LOCK_USER_KEY);
+  } catch {
+    // ignore storage errors
+  }
   clearMobileBiometricUnlockedForSession();
 }
 
