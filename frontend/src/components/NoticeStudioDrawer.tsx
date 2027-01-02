@@ -1222,7 +1222,7 @@ function NoticeStudioDrawerBody({
                 className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
               />
             </label>
-            {user.is_super_admin && !user.wing_restricted_campus_id && (
+            {user.is_super_admin && !user.wing_restricted_campus_id && !(user.wing_restricted_campus_ids && user.wing_restricted_campus_ids.length > 0) && (
               <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#010440] pb-1.5">
                 <input
                   type="checkbox"

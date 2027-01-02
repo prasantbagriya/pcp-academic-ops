@@ -58,7 +58,8 @@ final class AdminActionOtpController extends Controller
 
     private function authorizeChallengeTarget(User $actor, string $entityType, int $entityId): ?JsonResponse
     {
-        $wingCampusId = $actor->wingRestrictedCampusId();
+        $wingCampusIds = $actor->wingRestrictedCampusIds();
+        $canAccessWing = static fn (int $cid): bool => $wingCampusIds === null || in_array($cid, $wingCampusIds, true);
 
         switch ($entityType) {
             case 'USER':
@@ -69,7 +70,7 @@ final class AdminActionOtpController extends Controller
                 if ($target->isSupportOwner()) {
                     return response()->json(['success' => false, 'message' => 'Forbidden: cannot target this account.'], 403);
                 }
-                if ($wingCampusId !== null && ($target->isSuperAdmin() || ! $target->isVisibleInCampus($wingCampusId))) {
+                if ($wingCampusIds !== null && ($target->isSuperAdmin() || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $target->isVisibleInCampus($cid)))) {
                     return response()->json(['success' => false, 'message' => 'Forbidden: target user is outside your assigned wing.'], 403);
                 }
                 break;
@@ -79,7 +80,7 @@ final class AdminActionOtpController extends Controller
                 if ($campus === null) {
                     return response()->json(['success' => false, 'message' => 'Target campus not found.'], 404);
                 }
-                if ($wingCampusId !== null && (int) $campus->id !== $wingCampusId) {
+                if (! $canAccessWing((int) $campus->id)) {
                     return response()->json(['success' => false, 'message' => 'Forbidden: target campus is outside your assigned wing.'], 403);
                 }
                 break;
@@ -89,7 +90,7 @@ final class AdminActionOtpController extends Controller
                 if ($division === null) {
                     return response()->json(['success' => false, 'message' => 'Target division not found.'], 404);
                 }
-                if ($wingCampusId !== null && (int) $division->campus_id !== $wingCampusId) {
+                if (! $canAccessWing((int) $division->campus_id)) {
                     return response()->json(['success' => false, 'message' => 'Forbidden: target division is outside your assigned wing.'], 403);
                 }
                 break;
@@ -99,7 +100,7 @@ final class AdminActionOtpController extends Controller
                 if ($building === null) {
                     return response()->json(['success' => false, 'message' => 'Target building not found.'], 404);
                 }
-                if ($wingCampusId !== null && (int) $building->campus_id !== $wingCampusId) {
+                if (! $canAccessWing((int) $building->campus_id)) {
                     return response()->json(['success' => false, 'message' => 'Forbidden: target building is outside your assigned wing.'], 403);
                 }
                 break;
@@ -109,7 +110,7 @@ final class AdminActionOtpController extends Controller
                 if ($room === null) {
                     return response()->json(['success' => false, 'message' => 'Target room not found.'], 404);
                 }
-                if ($wingCampusId !== null && (int) $room->campus_id !== $wingCampusId) {
+                if (! $canAccessWing((int) $room->campus_id)) {
                     return response()->json(['success' => false, 'message' => 'Forbidden: target room is outside your assigned wing.'], 403);
                 }
                 break;
@@ -119,7 +120,7 @@ final class AdminActionOtpController extends Controller
                 if ($batch === null) {
                     return response()->json(['success' => false, 'message' => 'Target batch not found.'], 404);
                 }
-                if ($wingCampusId !== null && (int) $batch->campus_id !== $wingCampusId) {
+                if (! $canAccessWing((int) $batch->campus_id)) {
                     return response()->json(['success' => false, 'message' => 'Forbidden: target batch is outside your assigned wing.'], 403);
                 }
                 break;

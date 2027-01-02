@@ -195,8 +195,8 @@ final class StaffNoticeDispatchService
 
         $resolvedCampus = $campusId !== null
             ? Campus::query()->with('academicHeadUser')->find($campusId)
-            : ($issuer->wingRestrictedCampusId() !== null
-                ? Campus::query()->with('academicHeadUser')->find($issuer->wingRestrictedCampusId())
+            : (($issuer->wingRestrictedCampusIds() !== null && count($issuer->wingRestrictedCampusIds()) === 1)
+                ? Campus::query()->with('academicHeadUser')->find($issuer->wingRestrictedCampusIds()[0])
                 : ($resolvedBuilding?->campus ?? $recipient->campus ?? $issuer->campus));
         $wingProfile = $resolvedCampus?->effectiveNoticeProfile();
 

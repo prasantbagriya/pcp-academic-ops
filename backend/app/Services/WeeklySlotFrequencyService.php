@@ -33,10 +33,13 @@ final class WeeklySlotFrequencyService
     public static function buildMapForTasks(
         Collection $tasks,
         int $facultyId,
-        ?int $restrictCampusId = null,
+        int|array|null $restrictCampusId = null,
         bool $publishedOnly = false,
         ?string $maxDate = null,
     ): array {
+        $restrictCampusIds = is_array($restrictCampusId)
+            ? array_values(array_unique(array_map('intval', $restrictCampusId)))
+            : ($restrictCampusId !== null ? [(int) $restrictCampusId] : null);
         if ($facultyId <= 0 || $tasks->isEmpty()) {
             return [];
         }
@@ -101,7 +104,7 @@ final class WeeklySlotFrequencyService
             })
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($publishedOnly, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
-            ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
+            ->when($restrictCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $restrictCampusIds !== [] ? $restrictCampusIds : [-1]))
             ->orderBy('schedule_date')
             ->orderBy('start_time');
 

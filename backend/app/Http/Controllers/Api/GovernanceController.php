@@ -54,24 +54,24 @@ final class GovernanceController extends Controller
         }
 
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing(s).',
             ], 403);
         }
 
-        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $effectiveCampusIds = ($requestedCampusId !== null && $requestedCampusId > 0) ? [$requestedCampusId] : $wingCampusIds;
         $ownerFacultyId = $request->filled('owner_faculty_id') ? (int) $request->query('owner_faculty_id') : null;
-        if ($ownerFacultyId !== null && $ownerFacultyId > 0 && $wingCampusId !== null) {
+        if ($ownerFacultyId !== null && $ownerFacultyId > 0 && $wingCampusIds !== null) {
             $targetFac = Faculty::query()->with('campusAssignments')->find($ownerFacultyId);
-            if ($targetFac !== null && ! $targetFac->isVisibleInCampus($wingCampusId)) {
+            if ($targetFac !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $targetFac->isVisibleInCampus($cid))) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: this teacher is scoped outside your assigned wing.',
+                    'message' => 'Forbidden: this teacher is scoped outside your assigned wing(s).',
                 ], 403);
             }
         }
@@ -94,7 +94,7 @@ final class GovernanceController extends Controller
                 ...($hasDspPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
                 ...($hasDspApprovalCols ? ['submittedByFaculty:id,faculty_code,name', 'approvedBy:id,name'] : []),
             ])
-            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effectiveCampusIds))
             ->when($ownerFacultyId !== null && $ownerFacultyId > 0 && $hasDspPlanCols, fn ($q) => $q->where('owner_faculty_id', $ownerFacultyId))
             ->when(in_array($statusFilter, ['ACTIVE', 'ARCHIVED', 'PENDING_APPROVAL'], true), fn ($q) => $q->where('status', $statusFilter))
             ->orderByRaw("CASE status WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'ACTIVE' THEN 1 ELSE 2 END")
@@ -267,11 +267,11 @@ final class GovernanceController extends Controller
         })->values()->all();
 
         $executionPlans = $executionPlansRaw->map($serializePlan)->values()->all();
-        $adherence = $this->dspService->buildAdherenceOverview($effectiveCampusId)->values()->all();
-        $subjectComparison = app(DspTrackingEngineService::class)->buildMasterSubjectComparisonReport($effectiveCampusId);
+        $adherence = $this->dspService->buildAdherenceOverview($effectiveCampusIds)->values()->all();
+        $subjectComparison = app(DspTrackingEngineService::class)->buildMasterSubjectComparisonReport($effectiveCampusIds);
 
-        $subjectOptions = $this->collectDspSubjectOptions($effectiveCampusId);
-        $classLabelOptions = $this->collectDspClassLabelOptions($effectiveCampusId);
+        $subjectOptions = $this->collectDspSubjectOptions($effectiveCampusIds);
+        $classLabelOptions = $this->collectDspClassLabelOptions($effectiveCampusIds);
 
         return response()->json([
             'success' => true,
@@ -289,14 +289,14 @@ final class GovernanceController extends Controller
     public function dspSubjectComparison(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
 
         $report = app(DspTrackingEngineService::class)->buildMasterSubjectComparisonReport(
-            campusId: $wingCampusId ?? $requestedCampusId,
+            campusId: ($requestedCampusId !== null && $requestedCampusId > 0) ? $requestedCampusId : $wingCampusIds,
             subject: $request->filled('subject') ? trim((string) $request->query('subject')) : null,
             classLabel: $request->filled('class_label') ? trim((string) $request->query('class_label')) : null,
         );
@@ -305,10 +305,17 @@ final class GovernanceController extends Controller
     }
 
     /**
+     * @param  int|list<int>|null  $campusId
      * @return list<string>
      */
-    private function collectDspSubjectOptions(?int $campusId): array
+    private function collectDspSubjectOptions(int|array|null $campusId): array
     {
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
+        }
         $set = [];
         $push = static function (?string $raw) use (&$set): void {
             $trimmed = trim((string) $raw);
@@ -332,21 +339,21 @@ final class GovernanceController extends Controller
                     $q->whereNull('user_id')
                         ->orWhereHas('user', static fn ($uq) => $uq->where('is_active', true));
                 })
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('home_campus_id', $campusId))
+                ->when($campusIds !== null, fn ($q) => $q->whereIn('home_campus_id', $campusIds))
                 ->distinct()
                 ->pluck('subject')
                 ->each(static fn ($s) => $push($s));
         }
         if (Schema::hasTable('dsp_plans')) {
             DspPlan::query()
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
                 ->distinct()
                 ->pluck('subject')
                 ->each(static fn ($s) => $push($s));
         }
         if (Schema::hasTable('ocs_slots')) {
             \App\Models\OcsSlot::query()
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
                 ->whereNotNull('subject')
                 ->distinct()
                 ->limit(100)
@@ -361,10 +368,17 @@ final class GovernanceController extends Controller
     }
 
     /**
+     * @param  int|list<int>|null  $campusId
      * @return list<string>
      */
-    private function collectDspClassLabelOptions(?int $campusId): array
+    private function collectDspClassLabelOptions(int|array|null $campusId): array
     {
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
+        }
         $set = [];
         $push = static function (?string $raw) use (&$set): void {
             $trimmed = trim((string) $raw);
@@ -383,7 +397,7 @@ final class GovernanceController extends Controller
         if (Schema::hasTable('batches')) {
             \App\Models\Batch::query()
                 ->where('is_active', true)
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
                 ->whereNotNull('short_class_label')
                 ->distinct()
                 ->pluck('short_class_label')
@@ -391,7 +405,7 @@ final class GovernanceController extends Controller
         }
         if (Schema::hasTable('dsp_plans') && Schema::hasColumn('dsp_plans', 'class_label')) {
             DspPlan::query()
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
                 ->whereNotNull('class_label')
                 ->distinct()
                 ->pluck('class_label')
@@ -437,11 +451,11 @@ final class GovernanceController extends Controller
             'lectures.*.planned_minutes' => ['nullable', 'integer', 'min:20', 'max:600'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $data['campus_id'], $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can create DSP plans only for their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can create DSP plans only for their assigned wing(s).',
             ], 403);
         }
 
@@ -479,18 +493,16 @@ final class GovernanceController extends Controller
             ], 422);
         }
 
-        if ($wingCampusId !== null && ! empty($data['owner_faculty_id'])) {
+        if ($wingCampusIds !== null && ! empty($data['owner_faculty_id'])) {
             $ownerFaculty = Faculty::query()->with('campusAssignments')->find((int) $data['owner_faculty_id']);
             if ($ownerFaculty === null) {
                 return response()->json(['success' => false, 'message' => 'Assigned teacher not found.'], 422);
             }
-            $visibleInWing = (int) $ownerFaculty->home_campus_id === $wingCampusId
-                || ($ownerFaculty->visibility_mode ?? 'WING_SCOPED') === 'GLOBAL'
-                || $ownerFaculty->campusAssignments->contains(static fn ($a): bool => (int) $a->campus_id === $wingCampusId);
+            $visibleInWing = collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $ownerFaculty->isVisibleInCampus($cid));
             if (! $visibleInWing) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin can assign only teachers belonging to or shared with their assigned wing.',
+                    'message' => 'Forbidden: Wing Admin can assign only teachers belonging to or shared with their assigned wing(s).',
                 ], 403);
             }
         }
@@ -583,9 +595,9 @@ final class GovernanceController extends Controller
     public function assignMasterDspToBatch(Request $request, DspPlan $plan): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
-            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can assign plans only inside their assigned wing.'], 403);
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $plan->campus_id, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can assign plans only inside their assigned wing(s).'], 403);
         }
         if (! Schema::hasColumn('dsp_plans', 'is_master_plan') || ! $plan->is_master_plan) {
             return response()->json(['success' => false, 'message' => 'Only a Subject + Class Master Lecture Plan can be assigned to batches.'], 422);
@@ -638,10 +650,10 @@ final class GovernanceController extends Controller
                 }
             }
             $ownerFid = isset($item['owner_faculty_id']) && (int) $item['owner_faculty_id'] > 0 ? (int) $item['owner_faculty_id'] : null;
-            if ($wingCampusId !== null && $ownerFid !== null) {
+            if ($wingCampusIds !== null && $ownerFid !== null) {
                 $fac = Faculty::query()->with('campusAssignments')->find($ownerFid);
-                if ($fac === null || ! $fac->isVisibleInCampus($wingCampusId)) {
-                    $errors[] = "Teacher #{$ownerFid} is outside your assigned wing.";
+                if ($fac === null || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $fac->isVisibleInCampus($cid))) {
+                    $errors[] = "Teacher #{$ownerFid} is outside your assigned wing(s).";
                     continue;
                 }
             }
@@ -679,8 +691,8 @@ final class GovernanceController extends Controller
 
     public function syncMasterDspToLinked(Request $request, DspPlan $plan): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $plan->campus_id, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
         if (! Schema::hasColumn('dsp_plans', 'is_master_plan') || ! $plan->is_master_plan) {
@@ -700,8 +712,8 @@ final class GovernanceController extends Controller
 
     public function appendDspLecture(Request $request, DspPlan $plan): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $plan->campus_id, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
@@ -740,11 +752,11 @@ final class GovernanceController extends Controller
     public function approveDsp(Request $request, DspPlan $plan): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $plan->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can approve DSP plans only for their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can approve DSP plans only for their assigned wing(s).',
             ], 403);
         }
 
@@ -753,13 +765,13 @@ final class GovernanceController extends Controller
         ]);
 
         $hasApprovalCols = Schema::hasColumn('dsp_plans', 'approved_by_user_id');
-        $txResult = Cache::lock("dsp_approve_{$plan->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($plan, $user, $wingCampusId, $data, $hasApprovalCols): array {
+        $txResult = Cache::lock("dsp_approve_{$plan->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($plan, $user, $wingCampusIds, $data, $hasApprovalCols): array {
             $locked = DspPlan::query()
                 ->whereKey($plan->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($wingCampusId !== null && (int) $locked->campus_id !== $wingCampusId) {
+            if ($wingCampusIds !== null && ! in_array((int) $locked->campus_id, $wingCampusIds, true)) {
                 return ['outcome' => 'forbidden'];
             }
 
@@ -863,8 +875,12 @@ final class GovernanceController extends Controller
             'custom_ah_note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        $campusId = $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null);
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        $requestedCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+        $campusId = $requestedCampusId ?? $wingCampusIds;
 
         $result = $this->penaltyService->dispatchMonthToCa(
             billingMonth: $data['billing_month'],
@@ -883,8 +899,8 @@ final class GovernanceController extends Controller
 
     public function archiveDsp(Request $request, DspPlan $plan): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $plan->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can archive DSP plans only for their assigned wing.',
@@ -910,8 +926,8 @@ final class GovernanceController extends Controller
             'start_date' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $data['campus_id'], $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
 
@@ -935,8 +951,8 @@ final class GovernanceController extends Controller
             'date' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $data['campus_id'], $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
 
@@ -952,8 +968,8 @@ final class GovernanceController extends Controller
 
     public function recomputeDsp(Request $request, DspPlan $plan): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $plan->campus_id, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
@@ -972,10 +988,10 @@ final class GovernanceController extends Controller
             return response()->json(['success' => true, 'data' => []]);
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $rows = \App\Models\DspChangeRequest::query()
             ->with(['plan.campus:id,code', 'lecture:id,lecture_no,topic_name', 'requestedByFaculty:id,faculty_code,name', 'reviewedBy:id,name'])
-            ->when($wingCampusId !== null, fn ($q) => $q->whereHas('plan', fn ($pq) => $pq->where('campus_id', $wingCampusId)))
+            ->when($wingCampusIds !== null, fn ($q) => $q->whereHas('plan', fn ($pq) => $pq->whereIn('campus_id', $wingCampusIds)))
             ->orderByRaw("CASE status WHEN 'PENDING' THEN 0 ELSE 1 END")
             ->orderByDesc('id')
             ->limit(100)
@@ -1006,8 +1022,8 @@ final class GovernanceController extends Controller
     {
         $user = $request->user();
         $changeRequest->loadMissing(['plan', 'lecture']);
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) ($changeRequest->plan?->campus_id ?? 0) !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) ($changeRequest->plan?->campus_id ?? 0), $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
@@ -1355,8 +1371,8 @@ final class GovernanceController extends Controller
         }
 
         $faculty = Faculty::query()->with(['user.pushSubscriptions', 'campusAssignments'])->findOrFail((int) $data['faculty_id']);
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $faculty->isVisibleInCampus($cid))) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: you can submit fault points only for faculty visible in your assigned wing.',
@@ -1411,17 +1427,17 @@ final class GovernanceController extends Controller
             'send_push' => ['nullable', 'boolean'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
 
-        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
+        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusIds, $data, $hasNoticeCol): array {
             $locked = FacultyPenaltyEntry::query()
                 ->with('faculty.campusAssignments')
                 ->whereKey($entry->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($wingCampusId !== null && ($locked->faculty === null || ! $locked->faculty->isVisibleInCampus($wingCampusId))) {
+            if ($wingCampusIds !== null && ($locked->faculty === null || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $locked->faculty->isVisibleInCampus($cid)))) {
                 return ['outcome' => 'forbidden'];
             }
             if ($locked->status !== 'PENDING_APPROVAL') {
@@ -1527,17 +1543,17 @@ final class GovernanceController extends Controller
             'send_push' => ['nullable', 'boolean'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
 
-        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
+        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusIds, $data, $hasNoticeCol): array {
             $locked = FacultyPenaltyEntry::query()
                 ->with('faculty.campusAssignments')
                 ->whereKey($entry->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($wingCampusId !== null && ($locked->faculty === null || ! $locked->faculty->isVisibleInCampus($wingCampusId))) {
+            if ($wingCampusIds !== null && ($locked->faculty === null || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $locked->faculty->isVisibleInCampus($cid)))) {
                 return ['outcome' => 'forbidden'];
             }
             if ($locked->status !== 'ACTIVE') {
@@ -1606,17 +1622,17 @@ final class GovernanceController extends Controller
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
 
-        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
+        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusIds, $data, $hasNoticeCol): array {
             $locked = FacultyPenaltyEntry::query()
                 ->with('faculty.campusAssignments')
                 ->whereKey($entry->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($wingCampusId !== null && ($locked->faculty === null || ! $locked->faculty->isVisibleInCampus($wingCampusId))) {
+            if ($wingCampusIds !== null && ($locked->faculty === null || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $locked->faculty->isVisibleInCampus($cid)))) {
                 return ['outcome' => 'forbidden'];
             }
             if ($locked->status !== 'PENDING_APPROVAL') {
@@ -1684,15 +1700,15 @@ final class GovernanceController extends Controller
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusId, $data): array {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusIds, $data): array {
             $locked = FacultyPenaltyEntry::query()
                 ->with('faculty.campusAssignments')
                 ->whereKey($entry->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($wingCampusId !== null && ($locked->faculty === null || ! $locked->faculty->isVisibleInCampus($wingCampusId))) {
+            if ($wingCampusIds !== null && ($locked->faculty === null || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $locked->faculty->isVisibleInCampus($cid)))) {
                 return ['outcome' => 'forbidden'];
             }
             if ($locked->status !== 'ACTIVE') {
@@ -1831,7 +1847,7 @@ final class GovernanceController extends Controller
         if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
             $date = now('Asia/Kolkata')->toDateString();
         }
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $isBuildingViewer = $user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->isSuperAdmin();
         $allowedBuildingIds = $isBuildingViewer ? $user->assignedBuildingIds() : [];
 
@@ -1857,17 +1873,17 @@ final class GovernanceController extends Controller
             DateFilter::eq($query, 'leave_date', $date);
         }
 
-        if ($wingCampusId !== null && ! $isBuildingViewer) {
-            $query->where(function ($wq) use ($wingCampusId): void {
-                $wq->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId))
-                    ->orWhereHas('user', fn ($uq) => $uq->where('campus_id', $wingCampusId));
+        if ($wingCampusIds !== null && ! $isBuildingViewer) {
+            $query->where(function ($wq) use ($wingCampusIds): void {
+                $wq->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $wingCampusIds))
+                    ->orWhereHas('user', fn ($uq) => $uq->whereIn('campus_id', $wingCampusIds));
             });
         } elseif ($isBuildingViewer) {
             $query->whereHas('user', fn ($uq) => $uq->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]));
         }
 
         $leaves = $query->limit(150)->get();
-        $uncovered = $this->leaveService->uncoveredFloorLeaves($date, $wingCampusId);
+        $uncovered = $this->leaveService->uncoveredFloorLeaves($date, $wingCampusIds);
         if ($isBuildingViewer) {
             $uncovered = array_values(array_filter(
                 $uncovered,
@@ -1877,9 +1893,9 @@ final class GovernanceController extends Controller
 
         $uncoveredStaff = $isBuildingViewer
             ? []
-            : $this->leaveService->uncoveredStaffLeaves($date, $wingCampusId);
+            : $this->leaveService->uncoveredStaffLeaves($date, $wingCampusIds);
 
-        $teacherSlotSummary = $this->leaveService->uncoveredSlotsOnDate($date, $wingCampusId);
+        $teacherSlotSummary = $this->leaveService->uncoveredSlotsOnDate($date, $wingCampusIds);
         $slotsByFacultyId = collect(array_merge(
             $teacherSlotSummary['uncovered_slots'],
             $teacherSlotSummary['covered_slots'],
@@ -1895,8 +1911,8 @@ final class GovernanceController extends Controller
             ->where('is_active', true)
             ->orderBy('role')
             ->orderBy('name');
-        if ($wingCampusId !== null && ! $isBuildingViewer) {
-            $staffUsersQuery->where('campus_id', $wingCampusId);
+        if ($wingCampusIds !== null && ! $isBuildingViewer) {
+            $staffUsersQuery->whereIn('campus_id', $wingCampusIds);
         } elseif ($isBuildingViewer) {
             $staffUsersQuery->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]);
         }
@@ -1919,7 +1935,7 @@ final class GovernanceController extends Controller
                 StaffCoverageOverride::query()
                     ->with(['campus:id,code', 'building:id,code', 'originalUser:id,name,role', 'replacementUser:id,name,role', 'assignedBy:id,name'])
                     ->where('is_active', true)
-                    ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('campus_id', $wingCampusId))
+                    ->when($wingCampusIds !== null && ! $isBuildingViewer, fn ($q) => $q->whereIn('campus_id', $wingCampusIds))
                     ->when($isBuildingViewer, fn ($q) => $q->whereIn('building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]))
                     ->orderByDesc('id'),
                 'coverage_date',
@@ -2165,7 +2181,7 @@ final class GovernanceController extends Controller
                 return response()->json(['success' => false, 'message' => 'Forbidden: only Super Admin can change status for this staff role.'], 403);
             }
 
-            $wingId = $actor->wingRestrictedCampusId();
+            $wingIds = $actor->wingRestrictedCampusIds();
             $isPureBi = $actor->isBuildingIncharge() && ! $actor->hasPermission('ocs_scheduler', 'reports_all_faculty');
             $allowedBiBuildings = $actor->isBuildingIncharge()
                 ? array_values(array_unique(array_merge(
@@ -2177,8 +2193,8 @@ final class GovernanceController extends Controller
             $matchesWing = ! $isPureBi
                 && ! ($isSchedulerOnly && $leave->user?->role === UserRole::BUILDING_INCHARGE)
                 && (
-                    ($leave->faculty !== null && $wingId !== null && $leave->faculty->isVisibleInCampus($wingId))
-                    || ($leave->user !== null && $wingId !== null && (int) $leave->user->campus_id === $wingId)
+                    ($leave->faculty !== null && $wingIds !== null && collect($wingIds)->contains(fn (int $cid): bool => $cid > 0 && $leave->faculty->isVisibleInCampus($cid)))
+                    || ($leave->user !== null && $wingIds !== null && in_array((int) $leave->user->campus_id, $wingIds, true))
                 );
             $targetUserBuildings = $leave->user !== null
                 ? $leave->user->loadMissing('assignedBuildings')->assignedBuildingIds()
@@ -2257,7 +2273,7 @@ final class GovernanceController extends Controller
         if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
             $date = now('Asia/Kolkata')->toDateString();
         }
-        $wingCampusId = $actor->wingRestrictedCampusId();
+        $wingCampusIds = $actor->wingRestrictedCampusIds();
         $isBuildingViewer = $actor->isBuildingIncharge() && ! $actor->isAdminHead() && ! $actor->isSuperAdmin();
         $allowedBuildingIds = $isBuildingViewer
             ? array_values(array_unique(array_merge(
@@ -2269,14 +2285,14 @@ final class GovernanceController extends Controller
         $overrides = DateFilter::eq(
             FloorCoverageOverride::query()
                 ->with(['campus:id,code', 'building:id,code,name', 'originalFloorUser:id,name', 'replacementFloorUser:id,name', 'assignedBy:id,name'])
-                ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($wingCampusIds !== null && ! $isBuildingViewer, fn ($q) => $q->whereIn('campus_id', $wingCampusIds))
                 ->when($isBuildingViewer, fn ($q) => $q->whereIn('building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]))
                 ->orderByDesc('id'),
             'coverage_date',
             $date,
         )->get();
 
-        $uncovered = $this->leaveService->uncoveredFloorLeaves($date, $wingCampusId);
+        $uncovered = $this->leaveService->uncoveredFloorLeaves($date, $wingCampusIds);
         if ($isBuildingViewer) {
             $uncovered = array_values(array_filter(
                 $uncovered,
@@ -2292,7 +2308,7 @@ final class GovernanceController extends Controller
             ->with(['campus:id,code', 'assignedBuilding:id,code'])
             ->where('role', UserRole::FLOOR_INCHARGE->value)
             ->where('is_active', true)
-            ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($wingCampusIds !== null && ! $isBuildingViewer, fn ($q) => $q->whereIn('campus_id', $wingCampusIds))
             ->when($isBuildingViewer, function ($q) use ($allowedBuildingIds, $allowedBuildingCampusIds): void {
                 // Allow same-building first and same-wing peers (strictly wing-isolated) so a single-FI building still has backup options.
                 $q->where(function ($sq) use ($allowedBuildingIds, $allowedBuildingCampusIds): void {
@@ -2311,12 +2327,12 @@ final class GovernanceController extends Controller
                     ->with(['user.campus:id,code', 'user.assignedBuilding:id,code'])
                     ->where('status', 'PENDING')
                     ->whereNotNull('user_id')
-                    ->whereHas('user', function ($q) use ($wingCampusId, $isBuildingViewer, $allowedBuildingIds): void {
+                    ->whereHas('user', function ($q) use ($wingCampusIds, $isBuildingViewer, $allowedBuildingIds): void {
                         $q->where('role', UserRole::FLOOR_INCHARGE->value);
                         if ($isBuildingViewer) {
                             $q->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]);
-                        } elseif ($wingCampusId !== null) {
-                            $q->where('campus_id', $wingCampusId);
+                        } elseif ($wingCampusIds !== null) {
+                            $q->whereIn('campus_id', $wingCampusIds);
                         }
                     }),
                 'leave_date',
@@ -2387,7 +2403,7 @@ final class GovernanceController extends Controller
         $building = Building::query()->findOrFail((int) $data['building_id']);
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         if (! $isAdmin) {
-            $wingId = $actor->wingRestrictedCampusId();
+            $wingIds = $actor->wingRestrictedCampusIds();
             $allowedBiBuildings = $actor->isBuildingIncharge()
                 ? array_values(array_unique(array_merge(
                     $actor->assignedBuildingIds(),
@@ -2395,7 +2411,7 @@ final class GovernanceController extends Controller
                 )))
                 : [];
             $isBi = $actor->isBuildingIncharge() && in_array($building->id, $allowedBiBuildings, true);
-            $isWingAdmin = $wingId !== null && (int) $building->campus_id === $wingId && $actor->hasPermission('ocs_scheduler');
+            $isWingAdmin = $wingIds !== null && in_array((int) $building->campus_id, $wingIds, true) && $actor->hasPermission('ocs_scheduler');
             if (! $isBi && ! $isWingAdmin) {
                 return response()->json([
                     'success' => false,
@@ -2461,13 +2477,13 @@ final class GovernanceController extends Controller
 
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         $onlyBuildingIds = (! $isAdmin && $actor->isBuildingIncharge()) ? $actor->assignedBuildingIds() : null;
-        $onlyCampusId = ! $isAdmin ? $actor->wingRestrictedCampusId() : null;
+        $onlyCampusIds = ! $isAdmin ? $actor->wingRestrictedCampusIds() : null;
 
         $flagged = $this->leaveService->flagUncoveredFloorsForBuildingIncharge(
             date: $date,
             actor: $actor,
             onlyBuildingIds: $onlyBuildingIds,
-            onlyCampusId: $onlyCampusId,
+            onlyCampusId: $onlyCampusIds,
         );
 
         return response()->json([
@@ -2494,8 +2510,8 @@ final class GovernanceController extends Controller
 
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         $isWingHead = $actor->isAcademicHead();
-        $wingId = $actor->wingRestrictedCampusId();
-        if (! $isAdmin && (! $isWingHead || $wingId === null || $wingId !== (int) $data['campus_id'])) {
+        $wingIds = $actor->wingRestrictedCampusIds();
+        if (! $isAdmin && (! $isWingHead || $wingIds === null || ! in_array((int) $data['campus_id'], $wingIds, true))) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: only Super Admin or the assigned Wing Academic Head can delegate scheduler/building cover.',
@@ -2571,8 +2587,8 @@ final class GovernanceController extends Controller
         $actor = $request->user();
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         $isWingHead = $actor->isAcademicHead();
-        $wingId = $actor->wingRestrictedCampusId();
-        if (! $isAdmin && (! $isWingHead || $wingId === null || $wingId !== (int) $override->campus_id)) {
+        $wingIds = $actor->wingRestrictedCampusIds();
+        if (! $isAdmin && (! $isWingHead || $wingIds === null || ! in_array((int) $override->campus_id, $wingIds, true))) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
@@ -2705,14 +2721,18 @@ final class GovernanceController extends Controller
             return response()->json(['success' => true, 'data' => []]);
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+        $campusIdsFilter = ($requestedCampusId !== null && $requestedCampusId > 0) ? [$requestedCampusId] : $wingCampusIds;
         $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : now('Asia/Kolkata')->subDays(14)->toDateString();
         $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : now('Asia/Kolkata')->addDays(1)->toDateString();
 
         $logs = SchedulerComplianceLog::query()
             ->with(['campus:id,code,name', 'actor:id,name'])
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('campus_id', $campusIdsFilter))
             ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $dateFrom, $dateTo))
             ->orderByDesc('occurred_at')
             ->orderByDesc('id')
@@ -2722,7 +2742,7 @@ final class GovernanceController extends Controller
         $report = app(\App\Services\SchedulerSubmissionReportService::class)->buildReport(
             dateFrom: $dateFrom,
             dateTo: $dateTo,
-            campusId: $campusId,
+            campusId: $campusIdsFilter,
             viewer: $request->user(),
         );
 
@@ -2753,7 +2773,7 @@ final class GovernanceController extends Controller
 
     public function birthdays(Request $request): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $today = now('Asia/Kolkata')->startOfDay();
         $upcomingMap = [];
         for ($i = 0; $i <= 7; $i++) {
@@ -2768,7 +2788,7 @@ final class GovernanceController extends Controller
             ->excludeAdminAccounts()
             ->with('homeCampus:id,code')
             ->whereNotNull('date_of_birth')
-            ->when($wingCampusId !== null, fn ($q) => $q->where('home_campus_id', $wingCampusId))
+            ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('home_campus_id', $wingCampusIds))
             ->get(['id', 'user_id', 'faculty_code', 'name', 'home_campus_id', 'date_of_birth']);
 
         foreach ($faculties as $fac) {
@@ -2799,7 +2819,7 @@ final class GovernanceController extends Controller
             ->where('is_active', true)
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->whereNotNull('date_of_birth')
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $wingCampusIds))
             ->get(['id', 'name', 'role', 'campus_id', 'date_of_birth']);
 
         foreach ($users as $u) {

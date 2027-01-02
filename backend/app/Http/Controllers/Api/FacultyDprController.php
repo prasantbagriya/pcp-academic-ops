@@ -65,11 +65,14 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && $user->faculty?->id !== $faculty->id && ! $faculty->isVisibleInCampus($wingCampusId)) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        $canViewFacInWing = $wingCampusIds === null
+            || $user->faculty?->id === $faculty->id
+            || collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $faculty->isVisibleInCampus($cid));
+        if (! $canViewFacInWing) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: this teacher is scoped outside your assigned wing.',
+                'message' => 'Forbidden: this teacher is scoped outside your assigned wing(s).',
             ], 403);
         }
 
@@ -88,7 +91,7 @@ final class FacultyDprController extends Controller
                     $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
                 }
             })
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $wingCampusIds))
             ->when($isTeacherViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time');
@@ -98,7 +101,7 @@ final class FacultyDprController extends Controller
         $weeklyFreqByTask = \App\Services\WeeklySlotFrequencyService::buildMapForTasks(
             $allFetchedTasks,
             (int) $faculty->id,
-            $wingCampusId,
+            $wingCampusIds,
             $isTeacherViewer,
             $isTeacherViewer ? $tomorrowIst : null,
         );
@@ -113,7 +116,7 @@ final class FacultyDprController extends Controller
         $tasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
         $coveredTasks = $allFetchedTasks->where('faculty_id', '!=', $faculty->id)->values();
 
-        $analytics = $this->dutyService->buildDailyAnalytics($date, $wingCampusId, $faculty->id, $isTeacherViewer);
+        $analytics = $this->dutyService->buildDailyAnalytics($date, $wingCampusIds, $faculty->id, $isTeacherViewer);
         $facultyAudit = collect($analytics['faculty_audits'])
             ->firstWhere('faculty_id', $faculty->id);
 
@@ -303,11 +306,11 @@ final class FacultyDprController extends Controller
         }
 
         $data = $request->validated();
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+        $wingCampusId = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusId !== null && ! in_array((int) $data['campus_id'], $wingCampusId, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only assign DPR slots in their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only assign DPR slots in their assigned wing(s).',
             ], 403);
         }
 
@@ -355,10 +358,10 @@ final class FacultyDprController extends Controller
             ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
             : (int) $data['campus_id'];
 
-        if ($wingCampusId !== null && $creditCampusId !== $wingCampusId) {
+        if ($wingCampusId !== null && ! in_array($creditCampusId, $wingCampusId, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can credit recording hours only to their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can credit recording hours only to their assigned wing(s).',
             ], 403);
         }
 
@@ -503,11 +506,11 @@ final class FacultyDprController extends Controller
 
     public function updateTask(StoreDprTaskRequest $request, FacultyDprTask $task): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+        $wingCampusId = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusId !== null && ! in_array((int) $task->campus_id, $wingCampusId, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only edit manual DPR tasks within their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only edit manual DPR tasks within their assigned wing(s).',
             ], 403);
         }
 
@@ -519,10 +522,10 @@ final class FacultyDprController extends Controller
         }
 
         $data = $request->validated();
-        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+        if ($wingCampusId !== null && ! in_array((int) $data['campus_id'], $wingCampusId, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only move DPR tasks inside their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only move DPR tasks inside their assigned wing(s).',
             ], 403);
         }
 
@@ -618,10 +621,10 @@ final class FacultyDprController extends Controller
             ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
             : (int) $data['campus_id'];
 
-        if ($wingCampusId !== null && $creditCampusId !== $wingCampusId) {
+        if ($wingCampusId !== null && ! in_array($creditCampusId, $wingCampusId, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can credit recording hours only to their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can credit recording hours only to their assigned wing(s).',
             ], 403);
         }
 
@@ -847,11 +850,11 @@ final class FacultyDprController extends Controller
 
     public function destroyTask(Request $request, FacultyDprTask $task): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+        $wingCampusId = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusId !== null && ! in_array((int) $task->campus_id, $wingCampusId, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only delete manual DPR tasks within their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only delete manual DPR tasks within their assigned wing(s).',
             ], 403);
         }
 
@@ -984,11 +987,11 @@ final class FacultyDprController extends Controller
     public function notifySchedule(Request $request, Faculty $faculty): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $faculty->isVisibleInCampus($cid))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: this teacher is scoped outside your assigned wing.',
+                'message' => 'Forbidden: this teacher is scoped outside your assigned wing(s).',
             ], 403);
         }
 
@@ -1008,7 +1011,7 @@ final class FacultyDprController extends Controller
             })
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $wingCampusIds))
             ->orderBy('start_time');
 
         $tasks = DateFilter::eq($tasksQuery, 'schedule_date', $scheduleDate)->get();
@@ -1161,11 +1164,11 @@ final class FacultyDprController extends Controller
             'allow_clash' => ['nullable', 'boolean'],
         ]);
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $data['campus_id'], $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only assign DPR slots in their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only assign DPR slots in their assigned wing(s).',
             ], 403);
         }
 
@@ -1214,10 +1217,10 @@ final class FacultyDprController extends Controller
         $creditCampusId = $taskType === 'VIDEO_RECORDING'
             ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
             : (int) $data['campus_id'];
-        if ($wingCampusId !== null && $creditCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && ! in_array($creditCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only assign credit campus within their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only assign credit campus within their assigned wing(s).',
             ], 403);
         }
         if ($locErr = $this->validateDprLocationHierarchy($data)) {
@@ -1418,11 +1421,11 @@ final class FacultyDprController extends Controller
     public function upcomingSchedule(Request $request, Faculty $faculty): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $faculty->isVisibleInCampus($cid))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: this teacher is scoped outside your assigned wing.',
+                'message' => 'Forbidden: this teacher is scoped outside your assigned wing(s).',
             ], 403);
         }
 
@@ -1451,7 +1454,7 @@ final class FacultyDprController extends Controller
                     ->orWhere('substitute_faculty_id', $faculty->id);
             })
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $wingCampusIds))
             ->orderBy('schedule_date')
             ->orderBy('start_time');
         $rawRows = DateFilter::range($tasks, 'schedule_date', $dateFrom, $dateTo)->limit(501)->get();
@@ -1461,7 +1464,7 @@ final class FacultyDprController extends Controller
         $weeklyFreqByTask = \App\Services\WeeklySlotFrequencyService::buildMapForTasks(
             $rows,
             (int) $faculty->id,
-            $wingCampusId,
+            $wingCampusIds,
             false,
             null,
         );

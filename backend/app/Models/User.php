@@ -323,29 +323,64 @@ final class User extends Authenticatable
 
     public function wingRestrictedCampusId(): ?int
     {
+        $ids = $this->wingRestrictedCampusIds();
+        if ($ids === null) {
+            return null;
+        }
+
+        return $ids[0];
+    }
+
+    /**
+     * Authoritative list of campus/wing IDs this user is restricted to.
+     * - Returns null when unrestricted (Super Admin, Support Owner, Global Scheduler/QA Manager, CA without wing scope, pure Teacher).
+     * - Returns list<int> (1 or more campus IDs) when WING_SCOPED (multi-wing users receive ALL assigned wing IDs).
+     * - Returns [-1] to fail closed when a scoped/privileged user has zero wings assigned.
+     *
+     * @return list<int>|null
+     */
+    public function wingRestrictedCampusIds(): ?array
+    {
         if ($this->isSuperAdmin() || $this->isSupportOwner()) {
             return null;
         }
 
-        $effectiveCampusId = $this->campus_id !== null
-            ? (int) $this->campus_id
-            : ($this->visibleCampusIds()[0] ?? null);
+        $isPureTeacher = $this->role === UserRole::TEACHER && ! $this->hasPermission(
+            'ocs_scheduler',
+            'reports_all_faculty',
+            'audit_alerts',
+            'user_access_management',
+            'profile_directory',
+            'resolutions_approval',
+            'notices_dispatch',
+            'faculty_dpr',
+            'floor_manager',
+            'building_incharge',
+            'qa_paper_manager',
+        );
+        if ($isPureTeacher) {
+            return null;
+        }
 
-        if ($effectiveCampusId === null) {
-            // Centralized CA/Accounts, explicitly Global Scheduler/Q&A Manager, and pure Teacher accounts operate without a fixed campus assignment.
-            $explicitGlobalNoCampus = strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
-            if (
-                $this->role === UserRole::CA_ACCOUNTS
-                || (in_array($this->role, [UserRole::SCHEDULER, UserRole::QA_MANAGER], true) && $explicitGlobalNoCampus)
-            ) {
+        $explicitGlobal = strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
+        if (in_array($this->role, [UserRole::SCHEDULER, UserRole::QA_MANAGER], true) && $explicitGlobal) {
+            return null;
+        }
+
+        $visibleIds = $this->visibleCampusIds();
+        if ($visibleIds === [] && $this->campus_id !== null && (int) $this->campus_id > 0) {
+            $visibleIds = [(int) $this->campus_id];
+        }
+
+        if ($visibleIds === []) {
+            if ($this->role === UserRole::CA_ACCOUNTS) {
                 return null;
             }
 
-            // Fail closed when a non-super scoped/privileged user has no campus assigned.
             if (
                 $this->role === UserRole::ACADEMIC_HEAD
-                || ($this->role === UserRole::SCHEDULER && strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) !== 'GLOBAL')
-                || ($this->role === UserRole::QA_MANAGER && strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) !== 'GLOBAL')
+                || ($this->role === UserRole::SCHEDULER && ! $explicitGlobal)
+                || ($this->role === UserRole::QA_MANAGER && ! $explicitGlobal)
                 || $this->hasPermission(
                     'ocs_scheduler',
                     'reports_all_faculty',
@@ -354,51 +389,11 @@ final class User extends Authenticatable
                     'profile_directory',
                     'qa_paper_manager',
                 )
-                || strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) !== 'GLOBAL'
+                || ! $explicitGlobal
             ) {
-                if ($this->role === UserRole::TEACHER && ! $this->hasPermission(
-                    'ocs_scheduler',
-                    'reports_all_faculty',
-                    'audit_alerts',
-                    'user_access_management',
-                    'profile_directory',
-                    'resolutions_approval',
-                    'notices_dispatch',
-                    'faculty_dpr',
-                    'floor_manager',
-                    'building_incharge',
-                    'qa_paper_manager',
-                )) {
-                    return null;
-                }
-
-                return -1;
+                return [-1];
             }
 
-            return null;
-        }
-
-        if (
-            $this->role === UserRole::TEACHER
-            && ! $this->hasPermission(
-                'ocs_scheduler',
-                'reports_all_faculty',
-                'audit_alerts',
-                'user_access_management',
-                'profile_directory',
-                'resolutions_approval',
-                'notices_dispatch',
-                'faculty_dpr',
-                'floor_manager',
-                'building_incharge',
-                'qa_paper_manager',
-            )
-        ) {
-            return null;
-        }
-
-        $explicitGlobal = strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
-        if (in_array($this->role, [UserRole::SCHEDULER, UserRole::QA_MANAGER], true) && $explicitGlobal) {
             return null;
         }
 
@@ -414,16 +409,31 @@ final class User extends Authenticatable
                 'qa_paper_manager',
             )
         ) {
-            return $effectiveCampusId;
+            return array_values(array_unique(array_map('intval', $visibleIds)));
         }
 
         return null;
+    }
+
+    public function hasWingAccess(?int $campusId): bool
+    {
+        $ids = $this->wingRestrictedCampusIds();
+        if ($ids === null) {
+            return true;
+        }
+
+        return $campusId !== null && $campusId > 0 && in_array((int) $campusId, $ids, true);
     }
 
     public function isGlobalVisibility(): bool
     {
         if ($this->isSuperAdmin() || $this->isSupportOwner()) {
             return true;
+        }
+
+        $userMode = strtoupper(trim((string) ($this->visibility_mode ?? '')));
+        if ($this->role !== UserRole::TEACHER && $userMode !== '') {
+            return $userMode === 'GLOBAL';
         }
 
         $faculty = $this->relationLoaded('faculty')
@@ -434,7 +444,7 @@ final class User extends Authenticatable
             return $faculty->isGlobalVisibility();
         }
 
-        return strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
+        return ($userMode !== '' ? $userMode : 'WING_SCOPED') === 'GLOBAL';
     }
 
     /**
@@ -444,17 +454,26 @@ final class User extends Authenticatable
      */
     public function visibleCampusIds(): array
     {
+        $configured = is_array($this->visible_campus_ids)
+            ? array_values(array_unique(array_filter(array_map('intval', $this->visible_campus_ids), static fn (int $id): bool => $id > 0)))
+            : [];
+
+        // Non-teacher staff roles (Scheduler, Academic Head, Q & A Manager, Building/Floor Incharge)
+        // honor explicit users.visible_campus_ids even if linked to a faculty profile.
+        if ($this->role !== UserRole::TEACHER && $configured !== []) {
+            return $configured;
+        }
+
         $faculty = $this->relationLoaded('faculty')
             ? $this->faculty
             : ($this->role === UserRole::TEACHER ? $this->faculty()->with('campusAssignments')->first() : null);
 
         if ($faculty !== null) {
-            return $faculty->visibleCampusIds();
+            $facIds = $faculty->visibleCampusIds();
+            if ($facIds !== [] || $this->role === UserRole::TEACHER) {
+                return $facIds;
+            }
         }
-
-        $configured = is_array($this->visible_campus_ids)
-            ? array_values(array_unique(array_filter(array_map('intval', $this->visible_campus_ids), static fn (int $id): bool => $id > 0)))
-            : [];
 
         if ($configured !== []) {
             return $configured;

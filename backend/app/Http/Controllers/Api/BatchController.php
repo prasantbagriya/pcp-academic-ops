@@ -24,14 +24,21 @@ final class BatchController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing(s).',
+            ], 403);
+        }
+        $campusIdsFilter = ($requestedCampusId !== null && $requestedCampusId > 0) ? [$requestedCampusId] : $wingCampusIds;
         $divisionId = $request->filled('ocs_division_id') ? (int) $request->query('ocs_division_id') : null;
         $search = strtolower(trim((string) $request->query('search', '')));
 
         $batches = Batch::query()
             ->with(['campus:id,code,name', 'ocsDivision:id,campus_id,code,name,stream'])
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('campus_id', $campusIdsFilter))
             ->when($divisionId !== null && $divisionId > 0, fn ($q) => $q->where('ocs_division_id', $divisionId))
             ->orderByDesc('is_active')
             ->orderBy('short_class_label')
@@ -102,11 +109,11 @@ final class BatchController extends Controller
 
         $division = OcsDivision::query()->findOrFail((int) $validated['ocs_division_id']);
         $campusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : $division->campus_id;
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ($campusId !== $wingCampusId || $division->campus_id !== $wingCampusId)) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && (! in_array($campusId, $wingCampusIds, true) || ! in_array((int) $division->campus_id, $wingCampusIds, true))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can manage batches only for their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can manage batches only for their assigned wing(s).',
             ], 403);
         }
         if ($division->campus_id !== $campusId) {
@@ -185,11 +192,11 @@ final class BatchController extends Controller
             ? (int) $validated['campus_id']
             : ($division?->campus_id ?? $batch->campus_id);
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ((int) $batch->campus_id !== $wingCampusId || $campusId !== $wingCampusId)) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && (! in_array((int) $batch->campus_id, $wingCampusIds, true) || ! in_array($campusId, $wingCampusIds, true))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can modify batches only within their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can modify batches only within their assigned wing(s).',
             ], 403);
         }
 
@@ -261,11 +268,11 @@ final class BatchController extends Controller
 
     public function destroy(Request $request, Batch $batch): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $batch->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $batch->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can remove batches only within their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can remove batches only within their assigned wing(s).',
             ], 403);
         }
 

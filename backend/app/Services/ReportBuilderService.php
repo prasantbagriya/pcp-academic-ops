@@ -54,12 +54,13 @@ final class ReportBuilderService
             ? (int) $params['campus_id']
             : null;
 
-        [$effectiveScope, $facultyId, $campusId] = $this->resolveScopeAndTargets(
+        [$effectiveScope, $facultyId, $campusId, $campusIdsFilter] = $this->resolveScopeAndTargets(
             viewer: $viewer,
             requestedScope: $requestedScope,
             requestedFacultyId: $requestedFacultyId,
             requestedCampusId: $requestedCampusId,
         );
+        $reportCampusScope = $campusId ?? $campusIdsFilter;
 
         $canPreviewDrafts = $viewer->isSuperAdmin()
             || $viewer->isAdminHead()
@@ -92,8 +93,8 @@ final class ReportBuilderService
                 }
             });
         }
-        if ($campusId !== null) {
-            $tasksQuery->where('campus_id', $campusId);
+        if ($campusIdsFilter !== null) {
+            $tasksQuery->whereIn('campus_id', $campusIdsFilter);
         }
 
         $tasks = $tasksQuery->get();
@@ -121,9 +122,9 @@ final class ReportBuilderService
             ->orderBy('faculty_code');
         if ($facultyId !== null) {
             $facultyQuery->where('id', $facultyId);
-        } elseif ($campusId !== null) {
-            $facultyQuery->where(function ($fq) use ($campusId, $taskFacultyIds): void {
-                $fq->where('home_campus_id', $campusId);
+        } elseif ($campusIdsFilter !== null) {
+            $facultyQuery->where(function ($fq) use ($campusIdsFilter, $taskFacultyIds): void {
+                $fq->whereIn('home_campus_id', $campusIdsFilter);
                 if ($taskFacultyIds !== []) {
                     $fq->orWhereIn('id', $taskFacultyIds);
                 }
@@ -136,10 +137,10 @@ final class ReportBuilderService
                 FacultyLeave::query()
                     ->with(['faculty.homeCampus', 'user.campus', 'user.assignedBuilding', 'replacementUser:id,name', 'approvedBy:id,name'])
                     ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
-                    ->when($facultyId === null && $campusId !== null, function ($q) use ($campusId): void {
-                        $q->where(function ($wq) use ($campusId): void {
-                            $wq->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId))
-                                ->orWhere(fn ($sq) => $sq->whereNull('faculty_id')->whereHas('user', fn ($uq) => $uq->where('campus_id', $campusId)));
+                    ->when($facultyId === null && $campusIdsFilter !== null, function ($q) use ($campusIdsFilter): void {
+                        $q->where(function ($wq) use ($campusIdsFilter): void {
+                            $wq->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $campusIdsFilter))
+                                ->orWhere(fn ($sq) => $sq->whereNull('faculty_id')->whereHas('user', fn ($uq) => $uq->whereIn('campus_id', $campusIdsFilter)));
                         });
                     })
                     ->orderByDesc('leave_date')
@@ -190,7 +191,7 @@ final class ReportBuilderService
         if ($facultyId !== null) {
             $objectionsQuery->where('faculty_id', $facultyId);
             $noticesQuery->where('faculty_id', $facultyId);
-        } elseif ($campusId !== null) {
+        } elseif ($campusIdsFilter !== null) {
             $campusFacultyIds = $faculties->keys()->all();
             if ($campusFacultyIds === []) {
                 $campusFacultyIds = [-1];
@@ -199,15 +200,15 @@ final class ReportBuilderService
             $noticesQuery->whereIn('faculty_id', $campusFacultyIds);
         }
 
-        if ($campusId !== null) {
-            $objectionsQuery->where(function ($q) use ($campusId): void {
-                $q->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $campusId))
-                    ->orWhere(function ($oq) use ($campusId): void {
+        if ($campusIdsFilter !== null) {
+            $objectionsQuery->where(function ($q) use ($campusIdsFilter): void {
+                $q->whereHas('dprTask', fn ($tq) => $tq->whereIn('campus_id', $campusIdsFilter))
+                    ->orWhere(function ($oq) use ($campusIdsFilter): void {
                         $oq->whereNull('dpr_task_id')
-                            ->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId));
+                            ->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $campusIdsFilter));
                     });
             });
-            $noticesQuery->visibleInWing($campusId);
+            $noticesQuery->visibleInWings($campusIdsFilter);
         }
 
         $objections = $objectionsQuery->get();
@@ -232,7 +233,7 @@ final class ReportBuilderService
             viewer: $viewer,
             effectiveScope: $effectiveScope,
             facultyId: $facultyId,
-            campusId: $campusId,
+            campusId: $reportCampusScope,
             tasks: $reportableTasks,
         );
         $weeklyRows = $this->buildWeeklySummaryRows($reportableTasks, $objections, $notices, $facultyId);
@@ -273,12 +274,12 @@ final class ReportBuilderService
         $governanceRows = $this->buildGovernanceRows($objections, $notices);
         $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
         $batchRows = $this->buildBatchSummaryRows($reportableTasks);
-        $batchPlannedVsTaken = $this->buildBatchPlannedVsTakenReport($reportableTasks, $campusId, $dateFrom, $dateTo, $effectiveScope);
-        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId, $campusId, $segmentEodsByTask);
+        $batchPlannedVsTaken = $this->buildBatchPlannedVsTakenReport($reportableTasks, $reportCampusScope, $dateFrom, $dateTo, $effectiveScope);
+        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId, $reportCampusScope, $segmentEodsByTask);
         $holidayLeaveReport = app(AcademicCalendarService::class)->buildHolidayAndLeaveReport(
             dateFrom: $dateFrom,
             dateTo: $dateTo,
-            campusId: $campusId,
+            campusId: $reportCampusScope,
             facultyId: $facultyId,
             viewer: $viewer,
             effectiveScope: $effectiveScope,
@@ -290,7 +291,7 @@ final class ReportBuilderService
             ? app(SchedulerSubmissionReportService::class)->buildReport(
                 dateFrom: $dateFrom,
                 dateTo: $dateTo,
-                campusId: $campusId,
+                campusId: $reportCampusScope,
                 viewer: $viewer,
             )
             : [
@@ -316,7 +317,7 @@ final class ReportBuilderService
             ];
         $penaltyClLedger = app(PenaltyLedgerService::class)->buildCaOverview(
             billingMonth: substr($dateTo, 0, 7),
-            campusId: $campusId,
+            campusId: $reportCampusScope,
             caStatus: null,
             facultyId: $facultyId,
         );
@@ -330,14 +331,14 @@ final class ReportBuilderService
             ],
         );
         $dspTracking = app(DspTrackingEngineService::class)->buildTrackingReport(
-            campusId: $campusId,
+            campusId: $reportCampusScope,
             dateFrom: $dateFrom,
             dateTo: $dateTo,
             batchDisplay: null,
             facultyId: $facultyId,
         );
         $roomRows = $this->buildRoomUtilizationRows($reportableTasks, $tasks, $dateFrom, $dateTo);
-        $roomBreaksReport = $this->buildRoomBreaksDeepDownReport($reportableTasks, $tasks, $campusId, $dateFrom, $dateTo);
+        $roomBreaksReport = $this->buildRoomBreaksDeepDownReport($reportableTasks, $tasks, $reportCampusScope, $dateFrom, $dateTo);
         $punctualityRows = $this->buildPunctualityAndProxyRows($reportableTasks);
         $lateRows = array_values(array_filter($punctualityRows, fn (array $r): bool => $r['late_minutes'] > 0));
         $avgLateMinutes = $lateRows !== []
@@ -413,10 +414,10 @@ final class ReportBuilderService
 
         // Academic Head Late Flags (5m single / 3d-8m weekly / Xm lunch break alert)
         $punctualityGovernance = $canAdminBreakAndFlags
-            ? $this->governanceService->evaluateOverviewFlags($tasks, $dateFrom, $dateTo, $facultyId, $campusId)
+            ? $this->governanceService->evaluateOverviewFlags($tasks, $dateFrom, $dateTo, $facultyId, $reportCampusScope)
             : null;
 
-        $wingCampusId = $viewer->wingRestrictedCampusId();
+        $wingCampusIds = $viewer->wingRestrictedCampusIds();
 
         return [
             'scope' => $effectiveScope,
@@ -459,7 +460,7 @@ final class ReportBuilderService
                 'governance_log' => $governanceRows,
             ],
             'campuses' => Campus::query()
-                ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+                ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('id', $wingCampusIds))
                 ->orderBy('sort_order')
                 ->get(['id', 'code', 'name', 'short_name']),
             'faculty_options' => ! $canPickFaculty
@@ -467,10 +468,10 @@ final class ReportBuilderService
                 : Faculty::query()
                     ->excludeAdminAccounts()
                     ->with('homeCampus')
-                    ->when($wingCampusId !== null, function ($fq) use ($wingCampusId): void {
-                        $fq->where(function ($q) use ($wingCampusId): void {
-                            $q->where('home_campus_id', $wingCampusId)
-                                ->orWhereHas('campusAssignments', fn ($ca) => $ca->where('campus_id', $wingCampusId))
+                    ->when($wingCampusIds !== null, function ($fq) use ($wingCampusIds): void {
+                        $fq->where(function ($q) use ($wingCampusIds): void {
+                            $q->whereIn('home_campus_id', $wingCampusIds)
+                                ->orWhereHas('campusAssignments', fn ($ca) => $ca->whereIn('campus_id', $wingCampusIds))
                                 ->orWhereRaw("UPPER(COALESCE(visibility_mode, 'WING_SCOPED')) = 'GLOBAL'");
                         });
                     })
@@ -486,7 +487,7 @@ final class ReportBuilderService
     }
 
     /**
-     * @return array{0: string, 1: ?int, 2: ?int}
+     * @return array{0: string, 1: ?int, 2: ?int, 3: ?list<int>}
      */
     private function resolveScopeAndTargets(
         User $viewer,
@@ -495,31 +496,33 @@ final class ReportBuilderService
         ?int $requestedCampusId,
     ): array {
         if (! $viewer->hasPermission('reports_all_faculty')) {
-            return ['INDIVIDUAL', $viewer->faculty?->id ?? -1, null];
+            return ['INDIVIDUAL', $viewer->faculty?->id ?? -1, null, null];
         }
 
-        $wingCampusId = $viewer->wingRestrictedCampusId();
-        if ($wingCampusId !== null) {
-            if ($requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
-                abort(403, 'Wing Admin access is restricted to your assigned wing.');
+        $wingCampusIds = $viewer->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null) {
+            if ($requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+                abort(403, 'Wing Admin access is restricted to your assigned wing(s).');
             }
+            $effectiveCampusId = $requestedCampusId ?? (count($wingCampusIds) === 1 ? $wingCampusIds[0] : null);
+            $effectiveFilterIds = $requestedCampusId !== null ? [$requestedCampusId] : $wingCampusIds;
             if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
                 $targetFac = Faculty::query()->with('campusAssignments')->find($requestedFacultyId);
-                if ($targetFac !== null && ! $targetFac->isVisibleInCampus($wingCampusId)) {
-                    abort(403, 'Forbidden: selected faculty profile is scoped outside your assigned wing.');
+                if ($targetFac !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $targetFac->isVisibleInCampus($cid))) {
+                    abort(403, 'Forbidden: selected faculty profile is scoped outside your assigned wing(s).');
                 }
 
-                return ['INDIVIDUAL', $requestedFacultyId, $wingCampusId];
+                return ['INDIVIDUAL', $requestedFacultyId, $effectiveCampusId, $effectiveFilterIds];
             }
 
-            return ['ALL', null, $wingCampusId];
+            return ['ALL', null, $effectiveCampusId, $effectiveFilterIds];
         }
 
         if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
-            return ['INDIVIDUAL', $requestedFacultyId, $requestedCampusId];
+            return ['INDIVIDUAL', $requestedFacultyId, $requestedCampusId, $requestedCampusId !== null ? [$requestedCampusId] : null];
         }
 
-        return ['ALL', null, $requestedCampusId];
+        return ['ALL', null, $requestedCampusId, $requestedCampusId !== null ? [$requestedCampusId] : null];
     }
 
     /**
@@ -872,6 +875,9 @@ final class ReportBuilderService
      * @param  Collection<int, FacultyDprTask>  $tasks
      * @return list<array<string, mixed>>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     private function buildStaffLeaveLedgerRows(
         Collection $leaves,
         string $dateFrom,
@@ -879,7 +885,7 @@ final class ReportBuilderService
         User $viewer,
         string $effectiveScope,
         ?int $facultyId,
-        ?int $campusId,
+        int|array|null $campusId,
         Collection $tasks,
     ): array {
         if ($leaves->isEmpty()) {
@@ -923,9 +929,10 @@ final class ReportBuilderService
                     continue;
                 }
             } elseif ($campusId !== null) {
-                $leaveCampusId = $lv->faculty?->home_campus_id ?? $lv->user?->campus_id;
-                $facMatches = $lv->faculty !== null && $lv->faculty->isVisibleInCampus($campusId);
-                if (! $facMatches && (int) $leaveCampusId !== $campusId) {
+                $filterIds = is_array($campusId) ? $campusId : [$campusId];
+                $leaveCampusId = (int) ($lv->faculty?->home_campus_id ?? $lv->user?->campus_id ?? 0);
+                $facMatches = $lv->faculty !== null && collect($filterIds)->contains(fn (int $cid): bool => $cid > 0 && $lv->faculty->isVisibleInCampus($cid));
+                if (! $facMatches && ! in_array($leaveCampusId, $filterIds, true)) {
                     continue;
                 }
             }
@@ -1618,14 +1625,23 @@ final class ReportBuilderService
      * @param  Collection<int, FacultyDprTask>  $allTasks
      * @return array<string, mixed>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     private function buildRoomBreaksDeepDownReport(
         Collection $reportableTasks,
         Collection $allTasks,
-        ?int $campusId,
+        int|array|null $campusId,
         string $dateFrom,
         string $dateTo,
     ): array {
         $roomBreakSvc = app(RoomBreakSlotService::class);
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
+        }
         $tasksByRoomId = $reportableTasks->whereNotNull('room_id')->groupBy('room_id');
         $explicitBreaksByRoomId = $allTasks
             ->filter(fn (FacultyDprTask $t): bool => in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true) && $t->room_id !== null)
@@ -1642,7 +1658,7 @@ final class ReportBuilderService
         $configuredRoomIds = \Illuminate\Support\Facades\Schema::hasTable('room_break_slots')
             ? \App\Models\RoomBreakSlot::query()
                 ->where('is_active', true)
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
                 ->pluck('room_id')
                 ->map(static fn ($id): int => (int) $id)
                 ->unique()
@@ -1666,7 +1682,7 @@ final class ReportBuilderService
         $rooms = \App\Models\Room::query()
             ->with(['campus:id,code', 'building:id,code,name'])
             ->whereIn('id', $allRoomIds)
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
             ->orderBy('campus_id')
             ->orderBy('building_id')
             ->orderBy('room_no')
@@ -1861,13 +1877,22 @@ final class ReportBuilderService
      * @param  Collection<int, FacultyDprTask>  $reportableTasks
      * @return array<string, mixed>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     private function buildBatchPlannedVsTakenReport(
         Collection $reportableTasks,
-        ?int $campusId,
+        int|array|null $campusId,
         string $dateFrom,
         string $dateTo,
         string $effectiveScope,
     ): array {
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
+        }
         $lectureTasks = $reportableTasks
             ->where('task_type', 'OFFLINE_CLASS')
             ->values();
@@ -1882,7 +1907,7 @@ final class ReportBuilderService
                 ->with(['campus:id,code,name', 'lectures'])
                 ->where('status', 'ACTIVE')
                 ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
-                ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
                 ->orderByDesc('id')
                 ->get();
 
@@ -2239,6 +2264,9 @@ final class ReportBuilderService
      * @param  Collection<int, FacultyLeave>  $approvedLeaves
      * @return array<string, mixed>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     private function buildDailyDprComplianceReport(
         Collection $reportableTasks,
         Collection $faculties,
@@ -2247,13 +2275,13 @@ final class ReportBuilderService
         string $dateTo,
         string $effectiveScope,
         ?int $focusFacultyId,
-        ?int $campusId = null,
+        int|array|null $campusId = null,
         ?Collection $segmentEodsByTask = null,
     ): array {
         $calService = app(AcademicCalendarService::class);
         $holidayWeightsMap = $calService->holidayWeightsMap($dateFrom, $dateTo, $campusId, false);
         $campusHolidayMaps = [];
-        if ($campusId === null) {
+        if ($campusId === null || is_array($campusId)) {
             foreach ($reportableTasks->pluck('campus_id')->filter()->unique() as $cid) {
                 $campusHolidayMaps[(int) $cid] = $calService->holidayWeightsMap($dateFrom, $dateTo, (int) $cid, false);
             }
@@ -2293,7 +2321,7 @@ final class ReportBuilderService
         foreach ($reportableTasks as $t) {
             $dStr = $t->schedule_date->toDateString();
             $tCampusId = (int) ($t->campus_id ?? 0);
-            $effectiveHolidayWeight = $campusId === null && $tCampusId > 0
+            $effectiveHolidayWeight = ($campusId === null || is_array($campusId)) && $tCampusId > 0
                 ? ($campusHolidayMaps[$tCampusId][$dStr] ?? ($holidayWeightsMap[$dStr] ?? 0.0))
                 : ($holidayWeightsMap[$dStr] ?? 0.0);
             if ($effectiveHolidayWeight >= 1.0) {

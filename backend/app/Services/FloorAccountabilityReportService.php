@@ -68,12 +68,17 @@ final class FloorAccountabilityReportService
         }
 
         $isAdminViewer = $viewer->isSuperAdmin() || $viewer->hasPermission('reports_all_faculty', 'audit_alerts');
-        $wingCampusId = $viewer->wingRestrictedCampusId();
+        $wingCampusIds = $viewer->wingRestrictedCampusIds();
         $isBuildingViewer = ! $isAdminViewer && ($viewer->isBuildingIncharge() || $viewer->hasPermission('building_incharge'));
         $isFloorViewer = ! $isAdminViewer && ! $isBuildingViewer;
-        $effectiveCampusId = ($isBuildingViewer && $viewer->isBuildingIncharge() && $viewer->effectiveAccessibleBuildingIds() !== [])
-            ? (($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null)
-            : ($wingCampusId ?? (($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null));
+        $requestedCampusId = ($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null;
+        if (! $isBuildingViewer && $wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            $effectiveCampusIds = [-1];
+        } elseif ($isBuildingViewer && $viewer->isBuildingIncharge() && $viewer->effectiveAccessibleBuildingIds() !== []) {
+            $effectiveCampusIds = $requestedCampusId !== null ? [$requestedCampusId] : null;
+        } else {
+            $effectiveCampusIds = $requestedCampusId !== null ? [$requestedCampusId] : $wingCampusIds;
+        }
 
         $floorUsers = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'assignedRooms'])
@@ -81,7 +86,7 @@ final class FloorAccountabilityReportService
             ->orderByDesc('is_active')
             ->orderBy('name')
             ->get()
-            ->filter(fn (User $u): bool => $effectiveCampusId === null || $u->isVisibleInCampus($effectiveCampusId))
+            ->filter(fn (User $u): bool => $effectiveCampusIds === null || collect($effectiveCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $u->isVisibleInCampus($cid)))
             ->values();
 
         $buildingIncharges = User::query()
@@ -90,7 +95,7 @@ final class FloorAccountabilityReportService
             ->orderByDesc('is_active')
             ->orderBy('name')
             ->get()
-            ->filter(fn (User $u): bool => $effectiveCampusId === null || $u->isVisibleInCampus($effectiveCampusId))
+            ->filter(fn (User $u): bool => $effectiveCampusIds === null || collect($effectiveCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $u->isVisibleInCampus($cid)))
             ->values();
 
         $allowedBuildingIds = null;
@@ -108,7 +113,7 @@ final class FloorAccountabilityReportService
                         ? [$buildingFilterId]
                         : [-1];
                 }
-            } elseif ($wingCampusId !== null && $viewer->role !== UserRole::BUILDING_INCHARGE) {
+            } elseif ($wingCampusIds !== null && $viewer->role !== UserRole::BUILDING_INCHARGE) {
                 $allowedBuildingIds = ($buildingFilterId !== null && $buildingFilterId > 0) ? [$buildingFilterId] : null;
             } else {
                 $allowedBuildingIds = [-1];
@@ -125,7 +130,7 @@ final class FloorAccountabilityReportService
             ->with(['campus', 'building', 'room', 'faculty', 'monitoringLog.logger', 'monitoringLog.corrector'])
             ->where('status', ScheduleStatus::PUBLISHED->value)
             ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
-            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effectiveCampusIds))
             ->orderBy('schedule_date')
             ->orderBy('start_time');
         if ($periodStart->toDateString() <= $queryEndDate) {
@@ -196,10 +201,10 @@ final class FloorAccountabilityReportService
         } else {
             if ($allowedBuildingIds !== null) {
                 $warningsQuery->whereIn('building_id', $allowedBuildingIds);
-            } elseif ($effectiveCampusId !== null) {
-                $warningsQuery->where(function ($wq) use ($effectiveCampusId): void {
-                    $wq->whereHas('building', fn ($bq) => $bq->where('campus_id', $effectiveCampusId))
-                        ->orWhereHas('floorUser', fn ($fq) => $fq->where('campus_id', $effectiveCampusId));
+            } elseif ($effectiveCampusIds !== null) {
+                $warningsQuery->where(function ($wq) use ($effectiveCampusIds): void {
+                    $wq->whereHas('building', fn ($bq) => $bq->whereIn('campus_id', $effectiveCampusIds))
+                        ->orWhereHas('floorUser', fn ($fq) => $fq->whereIn('campus_id', $effectiveCampusIds));
                 });
             }
             if ($targetFloorUserId !== null && $targetFloorUserId > 0) {
@@ -335,7 +340,7 @@ final class FloorAccountabilityReportService
         // Relevant buildings in scope
         $buildingsQuery = Building::query()
             ->with('campus:id,code')
-            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effectiveCampusIds))
             ->orderBy('sort_order')
             ->orderBy('code');
         if ($allowedBuildingIds !== null) {

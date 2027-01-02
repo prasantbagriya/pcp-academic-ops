@@ -84,7 +84,7 @@ final class OcsMatrixController extends Controller
     public function buildMatrixPayload(Request $request): array|JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $rawDiv = trim((string) $request->query('division_id', '0'));
         $campusId = (int) $request->query('campus_id', 0);
         $streamFilter = strtoupper(trim((string) $request->query('stream', '')));
@@ -95,8 +95,16 @@ final class OcsMatrixController extends Controller
                 'message' => 'Invalid schedule date format. Use YYYY-MM-DD.',
             ], 422);
         }
-        $coveringCampusIds = $wingCampusId !== null ? $this->leaveService->coveringCampusIdsForScheduler($user, $date) : [];
-        $allowedWingIds = $wingCampusId !== null ? array_values(array_unique([$wingCampusId, ...$coveringCampusIds])) : null;
+        $coveringCampusIds = $wingCampusIds !== null ? $this->leaveService->coveringCampusIdsForScheduler($user, $date) : [];
+        $allowedWingIds = $wingCampusIds !== null
+            ? array_values(array_unique(array_merge(
+                array_filter($wingCampusIds, static fn (int $id): bool => $id > 0),
+                $coveringCampusIds,
+            )))
+            : null;
+        if ($allowedWingIds !== null && $allowedWingIds === []) {
+            $allowedWingIds = [-1];
+        }
         $isAllDivisions = strtoupper($rawDiv) === 'ALL' || $request->boolean('all');
         $divisionId = is_numeric($rawDiv) ? (int) $rawDiv : 0;
 
@@ -132,7 +140,7 @@ final class OcsMatrixController extends Controller
             if ($division === null) {
                 $emptyCampusId = ($allowedWingIds !== null && $campusId === 0)
                     ? $allowedWingIds[0]
-                    : ($campusId > 0 ? $campusId : $wingCampusId);
+                    : ($campusId > 0 ? $campusId : ($allowedWingIds[0] ?? null));
                 $emptyWingTimeSlots = $this->loadWingTimeSlotsForCampus($emptyCampusId, $date);
                 $globalPolicy = OperationalPolicy::forDate($date);
                 $emptyLunchPolicies = $emptyCampusId !== null
@@ -389,7 +397,8 @@ final class OcsMatrixController extends Controller
         }
         unset($col);
 
-        $scopedWingCampusId = $wingCampusId ?? ($division?->campus_id ?? ($campusId > 0 ? $campusId : null));
+        $singleAllowedWingId = ($allowedWingIds !== null && count($allowedWingIds) === 1) ? $allowedWingIds[0] : null;
+        $scopedWingCampusId = $singleAllowedWingId ?? ($division?->campus_id ?? ($campusId > 0 ? $campusId : null));
         $wingTimeSlots = $this->loadWingTimeSlotsForCampus($scopedWingCampusId, $date);
 
         $timeRows = collect($slots->all())
@@ -401,14 +410,14 @@ final class OcsMatrixController extends Controller
             ->all();
 
         $activeLeaveMap = $this->leaveService->activeLeavesMapForDate($date);
-        $serializedSlots = $slots->map(function (OcsSlot $s) use ($wingCampusId, $activeLeaveMap, $date, $nowIst): array {
+        $serializedSlots = $slots->map(function (OcsSlot $s) use ($allowedWingIds, $activeLeaveMap, $date, $nowIst): array {
             $floorInfo = $s->room?->floor_label !== null
                 ? ['floor_number' => (int) ($s->room->floor_number ?? 99), 'floor_label' => $s->room->floor_label]
                 : RoomFloorResolver::resolve($s->building?->code, $s->room?->room_no);
 
             $rawClashDetails = $s->dprTask?->clash_details ?? $s->clash_summary;
             $safeClashDetails = is_array($rawClashDetails)
-                ? $this->redactClashForWing($rawClashDetails, $wingCampusId)
+                ? $this->redactClashForWing($rawClashDetails, $allowedWingIds)
                 : $rawClashDetails;
 
             $slotLeave = $s->faculty_id !== null && ! in_array($s->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
@@ -501,7 +510,7 @@ final class OcsMatrixController extends Controller
 
         $wingCampuses = $activeCampusIds !== []
             ? Campus::query()->whereIn('id', $activeCampusIds)->orderBy('sort_order')->get()
-            : Campus::query()->where('is_active', true)->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))->orderBy('sort_order')->get();
+            : Campus::query()->where('is_active', true)->when($allowedWingIds !== null, fn ($q) => $q->whereIn('id', $allowedWingIds))->orderBy('sort_order')->get();
 
         $wingLunchPolicies = $wingCampuses->map(function (Campus $c) use ($globalPolicy, $date): array {
             $eff = $c->effectiveBreakPolicy($globalPolicy, $date);
@@ -617,8 +626,8 @@ final class OcsMatrixController extends Controller
 
         $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots, $globalPolicy, $date);
         $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $date, $globalPolicy);
-        $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId, $wingCampusId);
-        $leaveScopeCampus = $publicationCampusId ?? ($wingCampusId !== null && count($allowedWingIds ?? []) === 1 ? $allowedWingIds[0] : null);
+        $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId, $allowedWingIds);
+        $leaveScopeCampus = $publicationCampusId ?? ($allowedWingIds !== null && count($allowedWingIds) === 1 ? $allowedWingIds[0] : null);
         $slotLeaveSummary = $this->leaveService->uncoveredSlotsOnDate($date, $leaveScopeCampus);
         $leaveAlerts = [
             'uncovered_teacher_slots' => $slotLeaveSummary['uncovered_slots'],
@@ -742,7 +751,7 @@ final class OcsMatrixController extends Controller
 
         $result = $this->redactClashForWing(
             $result,
-            $request->user()->wingRestrictedCampusId(),
+            $request->user()->wingRestrictedCampusIds(),
         );
 
         if (! empty($validated['faculty_id']) && $taskType !== 'LUNCH_BREAK') {
@@ -863,7 +872,7 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
-        $viewerWingId = $request->user()->wingRestrictedCampusId();
+        $viewerWingId = $request->user()->wingRestrictedCampusIds();
         $allowClash = (bool) ($data['allow_clash'] ?? false);
 
         $resolvedPlanned = in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
@@ -1140,7 +1149,7 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
-        $viewerWingId = $request->user()->wingRestrictedCampusId();
+        $viewerWingId = $request->user()->wingRestrictedCampusIds();
         $allowClash = (bool) ($data['allow_clash'] ?? false);
         $lockDates = array_values(array_unique([$slotDate, $data['schedule_date']]));
         sort($lockDates);
@@ -1669,16 +1678,16 @@ final class OcsMatrixController extends Controller
     public function publish(PublishScheduleRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $requestedCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
 
         if ($denied = $this->enforceWingScope($request->user(), $requestedCampusId, null, null, $data['schedule_date'])) {
             return $denied;
         }
 
-        $effectiveCampusId = ($wingCampusId !== null && $requestedCampusId !== null && $this->leaveService->canSchedulerOperateCampus($request->user(), $requestedCampusId, $data['schedule_date']))
+        $effectiveCampusId = ($wingCampusIds !== null && $requestedCampusId !== null && $this->leaveService->canSchedulerOperateCampus($request->user(), $requestedCampusId, $data['schedule_date']))
             ? $requestedCampusId
-            : ($wingCampusId ?? $requestedCampusId);
+            : ($requestedCampusId ?? ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null));
 
         $calHoliday = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($data['schedule_date'], $effectiveCampusId);
         if ($calHoliday !== null && $calHoliday->blocksOperations()) {
@@ -1736,11 +1745,12 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $singleWingId = ($wingCampusIds !== null && count($wingCampusIds) === 1) ? $wingCampusIds[0] : null;
         $export = $this->textSetService->exportAsText(
             scheduleDate: $validated['schedule_date'],
             divisionId: $divisionId,
-            campusId: $wingCampusId ?? $campusId,
+            campusId: $campusId ?? $singleWingId,
             buildingCode: $buildingCode,
         );
 
@@ -1761,13 +1771,14 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $singleWingId = ($wingCampusIds !== null && count($wingCampusIds) === 1) ? $wingCampusIds[0] : null;
         $summary = $this->textSetService->cloneSet(
             sourceDate: $data['source_date'],
             targetDate: $data['target_date'],
             actorUserId: (int) $request->user()->id,
             divisionId: $divisionId,
-            campusId: $campusId ?? $wingCampusId,
+            campusId: $campusId ?? $singleWingId,
             buildingCode: $buildingCode,
             mode: $data['mode'] ?? 'REPLACE_SCOPE',
             forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
@@ -1820,13 +1831,14 @@ final class OcsMatrixController extends Controller
             }
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $singleWingId = ($wingCampusIds !== null && count($wingCampusIds) === 1) ? $wingCampusIds[0] : null;
         $summary = $this->textSetService->cloneWeek(
             sourceWeekStart: $data['source_week_start'],
             targetWeekStart: $data['target_week_start'],
             actorUserId: (int) $request->user()->id,
             divisionId: $divisionId,
-            campusId: $campusId ?? $wingCampusId,
+            campusId: $campusId ?? $singleWingId,
             buildingCode: $buildingCode,
             mode: $data['mode'] ?? 'REPLACE_SCOPE',
             forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
@@ -2140,11 +2152,11 @@ final class OcsMatrixController extends Controller
 
     public function dspPlanLectures(Request $request, DspPlan $plan): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $plan->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: lecture plan outside your assigned wing.',
+                'message' => 'Forbidden: lecture plan outside your assigned wing(s).',
             ], 403);
         }
 
@@ -2278,7 +2290,8 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $singleWingId = ($wingCampusIds !== null && count($wingCampusIds) === 1) ? $wingCampusIds[0] : null;
         $publishStage = isset($data['publish_stage'])
             ? PublicationStage::from($data['publish_stage'])
             : null;
@@ -2288,7 +2301,7 @@ final class OcsMatrixController extends Controller
             rawText: $data['raw_text'],
             actorUserId: (int) $request->user()->id,
             divisionId: $divisionId,
-            campusId: $campusId ?? $wingCampusId,
+            campusId: $campusId ?? $singleWingId,
             buildingCode: $buildingCode,
             mode: $data['mode'] ?? 'REPLACE_SCOPE',
             dryRun: (bool) ($data['dry_run'] ?? false),
@@ -2298,7 +2311,7 @@ final class OcsMatrixController extends Controller
 
         $result = $this->redactClashForWing(
             $result,
-            $request->user()->wingRestrictedCampusId(),
+            $request->user()->wingRestrictedCampusIds(),
         );
 
         return response()->json([
@@ -2314,14 +2327,20 @@ final class OcsMatrixController extends Controller
         ?string $buildingCode = null,
         ?string $scheduleDate = null,
     ): ?JsonResponse {
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId === null) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds === null) {
             return null;
         }
 
         $dateStr = $scheduleDate ?: now('Asia/Kolkata')->toDateString();
         $coveringIds = $this->leaveService->coveringCampusIdsForScheduler($user, $dateStr);
-        $allowedIds = array_values(array_unique([$wingCampusId, ...$coveringIds]));
+        $allowedIds = array_values(array_unique(array_merge(
+            array_filter($wingCampusIds, static fn (int $id): bool => $id > 0),
+            $coveringIds,
+        )));
+        if ($allowedIds === []) {
+            $allowedIds = [-1];
+        }
 
         if ($campusId !== null && $campusId > 0 && ! in_array($campusId, $allowedIds, true)) {
             return response()->json([
@@ -2895,12 +2914,15 @@ final class OcsMatrixController extends Controller
         string $date,
         Collection $matchingDivisions,
         int $campusId,
-        ?int $wingCampusId = null,
+        int|array|null $wingCampusId = null,
     ): array {
-        $campusIds = $wingCampusId !== null
-            ? [$wingCampusId]
-            : ($campusId > 0
-                ? [$campusId]
+        $allowedIds = is_array($wingCampusId)
+            ? array_values(array_unique(array_map('intval', $wingCampusId)))
+            : ($wingCampusId !== null ? [(int) $wingCampusId] : null);
+        $campusIds = $campusId > 0
+            ? ($allowedIds !== null && ! in_array($campusId, $allowedIds, true) ? [-1] : [$campusId])
+            : ($allowedIds !== null
+                ? ($allowedIds !== [] ? $allowedIds : [-1])
                 : $matchingDivisions->pluck('campus_id')->unique()->values()->all());
 
         $tasks = FacultyDprTask::query()
@@ -3339,11 +3361,14 @@ final class OcsMatrixController extends Controller
      * @param  array<string, mixed>  $clash
      * @return array<string, mixed>
      */
-    private function redactClashForWing(array $clash, ?int $wingCampusId): array
+    private function redactClashForWing(array $clash, int|array|null $wingCampusId): array
     {
         if ($wingCampusId === null) {
             return $clash;
         }
+        $allowedIds = is_array($wingCampusId)
+            ? array_values(array_unique(array_map('intval', $wingCampusId)))
+            : [(int) $wingCampusId];
 
         if (! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
             $clash['faculty_clashes'] = array_map(static function (array $item): array {
@@ -3360,14 +3385,14 @@ final class OcsMatrixController extends Controller
             }, $clash['faculty_clashes']);
         }
 
-        $allowedCode = strtoupper((string) (Campus::query()->whereKey($wingCampusId)->value('code') ?? ''));
-        if ($allowedCode !== '' && ! empty($clash['clash_summary']) && is_array($clash['clash_summary'])) {
+        $allowedCodes = Campus::query()->whereIn('id', $allowedIds !== [] ? $allowedIds : [-1])->pluck('code')->map(static fn ($c): string => strtoupper((string) $c))->all();
+        if ($allowedCodes !== [] && ! empty($clash['clash_summary']) && is_array($clash['clash_summary'])) {
             foreach (['conflicts_preview', 'planned_fac_preview'] as $previewKey) {
                 if (! empty($clash['clash_summary'][$previewKey]) && is_array($clash['clash_summary'][$previewKey])) {
                     $clash['clash_summary'][$previewKey] = array_map(
                         static fn (string $line): string => (string) preg_replace_callback(
                             '/@ ([A-Z0-9_\-]+)\)/',
-                            static fn (array $m): string => strtoupper($m[1]) === $allowedCode ? $m[0] : '@ Another Wing)',
+                            static fn (array $m): string => in_array(strtoupper($m[1]), $allowedCodes, true) ? $m[0] : '@ Another Wing)',
                             $line,
                         ),
                         $clash['clash_summary'][$previewKey],

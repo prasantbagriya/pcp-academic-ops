@@ -857,6 +857,7 @@ final class AuthController extends Controller
             ], true);
             Auth::guard('web')->login($user, $allowRemember);
             $request->session()->regenerate();
+            \App\SupportDesk\Services\SupportAnalyticsService::recordLoginEvent($request, $user, 'cookie');
 
             return response()->json([
                 'success' => true,
@@ -870,6 +871,7 @@ final class AuthController extends Controller
         }
 
         $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
+        \App\SupportDesk\Services\SupportAnalyticsService::recordLoginEvent($request, $user, 'bearer');
 
         return response()->json([
             'success' => true,
@@ -1347,6 +1349,7 @@ final class AuthController extends Controller
 
         $dob = $user->date_of_birth ?? $user->faculty?->date_of_birth;
         $todayMd = now('Asia/Kolkata')->format('m-d');
+        $wingIds = $user->wingRestrictedCampusIds();
 
         return [
             'id' => $user->id,
@@ -1361,7 +1364,10 @@ final class AuthController extends Controller
             'is_super_admin' => $user->isSuperAdmin(),
             'must_change_password' => (bool) ($user->must_change_password ?? false),
             'two_factor_otp_enabled' => (bool) ($user->two_factor_otp_enabled ?? false),
-            'wing_restricted_campus_id' => $user->wingRestrictedCampusId(),
+            'visibility_mode' => $user->isGlobalVisibility() ? 'GLOBAL' : 'WING_SCOPED',
+            'visible_campus_ids' => $user->visibleCampusIds(),
+            'wing_restricted_campus_id' => ($wingIds !== null && count($wingIds) === 1) ? $wingIds[0] : null,
+            'wing_restricted_campus_ids' => $wingIds,
             'permissions' => $user->resolvedPermissions(),
             'campus' => $user->campus ? [
                 'id' => $user->campus->id,

@@ -46,9 +46,9 @@ final class MidLectureShiftService
         if (! $actor->isAcademicHead()) {
             return false;
         }
-        $wingId = $actor->wingRestrictedCampusId();
+        $wingIds = $actor->wingRestrictedCampusIds();
 
-        return $wingId !== null && (int) $task->campus_id === $wingId;
+        return $wingIds !== null && in_array((int) $task->campus_id, $wingIds, true);
     }
 
     public static function canActorShiftTeachers(User $actor): bool
@@ -71,7 +71,7 @@ final class MidLectureShiftService
     ): array {
         $startMin = EffectiveSegmentResolver::toMinutes($startTime);
         $endMin = EffectiveSegmentResolver::toMinutes($endTime);
-        $wingRestrictId = $actor->wingRestrictedCampusId();
+        $wingRestrictIds = $actor->wingRestrictedCampusIds();
 
         $facultyList = Faculty::query()
             ->with(['user:id,is_active', 'homeCampus:id,code', 'campusAssignments:id,faculty_id,campus_id'])
@@ -107,7 +107,7 @@ final class MidLectureShiftService
                 if ($ov <= 0) {
                     continue;
                 }
-                $isCrossWing = $wingRestrictId !== null && (int) $t->campus_id !== $wingRestrictId;
+                $isCrossWing = $wingRestrictIds !== null && ! in_array((int) $t->campus_id, $wingRestrictIds, true);
                 $busyByFaculty[$fid][] = [
                     'dpr_task_id' => (int) $t->id,
                     'start_time' => EffectiveSegmentResolver::toHm($seg['start_time']),
@@ -379,8 +379,8 @@ final class MidLectureShiftService
                     }
                     $processedEdge[$edgeKey] = true;
 
-                    $wingRestrict = $actor->wingRestrictedCampusId();
-                    $isCrossWing = $wingRestrict !== null && (int) $ovTask->campus_id !== $wingRestrict;
+                    $wingRestrictIds = $actor->wingRestrictedCampusIds();
+                    $isCrossWing = $wingRestrictIds !== null && ! in_array((int) $ovTask->campus_id, $wingRestrictIds, true);
                     $dChoice = $displacementsInput[$ovTaskId] ?? null;
 
                     $ovTaskEndMin = EffectiveSegmentResolver::toMinutes((string) $ovTask->end_time);
@@ -1177,9 +1177,9 @@ final class MidLectureShiftService
         if (! self::canActorShiftTeachers($actor)) {
             return ['ok' => false, 'status' => 403, 'message' => 'Forbidden: only Academic Head, Admin Head, or Super Admin can reverse a shift event.'];
         }
-        $wingId = $actor->wingRestrictedCampusId();
-        if ($wingId !== null && (int) $event->campus_id !== $wingId) {
-            return ['ok' => false, 'status' => 403, 'message' => 'Forbidden: Wing Academic Head can reverse shifts only inside their assigned wing.'];
+        $wingIds = $actor->wingRestrictedCampusIds();
+        if ($wingIds !== null && ! in_array((int) $event->campus_id, $wingIds, true)) {
+            return ['ok' => false, 'status' => 403, 'message' => 'Forbidden: Wing Academic Head can reverse shifts only inside their assigned wing(s).'];
         }
         if ($event->status === 'REVERSED') {
             return ['ok' => false, 'status' => 422, 'message' => 'This shift event has already been reversed.'];
@@ -1355,8 +1355,10 @@ final class MidLectureShiftService
         if (! EffectiveSegmentResolver::hasSchema()) {
             return [];
         }
-        $wingRestrictId = $actor->wingRestrictedCampusId();
-        $effCampusId = $wingRestrictId ?? $campusId;
+        $wingRestrictIds = $actor->wingRestrictedCampusIds();
+        $effCampusIds = $campusId !== null && $campusId > 0
+            ? ($wingRestrictIds !== null && ! in_array($campusId, $wingRestrictIds, true) ? [-1] : [$campusId])
+            : $wingRestrictIds;
 
         return SlotShiftEvent::query()
             ->with([
@@ -1369,7 +1371,7 @@ final class MidLectureShiftService
                 'segments.dprTask.room:id,room_no',
             ])
             ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
-            ->when($effCampusId !== null && $effCampusId > 0, fn ($q) => $q->where('campus_id', $effCampusId))
+            ->when($effCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effCampusIds))
             ->orderByDesc('id')
             ->limit(150)
             ->get()

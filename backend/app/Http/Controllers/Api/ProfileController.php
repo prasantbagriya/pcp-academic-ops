@@ -339,13 +339,13 @@ final class ProfileController extends Controller
     {
         $user = $request->user();
         $visibleIds = $user->isGlobalVisibility() ? [] : $user->visibleCampusIds();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $campuses = $user->isSupportOwner()
             ? collect()
             : Campus::query()
                 ->where('is_active', true)
-                ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
-                ->when($wingCampusId === null && $visibleIds !== [], fn ($q) => $q->whereIn('id', $visibleIds))
+                ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('id', $wingCampusIds))
+                ->when($wingCampusIds === null && $visibleIds !== [], fn ($q) => $q->whereIn('id', $visibleIds))
                 ->orderBy('sort_order')
                 ->get(['id', 'code', 'name', 'short_name']);
 
@@ -371,7 +371,7 @@ final class ProfileController extends Controller
             ], 403);
         }
 
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $payload = $this->profileService->buildDirectoryPayload($user, [
             'role_group' => $isBuildingInchargeViewer && ! $isFullDirectory
                 ? 'FLOOR_INCHARGE'
@@ -388,7 +388,7 @@ final class ProfileController extends Controller
                 'counts' => $payload['counts'],
                 'campuses' => Campus::query()
                     ->where('is_active', true)
-                    ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+                    ->when($wingCampusIds !== null, fn ($q) => $q->whereIn('id', $wingCampusIds))
                     ->orderBy('sort_order')
                     ->get(['id', 'code', 'name', 'short_name']),
             ],
@@ -399,7 +399,7 @@ final class ProfileController extends Controller
     {
         $viewer = $request->user()->loadMissing(['faculty', 'assignedBuilding', 'assignedBuildings']);
         $canBrowseDirectory = $viewer->hasPermission('profile_directory');
-        $wingCampusId = $viewer->wingRestrictedCampusId();
+        $wingCampusIds = $viewer->wingRestrictedCampusIds();
 
         if ($kind === 'user') {
             $target = User::query()->with(['assignedBuilding', 'assignedBuildings', 'faculty.campusAssignments'])->findOrFail($id);
@@ -421,9 +421,9 @@ final class ProfileController extends Controller
             }
 
             if (
-                $wingCampusId !== null
+                $wingCampusIds !== null
                 && $viewer->id !== $id
-                && ($target->isSuperAdmin() || ! $target->isVisibleInCampus($wingCampusId))
+                && ($target->isSuperAdmin() || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $target->isVisibleInCampus($cid)))
             ) {
                 return response()->json([
                     'success' => false,
@@ -455,9 +455,9 @@ final class ProfileController extends Controller
                 ], 403);
             }
             if (
-                $wingCampusId !== null
+                $wingCampusIds !== null
                 && $viewer->faculty?->id !== $id
-                && (($faculty->user !== null && $faculty->user->isSuperAdmin()) || ! $faculty->isVisibleInCampus($wingCampusId))
+                && (($faculty->user !== null && $faculty->user->isSuperAdmin()) || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $faculty->isVisibleInCampus($cid)))
             ) {
                 return response()->json([
                     'success' => false,
@@ -540,11 +540,11 @@ final class ProfileController extends Controller
                     'message' => 'Forbidden: only Super Admin can modify a Super Admin profile.',
                 ], 403);
             }
-            $wingCampusId = $actor->wingRestrictedCampusId();
+            $wingCampusIds = $actor->wingRestrictedCampusIds();
             if (
-                $wingCampusId !== null
+                $wingCampusIds !== null
                 && $actor->id !== $targetUser->id
-                && (! $targetUser->isVisibleInCampus($wingCampusId) || $targetUser->isGlobalVisibility())
+                && (! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $targetUser->isVisibleInCampus($cid)) || $targetUser->isGlobalVisibility())
             ) {
                 return response()->json([
                     'success' => false,
@@ -567,12 +567,12 @@ final class ProfileController extends Controller
                     'message' => 'Forbidden: only Super Admin can modify a Super Admin profile.',
                 ], 403);
             }
-            $wingCampusId = $actor->wingRestrictedCampusId();
+            $wingCampusIds = $actor->wingRestrictedCampusIds();
             if (
-                $wingCampusId !== null
+                $wingCampusIds !== null
                 && $actor->faculty?->id !== $targetFaculty->id
                 && (
-                    ! $targetFaculty->isVisibleInCampus($wingCampusId)
+                    ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $targetFaculty->isVisibleInCampus($cid))
                     || $targetFaculty->isGlobalVisibility()
                     || ($targetUser !== null && $targetUser->isGlobalVisibility())
                 )

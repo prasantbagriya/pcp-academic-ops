@@ -22,20 +22,27 @@ final class StaffPenaltyLedgerService
         return $user->isSuperAdmin() || $user->isAcademicHead();
     }
 
-    public static function isStaffAllowedInWing(User $staff, ?int $wingCampusId): bool
+    /**
+     * @param  int|list<int>|null  $wingCampusIds
+     */
+    public static function isStaffAllowedInWing(User $staff, int|array|null $wingCampusIds): bool
     {
-        if ($wingCampusId === null) {
+        if ($wingCampusIds === null) {
             return true;
+        }
+        $ids = array_values(array_unique(array_map('intval', is_array($wingCampusIds) ? $wingCampusIds : [$wingCampusIds])));
+        if ($ids === []) {
+            return false;
         }
         $staff->loadMissing(['assignedBuilding', 'assignedBuildings']);
-        if ((int) ($staff->campus_id ?? 0) === $wingCampusId) {
+        if (in_array((int) ($staff->campus_id ?? 0), $ids, true)) {
             return true;
         }
-        if ($staff->assignedBuilding !== null && (int) $staff->assignedBuilding->campus_id === $wingCampusId) {
+        if ($staff->assignedBuilding !== null && in_array((int) $staff->assignedBuilding->campus_id, $ids, true)) {
             return true;
         }
 
-        return $staff->assignedBuildings->contains(static fn ($b): bool => (int) $b->campus_id === $wingCampusId);
+        return $staff->assignedBuildings->contains(static fn ($b): bool => in_array((int) $b->campus_id, $ids, true));
     }
 
     /**
@@ -129,12 +136,13 @@ final class StaffPenaltyLedgerService
      * Generate or recalculate monthly statements for Floor Incharge, Building Incharge & OCS Scheduler.
      * When staff_cl_deduction_enabled is FALSE (default), points are totaled cleanly with 0 CL deducted.
      *
+     * @param  int|list<int>|null  $campusId
      * @return list<array<string, mixed>>
      */
     public function generateMonthlyLedgers(
         string $billingMonth,
         User $actor,
-        ?int $campusId = null,
+        int|array|null $campusId = null,
     ): array {
         $currentIstMonth = now('Asia/Kolkata')->format('Y-m');
         if ($billingMonth > $currentIstMonth) {
@@ -150,6 +158,13 @@ final class StaffPenaltyLedgerService
             ->subMonth()
             ->format('Y-m');
 
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
+        }
+
         $staffUsers = User::query()
             ->with(['campus:id,code,name', 'assignedBuilding:id,code,name,campus_id', 'assignedBuildings:id,code,name,campus_id'])
             ->whereIn('role', [
@@ -158,11 +173,11 @@ final class StaffPenaltyLedgerService
                 UserRole::SCHEDULER->value,
                 UserRole::QA_MANAGER->value,
             ])
-            ->when($campusId !== null && $campusId > 0, static function ($q) use ($campusId): void {
-                $q->where(static function ($sub) use ($campusId): void {
-                    $sub->where('campus_id', $campusId)
-                        ->orWhereHas('assignedBuilding', fn ($bq) => $bq->where('campus_id', $campusId))
-                        ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('campus_id', $campusId));
+            ->when($campusIds !== null, static function ($q) use ($campusIds): void {
+                $q->where(static function ($sub) use ($campusIds): void {
+                    $sub->whereIn('campus_id', $campusIds)
+                        ->orWhereHas('assignedBuilding', fn ($bq) => $bq->whereIn('campus_id', $campusIds))
+                        ->orWhereHas('assignedBuildings', fn ($bq) => $bq->whereIn('campus_id', $campusIds));
                 });
             })
             ->orderBy('role')

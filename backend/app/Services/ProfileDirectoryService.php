@@ -102,14 +102,14 @@ final class ProfileDirectoryService
                 ->orderBy('faculty_code')
                 ->get();
 
-        $viewerWingCampusId = $viewer->wingRestrictedCampusId();
-        if ($viewerWingCampusId !== null) {
+        $viewerWingCampusIds = $viewer->wingRestrictedCampusIds();
+        if ($viewerWingCampusIds !== null) {
             $users = $users
-                ->filter(fn (User $u): bool => $u->isVisibleInCampus($viewerWingCampusId))
+                ->filter(fn (User $u): bool => collect($viewerWingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $u->isVisibleInCampus($cid)))
                 ->values();
 
             $standaloneFaculty = $standaloneFaculty
-                ->filter(fn (Faculty $f): bool => $f->isVisibleInCampus($viewerWingCampusId))
+                ->filter(fn (Faculty $f): bool => collect($viewerWingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $f->isVisibleInCampus($cid)))
                 ->values();
         }
 
@@ -296,7 +296,7 @@ final class ProfileDirectoryService
 
         if ($includeStats) {
             $onlyPublished = ! $viewer->isAdminHead() && ! $viewer->hasPermission('ocs_scheduler', 'reports_all_faculty');
-            $payload['stats'] = $this->buildProfileStats($user, $faculty, $viewer->wingRestrictedCampusId(), $onlyPublished);
+            $payload['stats'] = $this->buildProfileStats($user, $faculty, $viewer->wingRestrictedCampusIds(), $onlyPublished);
         }
 
         return $payload;
@@ -368,7 +368,7 @@ final class ProfileDirectoryService
 
         if ($includeStats) {
             $onlyPublished = ! $viewer->isAdminHead() && ! $viewer->hasPermission('ocs_scheduler', 'reports_all_faculty');
-            $payload['stats'] = $this->buildProfileStats(null, $faculty, $viewer->wingRestrictedCampusId(), $onlyPublished);
+            $payload['stats'] = $this->buildProfileStats(null, $faculty, $viewer->wingRestrictedCampusIds(), $onlyPublished);
         }
 
         return $payload;
@@ -433,16 +433,21 @@ final class ProfileDirectoryService
     }
 
     /**
+     * @param  int|list<int>|null  $viewerWingCampusIds
      * @return array<string, int>
      */
-    private function buildProfileStats(?User $user, ?Faculty $faculty, ?int $viewerWingCampusId = null, bool $onlyPublished = false): array
+    private function buildProfileStats(?User $user, ?Faculty $faculty, int|array|null $viewerWingCampusIds = null, bool $onlyPublished = false): array
     {
+        $wingIds = is_array($viewerWingCampusIds)
+            ? array_values(array_unique(array_map('intval', $viewerWingCampusIds)))
+            : ($viewerWingCampusIds !== null ? [$viewerWingCampusIds] : null);
+
         if ($faculty === null) {
             $staffNoticesCount = ($user !== null && \Illuminate\Support\Facades\Schema::hasTable('staff_notices'))
                 ? StaffNotice::query()
                     ->activeForProfileAndReports()
                     ->where('recipient_user_id', $user->id)
-                    ->when($viewerWingCampusId !== null, fn ($q) => $q->visibleInWing($viewerWingCampusId))
+                    ->when($wingIds !== null, fn ($q) => $q->visibleInWings($wingIds))
                     ->count()
                 : 0;
 
@@ -458,10 +463,10 @@ final class ProfileDirectoryService
                 && ($user->role === UserRole::QA_MANAGER || $user->hasPermission('qa_paper_manager'))
                 && \Illuminate\Support\Facades\Schema::hasTable('question_paper_tasks')
             ) {
-                $scopeCampusId = $viewerWingCampusId ?? $user->wingRestrictedCampusId();
+                $scopeCampusIds = $wingIds ?? $user->wingRestrictedCampusIds();
                 $qaBase = \App\Models\QuestionPaperTask::query()
                     ->where('status', '!=', 'CANCELLED')
-                    ->when($scopeCampusId !== null, fn ($q) => $q->where('campus_id', $scopeCampusId));
+                    ->when($scopeCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $scopeCampusIds));
                 $stats['qa_total_managed'] = (clone $qaBase)->count();
                 $stats['qa_pending_review_count'] = (clone $qaBase)->whereIn('status', ['SUBMITTED_ON_TIME', 'SUBMITTED_LATE'])->count();
                 $stats['qa_changes_requested_count'] = (clone $qaBase)->where('status', 'CHANGES_REQUESTED')->count();
@@ -479,23 +484,23 @@ final class ProfileDirectoryService
             ->where('faculty_id', $faculty->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($onlyPublished, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
-            ->when($viewerWingCampusId !== null, fn ($q) => $q->where('campus_id', $viewerWingCampusId))
+            ->when($wingIds !== null, fn ($q) => $q->whereIn('campus_id', $wingIds))
             ->count();
 
         $eodCount = EodTeachingLog::query()
             ->where('faculty_id', $faculty->id)
-            ->when($viewerWingCampusId !== null, fn ($q) => $q->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $viewerWingCampusId)))
+            ->when($wingIds !== null, fn ($q) => $q->whereHas('dprTask', fn ($tq) => $tq->whereIn('campus_id', $wingIds)))
             ->count();
 
         $openResolutions = PunctualityObjection::query()
             ->where('faculty_id', $faculty->id)
             ->where('status', 'PENDING_AH')
-            ->when($viewerWingCampusId !== null, function ($q) use ($viewerWingCampusId): void {
-                $q->where(function ($sub) use ($viewerWingCampusId): void {
-                    $sub->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $viewerWingCampusId))
-                        ->orWhere(function ($oq) use ($viewerWingCampusId): void {
+            ->when($wingIds !== null, function ($q) use ($wingIds): void {
+                $q->where(function ($sub) use ($wingIds): void {
+                    $sub->whereHas('dprTask', fn ($tq) => $tq->whereIn('campus_id', $wingIds))
+                        ->orWhere(function ($oq) use ($wingIds): void {
                             $oq->whereNull('dpr_task_id')
-                                ->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $viewerWingCampusId));
+                                ->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $wingIds));
                         });
                 });
             })
@@ -504,7 +509,7 @@ final class ProfileDirectoryService
         $noticesCount = TeacherNotice::query()
             ->activeForProfileAndReports()
             ->where('faculty_id', $faculty->id)
-            ->when($viewerWingCampusId !== null, fn ($q) => $q->visibleInWing($viewerWingCampusId))
+            ->when($wingIds !== null, fn ($q) => $q->visibleInWings($wingIds))
             ->count();
 
         $qpTotal = 0;
@@ -517,7 +522,7 @@ final class ProfileDirectoryService
             $qpBase = \App\Models\QuestionPaperTask::query()
                 ->where('faculty_id', $faculty->id)
                 ->where('status', '!=', 'CANCELLED')
-                ->when($viewerWingCampusId !== null, fn ($q) => $q->where('campus_id', $viewerWingCampusId));
+                ->when($wingIds !== null, fn ($q) => $q->whereIn('campus_id', $wingIds));
             $qpTotal = (clone $qpBase)->count();
             $qpPending = (clone $qpBase)->whereIn('status', ['ASSIGNED', 'CHANGES_REQUESTED'])->count();
             $qpOverdue = (clone $qpBase)

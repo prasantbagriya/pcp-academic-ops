@@ -48,7 +48,7 @@ final class AdminUserController extends Controller
     public function index(Request $request): JsonResponse
     {
         $actor = $request->user();
-        $actorWingId = $actor->wingRestrictedCampusId();
+        $actorWingIds = $actor->wingRestrictedCampusIds();
         $query = $this->userQueryService->buildScopedQuery($actor, $request);
         $paginated = $this->userQueryService->paginate(
             $query,
@@ -65,11 +65,11 @@ final class AdminUserController extends Controller
         if ($includeLookups) {
             $manageableRoles = array_values(array_filter(
                 UserRole::cases(),
-                static function (UserRole $r) use ($actorWingId): bool {
+                static function (UserRole $r) use ($actorWingIds): bool {
                     if ($r === UserRole::PLATFORM_OWNER) {
                         return false;
                     }
-                    if ($actorWingId !== null) {
+                    if ($actorWingIds !== null) {
                         return in_array($r, [
                             UserRole::SCHEDULER,
                             UserRole::QA_MANAGER,
@@ -97,12 +97,12 @@ final class AdminUserController extends Controller
                 'label' => $r->label(),
             ], $manageableRoles);
             $data['campuses'] = Campus::query()
-                ->when($actorWingId !== null, fn ($q) => $q->where('id', $actorWingId))
+                ->when($actorWingIds !== null, fn ($q) => $q->whereIn('id', $actorWingIds))
                 ->orderBy('sort_order')
                 ->get(['id', 'code', 'name', 'short_name']);
             $data['buildings'] = Building::query()
                 ->with('campus:id,code')
-                ->when($actorWingId !== null, fn ($q) => $q->where('campus_id', $actorWingId))
+                ->when($actorWingIds !== null, fn ($q) => $q->whereIn('campus_id', $actorWingIds))
                 ->orderBy('sort_order')
                 ->get(['id', 'campus_id', 'code', 'name'])
                 ->map(fn (Building $b): array => [
@@ -118,7 +118,7 @@ final class AdminUserController extends Controller
             $data['rooms'] = Room::query()
                 ->with(['campus:id,code', 'building:id,code,name'])
                 ->where('is_active', true)
-                ->when($actorWingId !== null, fn ($q) => $q->where('campus_id', $actorWingId))
+                ->when($actorWingIds !== null, fn ($q) => $q->whereIn('campus_id', $actorWingIds))
                 ->orderBy('campus_id')
                 ->orderBy('building_id')
                 ->orderBy('floor_number')
@@ -140,7 +140,7 @@ final class AdminUserController extends Controller
                 ->all();
             $data['unlinked_faculty'] = Faculty::query()
                 ->whereNull('user_id')
-                ->when($actorWingId !== null, fn ($q) => $q->where('home_campus_id', $actorWingId))
+                ->when($actorWingIds !== null, fn ($q) => $q->whereIn('home_campus_id', $actorWingIds))
                 ->orderBy('faculty_code')
                 ->get(['id', 'faculty_code', 'emp_code', 'name', 'subject', 'home_campus_id']);
         }
@@ -240,18 +240,18 @@ final class AdminUserController extends Controller
                 $campusId = $bld->campus_id;
             }
         }
-        $actorWingId = $actor->wingRestrictedCampusId();
-        if ($actorWingId !== null && ($campusId === null || $campusId !== $actorWingId)) {
+        $actorWingIds = $actor->wingRestrictedCampusIds();
+        if ($actorWingIds !== null && ($campusId === null || ! in_array($campusId, $actorWingIds, true))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only create accounts within their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only create accounts within their assigned wing(s).',
             ], 403);
         }
         if ($buildingIds !== []) {
-            if ($actorWingId !== null) {
+            if ($actorWingIds !== null) {
                 $foreignBuildingExists = Building::query()
                     ->whereIn('id', $buildingIds)
-                    ->where('campus_id', '!=', $actorWingId)
+                    ->whereNotIn('campus_id', $actorWingIds)
                     ->exists();
                 if ($foreignBuildingExists) {
                     return response()->json([
@@ -289,10 +289,10 @@ final class AdminUserController extends Controller
             ? array_values(array_unique(array_filter(array_map('intval', $validated['assigned_room_ids']), static fn (int $id): bool => $id > 0)))
             : [];
         if ($roomIds !== []) {
-            if ($actorWingId !== null) {
+            if ($actorWingIds !== null) {
                 $foreignRoomExists = Room::query()
                     ->whereIn('id', $roomIds)
-                    ->where('campus_id', '!=', $actorWingId)
+                    ->whereNotIn('campus_id', $actorWingIds)
                     ->exists();
                 if ($foreignRoomExists) {
                     return response()->json([
@@ -325,13 +325,13 @@ final class AdminUserController extends Controller
                 'message' => 'Academic Head manages a specific wing. Select at least one Wing / Campus (use Super Admin for all wings).',
             ], 422);
         }
-        if ($actorWingId !== null && ($userVisibility['mode'] === 'GLOBAL' || $campusId !== $actorWingId || array_diff($userVisibility['campus_ids'], [$actorWingId]) !== [])) {
+        if ($actorWingIds !== null && ($userVisibility['mode'] === 'GLOBAL' || $campusId === null || ! in_array($campusId, $actorWingIds, true) || array_diff($userVisibility['campus_ids'], $actorWingIds) !== [])) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin accounts cannot grant Global or cross-wing access.',
             ], 403);
         }
-        if ($actorWingId !== null && ! $useDefaults) {
+        if ($actorWingIds !== null && ! $useDefaults) {
             $requestedPerms = array_values(array_unique(array_map('strval', $validated['permissions'] ?? [])));
             $restrictedPerms = array_intersect(
                 ['user_access_management', 'mailbox_management', 'ca_payroll_approval'],
@@ -352,9 +352,9 @@ final class AdminUserController extends Controller
             }
         }
 
-        if ($actorWingId !== null && ! empty($validated['faculty_id'])) {
+        if ($actorWingIds !== null && ! empty($validated['faculty_id'])) {
             $preLinkedFac = Faculty::query()->with('campusAssignments')->find((int) $validated['faculty_id']);
-            if ($preLinkedFac !== null && ! $preLinkedFac->isVisibleInCampus($actorWingId)) {
+            if ($preLinkedFac !== null && ! collect($actorWingIds)->contains(fn (int $cid): bool => $cid > 0 && $preLinkedFac->isVisibleInCampus($cid))) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Wing Admin cannot link a faculty profile outside their assigned wing.',
@@ -579,11 +579,11 @@ final class AdminUserController extends Controller
                 static fn (string $f): bool => $f !== '' && strtoupper($f) !== 'ALL',
             )))
             : $targetUser->assignedFloorLabels();
-        $actorWingId = $request->user()->wingRestrictedCampusId();
-        if ($actorWingId !== null && $nextRoomIds !== [] && $hasMultiRooms) {
+        $actorWingIds = $request->user()->wingRestrictedCampusIds();
+        if ($actorWingIds !== null && $nextRoomIds !== [] && $hasMultiRooms) {
             $foreignRoomExists = Room::query()
                 ->whereIn('id', $nextRoomIds)
-                ->where('campus_id', '!=', $actorWingId)
+                ->whereNotIn('campus_id', $actorWingIds)
                 ->exists();
             if ($foreignRoomExists) {
                 return response()->json([
@@ -598,10 +598,10 @@ final class AdminUserController extends Controller
                 $nextCampusId = (int) $firstRoomCampusId;
             }
         }
-        if ($actorWingId !== null && $nextBuildingIds !== []) {
+        if ($actorWingIds !== null && $nextBuildingIds !== []) {
             $foreignBuildingExists = Building::query()
                 ->whereIn('id', $nextBuildingIds)
-                ->where('campus_id', '!=', $actorWingId)
+                ->whereNotIn('campus_id', $actorWingIds)
                 ->exists();
             if ($foreignBuildingExists) {
                 return response()->json([
@@ -663,15 +663,15 @@ final class AdminUserController extends Controller
             }
         }
 
-        $actorWingId = $actor->wingRestrictedCampusId();
-        if ($actorWingId !== null) {
+        $actorWingIds = $actor->wingRestrictedCampusIds();
+        if ($actorWingIds !== null) {
             if (! in_array($nextRole, [UserRole::SCHEDULER, UserRole::QA_MANAGER, UserRole::BUILDING_INCHARGE, UserRole::FLOOR_INCHARGE, UserRole::TEACHER], true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Wing Academic Head can only assign Scheduler, Q & A Manager, Building Incharge, Floor Manager, or Teacher roles.',
                 ], 403);
             }
-            if ($nextCampusId !== $actorWingId) {
+            if ($nextCampusId === null || ! in_array($nextCampusId, $actorWingIds, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Wing Admin cannot move a user to another campus or Global scope.',
@@ -692,7 +692,7 @@ final class AdminUserController extends Controller
                 array_map('intval', $validated['faculty_visible_campus_ids'] ?? []),
             );
             $requestedCampusLists = array_filter($requestedCampusLists, static fn (int $cid): bool => $cid > 0);
-            if (array_diff($requestedCampusLists, [$actorWingId]) !== []) {
+            if (array_diff($requestedCampusLists, $actorWingIds) !== []) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Wing Admin accounts cannot grant cross-wing campus visibility.',
@@ -841,7 +841,11 @@ final class AdminUserController extends Controller
                 );
                 $targetUser->visibility_mode = $resolvedVis['mode'];
                 $targetUser->visible_campus_ids = $resolvedVis['campus_ids'];
-                if ($targetUser->campus_id === null && $resolvedVis['mode'] === 'WING_SCOPED' && $resolvedVis['campus_ids'] !== []) {
+                if (
+                    $resolvedVis['mode'] === 'WING_SCOPED'
+                    && $resolvedVis['campus_ids'] !== []
+                    && ($targetUser->campus_id === null || ! in_array((int) $targetUser->campus_id, $resolvedVis['campus_ids'], true))
+                ) {
                     $targetUser->campus_id = $resolvedVis['campus_ids'][0];
                 }
             }
@@ -983,10 +987,10 @@ final class AdminUserController extends Controller
     public function updateFacultyVisibility(Request $request, Faculty $faculty): JsonResponse
     {
         $actor = $request->user();
-        $actorWingId = $actor->wingRestrictedCampusId();
-        $isPrimaryBranchAdmin = $actorWingId !== null
+        $actorWingIds = $actor->wingRestrictedCampusIds();
+        $isPrimaryBranchAdmin = $actorWingIds !== null
             && $faculty->home_campus_id !== null
-            && (int) $faculty->home_campus_id === $actorWingId;
+            && in_array((int) $faculty->home_campus_id, $actorWingIds, true);
 
         if (! $actor->isSuperAdmin() && ! $isPrimaryBranchAdmin) {
             return response()->json([
@@ -1002,7 +1006,7 @@ final class AdminUserController extends Controller
         ]);
 
         $mode = strtoupper(trim($validated['visibility_mode']));
-        if ($actorWingId !== null && $mode === 'GLOBAL') {
+        if ($actorWingIds !== null && $mode === 'GLOBAL') {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Primary Branch can only share a teacher with selected wings; only Super Admin can grant Global visibility.',
@@ -1014,8 +1018,8 @@ final class AdminUserController extends Controller
             static fn (int $id): bool => $id > 0,
         )));
 
-        if ($actorWingId !== null && $mode === 'WING_SCOPED') {
-            $campusIds = array_values(array_unique([$actorWingId, ...$campusIds]));
+        if ($actorWingIds !== null && $mode === 'WING_SCOPED') {
+            $campusIds = array_values(array_unique([...array_filter($actorWingIds, static fn (int $id): bool => $id > 0), ...$campusIds]));
         }
 
         if ($mode === 'WING_SCOPED' && $campusIds === [] && $faculty->home_campus_id === null) {
@@ -1258,14 +1262,14 @@ final class AdminUserController extends Controller
             ], 403);
         }
 
-        $actorWingId = $actor->wingRestrictedCampusId();
+        $actorWingIds = $actor->wingRestrictedCampusIds();
         if (
-            $actorWingId !== null
+            $actorWingIds !== null
             && (
                 $targetUser->isSuperAdmin()
                 || in_array($targetUser->role, [UserRole::ACADEMIC_HEAD, UserRole::CA_ACCOUNTS], true)
                 || $targetUser->isGlobalVisibility()
-                || ! $targetUser->isVisibleInCampus($actorWingId)
+                || ! collect($actorWingIds)->contains(fn (int $cid): bool => $cid > 0 && $targetUser->isVisibleInCampus($cid))
             )
         ) {
             return response()->json([

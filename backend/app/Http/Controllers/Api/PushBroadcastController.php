@@ -23,14 +23,19 @@ final class PushBroadcastController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
 
-        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $effectiveCampusId = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? $requestedCampusId
+            : ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null);
+        $filterCampusIds = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? [$requestedCampusId]
+            : $wingCampusIds;
         if (! Schema::hasTable('custom_push_broadcasts')) {
             return response()->json([
                 'success' => true,
@@ -43,15 +48,15 @@ final class PushBroadcastController extends Controller
         }
 
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
-        $applyCampusScope = static function ($q) use ($effectiveCampusId, $wingCampusId): void {
-            if ($effectiveCampusId === null || $effectiveCampusId <= 0) {
+        $applyCampusScope = static function ($q) use ($filterCampusIds, $wingCampusIds): void {
+            if ($filterCampusIds === null) {
                 return;
             }
-            if ($wingCampusId !== null) {
-                $q->where('campus_id', $effectiveCampusId);
+            if ($wingCampusIds !== null) {
+                $q->whereIn('campus_id', $filterCampusIds);
             } else {
-                $q->where(function ($sub) use ($effectiveCampusId): void {
-                    $sub->where('campus_id', $effectiveCampusId)->orWhereNull('campus_id');
+                $q->where(function ($sub) use ($filterCampusIds): void {
+                    $sub->whereIn('campus_id', $filterCampusIds)->orWhereNull('campus_id');
                 });
             }
         };
@@ -93,22 +98,22 @@ final class PushBroadcastController extends Controller
     public function audience(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
 
-        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $filterCampusIds = ($requestedCampusId !== null && $requestedCampusId > 0) ? [$requestedCampusId] : $wingCampusIds;
         $users = User::query()
             ->with(['campus:id,code', 'faculty:id,user_id,faculty_code,home_campus_id', 'pushSubscriptions'])
             ->where('is_active', true)
             ->where('role', '!=', 'PLATFORM_OWNER')
-            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, function ($q) use ($effectiveCampusId): void {
-                $q->where(function ($wq) use ($effectiveCampusId): void {
-                    $wq->where('campus_id', $effectiveCampusId)
-                        ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $effectiveCampusId));
+            ->when($filterCampusIds !== null, function ($q) use ($filterCampusIds): void {
+                $q->where(function ($wq) use ($filterCampusIds): void {
+                    $wq->whereIn('campus_id', $filterCampusIds)
+                        ->orWhereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $filterCampusIds));
                 });
             })
             ->orderBy('name')
@@ -133,7 +138,7 @@ final class PushBroadcastController extends Controller
     public function store(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
 
         $data = $request->validate([
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
@@ -151,9 +156,14 @@ final class PushBroadcastController extends Controller
             'scheduled_time' => ['nullable', 'required_if:dispatch_mode,SCHEDULED', 'date_format:H:i'],
         ]);
 
-        $targetCampusId = $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null);
-        if ($wingCampusId !== null && isset($data['campus_id']) && (int) $data['campus_id'] !== $wingCampusId) {
-            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can broadcast only to their assigned wing.'], 403);
+        if ($wingCampusIds !== null && isset($data['campus_id']) && ! in_array((int) $data['campus_id'], $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can broadcast only to their assigned wing(s).'], 403);
+        }
+        $targetCampusId = isset($data['campus_id'])
+            ? (int) $data['campus_id']
+            : ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null);
+        if ($wingCampusIds !== null && $targetCampusId === null) {
+            return response()->json(['success' => false, 'message' => 'Select one of your assigned wings before creating a broadcast.'], 422);
         }
 
         if ($data['target_mode'] === 'ROLES' && empty($data['target_roles'])) {
@@ -164,17 +174,17 @@ final class PushBroadcastController extends Controller
             if (empty($data['target_user_ids'])) {
                 return response()->json(['success' => false, 'message' => 'Select at least one recipient user.'], 422);
             }
-            if ($wingCampusId !== null) {
+            if ($wingCampusIds !== null) {
                 $outOfWing = User::query()
                     ->whereIn('id', $data['target_user_ids'])
-                    ->where(function ($q) use ($wingCampusId): void {
-                        $q->where(function ($sub) use ($wingCampusId): void {
-                            $sub->whereNull('campus_id')->orWhere('campus_id', '!=', $wingCampusId);
-                        })->whereDoesntHave('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId));
+                    ->where(function ($q) use ($wingCampusIds): void {
+                        $q->where(function ($sub) use ($wingCampusIds): void {
+                            $sub->whereNull('campus_id')->orWhereNotIn('campus_id', $wingCampusIds);
+                        })->whereDoesntHave('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $wingCampusIds));
                     })
                     ->exists();
                 if ($outOfWing) {
-                    return response()->json(['success' => false, 'message' => 'Forbidden: Selected users include members outside your assigned wing.'], 403);
+                    return response()->json(['success' => false, 'message' => 'Forbidden: Selected users include members outside your assigned wing(s).'], 403);
                 }
             }
         }
@@ -235,8 +245,8 @@ final class PushBroadcastController extends Controller
 
     public function sendNow(Request $request, CustomPushBroadcast $broadcast): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) ($broadcast->campus_id ?? 0) !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) ($broadcast->campus_id ?? 0), $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
         if ($broadcast->status === 'SENT') {
@@ -266,8 +276,8 @@ final class PushBroadcastController extends Controller
 
     public function cancel(Request $request, CustomPushBroadcast $broadcast): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) ($broadcast->campus_id ?? 0) !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) ($broadcast->campus_id ?? 0), $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
         if ($broadcast->status !== 'SCHEDULED') {

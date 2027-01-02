@@ -26,10 +26,13 @@ final class SchedulerSubmissionReportService
      *
      * @return array<string, mixed>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     public function buildReport(
         string $dateFrom,
         string $dateTo,
-        ?int $campusId,
+        int|array|null $campusId,
         User $viewer,
     ): array {
         $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::forDate($dateTo) : null;
@@ -39,12 +42,20 @@ final class SchedulerSubmissionReportService
         $cutoffTime = preg_match('/^\d{2}:\d{2}$/', $rawCutoff) === 1 ? $rawCutoff : '17:00';
         $cutoffLabel = Carbon::createFromFormat('H:i', $cutoffTime, 'Asia/Kolkata')->format('h:i A').' IST (Prev Day)';
 
-        $wingCampusId = $viewer->wingRestrictedCampusId();
-        $effectiveCampusId = $wingCampusId ?? ($campusId !== null && $campusId > 0 ? $campusId : null);
+        $wingCampusIds = $viewer->wingRestrictedCampusIds();
+        $requestedIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        $effectiveCampusIds = $wingCampusIds !== null
+            ? ($requestedIds !== null ? array_values(array_intersect($wingCampusIds, $requestedIds)) : $wingCampusIds)
+            : $requestedIds;
+        if ($effectiveCampusIds !== null && $effectiveCampusIds === []) {
+            $effectiveCampusIds = [-1];
+        }
 
         $campuses = Campus::query()
             ->where('is_active', true)
-            ->when($effectiveCampusId !== null, fn ($q) => $q->where('id', $effectiveCampusId))
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('id', $effectiveCampusIds))
             ->orderBy('sort_order')
             ->get(['id', 'code', 'name']);
 

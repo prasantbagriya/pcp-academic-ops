@@ -18,11 +18,13 @@ final class AdminUserQueryService
      */
     public function buildScopedQuery(User $actor, Request $request): Builder
     {
-        $actorWingId = $actor->wingRestrictedCampusId();
+        $actorWingIds = $actor->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') && (int) $request->query('campus_id') > 0
             ? (int) $request->query('campus_id')
             : null;
-        $campusFilterId = $actorWingId ?? $requestedCampusId;
+        $campusFilterIds = $requestedCampusId !== null
+            ? ($actorWingIds !== null && ! in_array($requestedCampusId, $actorWingIds, true) ? [-1] : [$requestedCampusId])
+            : $actorWingIds;
         $search = strtolower(trim((string) $request->query('search', '')));
         $roleFilter = strtoupper(trim((string) $request->query('role', 'ALL')));
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
@@ -30,15 +32,15 @@ final class AdminUserQueryService
         $query = User::query()
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value);
 
-        if ($actorWingId !== null) {
+        if ($actorWingIds !== null) {
             $query->where(function (Builder $ns): void {
                 $ns->where('is_super_admin', false)
                     ->orWhereNull('is_super_admin');
             })->where('role', '!=', UserRole::ADMIN_HEAD->value);
         }
 
-        if ($campusFilterId !== null) {
-            $this->applyCampusVisibilityFilter($query, $campusFilterId);
+        if ($campusFilterIds !== null) {
+            $this->applyCampusVisibilityFilter($query, $campusFilterIds);
         }
 
         if ($roleFilter !== 'ALL') {
@@ -101,40 +103,60 @@ final class AdminUserQueryService
 
     /**
      * @param  Builder<User>  $query
+     * @param  int|list<int>  $campusFilterIds
      */
-    private function applyCampusVisibilityFilter(Builder $query, int $campusFilterId): void
+    private function applyCampusVisibilityFilter(Builder $query, int|array $campusFilterIds): void
     {
-        $query->where(function (Builder $campusQ) use ($campusFilterId): void {
-            $campusQ->where(function (Builder $superQ) use ($campusFilterId): void {
+        $ids = array_values(array_unique(array_map('intval', is_array($campusFilterIds) ? $campusFilterIds : [$campusFilterIds])));
+        if ($ids === []) {
+            $ids = [-1];
+        }
+
+        $query->where(function (Builder $campusQ) use ($ids): void {
+            $campusQ->where(function (Builder $superQ) use ($ids): void {
                 $superQ->where(function (Builder $sa): void {
                     $sa->where('is_super_admin', true)
                         ->orWhere('role', UserRole::ADMIN_HEAD->value);
-                })->where('campus_id', $campusFilterId);
-            })->orWhere(function (Builder $nonSuperQ) use ($campusFilterId): void {
+                })->whereIn('campus_id', $ids);
+            })->orWhere(function (Builder $nonSuperQ) use ($ids): void {
                 $nonSuperQ->where(function (Builder $ns): void {
                     $ns->where('is_super_admin', false)
                         ->orWhereNull('is_super_admin');
                 })->where('role', '!=', UserRole::ADMIN_HEAD->value)
-                    ->where(function (Builder $visQ) use ($campusFilterId): void {
-                        $visQ->whereHas('faculty', function (Builder $fq) use ($campusFilterId): void {
-                            $fq->whereRaw("UPPER(COALESCE(visibility_mode, 'WING_SCOPED')) = 'GLOBAL'")
-                                ->orWhereHas('campusAssignments', fn (Builder $ca) => $ca->where('campus_id', $campusFilterId))
-                                ->orWhere(function (Builder $homeQ) use ($campusFilterId): void {
-                                    $homeQ->doesntHave('campusAssignments')
-                                        ->where('home_campus_id', $campusFilterId);
+                    ->where(function (Builder $visQ) use ($ids): void {
+                        $matchUserVis = static function (Builder $uVisQ) use ($ids): void {
+                            $uVisQ->whereRaw("UPPER(COALESCE(visibility_mode, 'WING_SCOPED')) = 'GLOBAL'")
+                                ->orWhere(function (Builder $jsonQ) use ($ids): void {
+                                    foreach ($ids as $cid) {
+                                        if ($cid > 0) {
+                                            $jsonQ->orWhereJsonContains('visible_campus_ids', $cid);
+                                        }
+                                    }
+                                })
+                                ->orWhere(function (Builder $fallbackQ) use ($ids): void {
+                                    $fallbackQ->where(function (Builder $emptyQ): void {
+                                        $emptyQ->whereNull('visible_campus_ids')
+                                            ->orWhereJsonLength('visible_campus_ids', 0);
+                                    })->whereIn('campus_id', $ids);
                                 });
-                        })->orWhere(function (Builder $noFacQ) use ($campusFilterId): void {
-                            $noFacQ->doesntHave('faculty')
-                                ->where(function (Builder $uVisQ) use ($campusFilterId): void {
-                                    $uVisQ->whereRaw("UPPER(COALESCE(visibility_mode, 'WING_SCOPED')) = 'GLOBAL'")
-                                        ->orWhereJsonContains('visible_campus_ids', $campusFilterId)
-                                        ->orWhere(function (Builder $fallbackQ) use ($campusFilterId): void {
-                                            $fallbackQ->where(function (Builder $emptyQ): void {
-                                                $emptyQ->whereNull('visible_campus_ids')
-                                                    ->orWhereJsonLength('visible_campus_ids', 0);
-                                            })->where('campus_id', $campusFilterId);
+                        };
+
+                        $visQ->where(function (Builder $teacherQ) use ($ids): void {
+                            $teacherQ->where('role', UserRole::TEACHER->value)
+                                ->whereHas('faculty', function (Builder $fq) use ($ids): void {
+                                    $fq->whereRaw("UPPER(COALESCE(visibility_mode, 'WING_SCOPED')) = 'GLOBAL'")
+                                        ->orWhereHas('campusAssignments', fn (Builder $ca) => $ca->whereIn('campus_id', $ids))
+                                        ->orWhere(function (Builder $homeQ) use ($ids): void {
+                                            $homeQ->doesntHave('campusAssignments')
+                                                ->whereIn('home_campus_id', $ids);
                                         });
                                 });
+                        })->orWhere(function (Builder $staffQ) use ($matchUserVis): void {
+                            $staffQ->where('role', '!=', UserRole::TEACHER->value)
+                                ->where($matchUserVis);
+                        })->orWhere(function (Builder $noFacQ) use ($matchUserVis): void {
+                            $noFacQ->doesntHave('faculty')
+                                ->where($matchUserVis);
                         });
                     });
             });

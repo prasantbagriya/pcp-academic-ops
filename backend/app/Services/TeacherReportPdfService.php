@@ -33,6 +33,7 @@ final class TeacherReportPdfService
     ) {}
 
     /**
+     * @param  int|list<int>|null  $restrictCampusId
      * @return array<string, mixed>
      */
     public function buildReportData(
@@ -42,9 +43,12 @@ final class TeacherReportPdfService
         ?string $dateTo = null,
         bool $teacherSelfView = false,
         string $layout = 'full',
-        ?int $restrictCampusId = null,
+        int|array|null $restrictCampusId = null,
     ): array {
         $faculty->loadMissing(['homeCampus']);
+        $restrictCampusIds = is_array($restrictCampusId)
+            ? array_values(array_unique(array_map('intval', $restrictCampusId)))
+            : ($restrictCampusId !== null ? [$restrictCampusId] : null);
 
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
@@ -68,7 +72,7 @@ final class TeacherReportPdfService
                     $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
                 }
             })
-            ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
+            ->when($restrictCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $restrictCampusIds))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($teacherSelfView, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
@@ -100,7 +104,7 @@ final class TeacherReportPdfService
                     $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
                 }
             })
-            ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
+            ->when($restrictCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $restrictCampusIds))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
             ->orderBy('start_time');
@@ -225,7 +229,7 @@ final class TeacherReportPdfService
                     $q->orWhereHas('activeSegments', fn ($sq) => $sq->where('assigned_faculty_id', $faculty->id));
                 }
             })
-            ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
+            ->when($restrictCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $restrictCampusIds))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
             ->orderBy('start_time');
@@ -315,12 +319,12 @@ final class TeacherReportPdfService
                 $q->whereBetween('task_date', [$periodStartFilter, $periodEndFilter])
                     ->orWhereBetween('week_start_date', [$periodStartFilter, $periodEndFilter]);
             })
-            ->when($restrictCampusId !== null, function ($q) use ($restrictCampusId): void {
-                $q->where(function ($sub) use ($restrictCampusId): void {
-                    $sub->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $restrictCampusId))
-                        ->orWhere(function ($hq) use ($restrictCampusId): void {
+            ->when($restrictCampusIds !== null, function ($q) use ($restrictCampusIds): void {
+                $q->where(function ($sub) use ($restrictCampusIds): void {
+                    $sub->whereHas('dprTask', fn ($tq) => $tq->whereIn('campus_id', $restrictCampusIds))
+                        ->orWhere(function ($hq) use ($restrictCampusIds): void {
                             $hq->whereNull('dpr_task_id')
-                                ->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $restrictCampusId));
+                                ->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $restrictCampusIds));
                         });
                 });
             })
@@ -332,7 +336,7 @@ final class TeacherReportPdfService
             ->activeForProfileAndReports()
             ->with(['issuer'])
             ->where('faculty_id', $faculty->id)
-            ->when($restrictCampusId !== null, fn ($q) => $q->visibleInWing($restrictCampusId))
+            ->when($restrictCampusIds !== null, fn ($q) => $q->visibleInWings($restrictCampusIds))
             ->tap(fn ($q) => DateFilter::range($q, 'notice_date', $periodStartFilter, $periodEndFilter))
             ->orderByDesc('id')
             ->limit(25)
@@ -392,6 +396,9 @@ final class TeacherReportPdfService
         ];
     }
 
+    /**
+     * @param  int|list<int>|null  $restrictCampusId
+     */
     public function renderPdfBinary(
         Faculty $faculty,
         string $date,
@@ -399,7 +406,7 @@ final class TeacherReportPdfService
         ?string $dateTo = null,
         bool $teacherSelfView = false,
         string $layout = 'full',
-        ?int $restrictCampusId = null,
+        int|array|null $restrictCampusId = null,
     ): string {
         $resolvedLayout = in_array($layout, ['full', 'timetable_daily', 'timetable_weekly'], true)
             ? $layout

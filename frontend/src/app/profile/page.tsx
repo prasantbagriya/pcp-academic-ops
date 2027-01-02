@@ -669,7 +669,11 @@ export default function ProfileAndDirectoryPage() {
                     onChange={(e) => setCampusId(e.target.value)}
                     className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium text-[#010440] sm:w-56"
                   >
-                    <option value="">All Campuses</option>
+                    <option value="">
+                      {user?.wing_restricted_campus_ids && user.wing_restricted_campus_ids.length > 1
+                        ? "All Assigned Wings"
+                        : "All Campuses"}
+                    </option>
                     {campuses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.code} — {c.name}

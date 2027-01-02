@@ -325,7 +325,11 @@ export default function PushBroadcastsPage() {
             type="button"
             onClick={() => {
               setFormErr(null);
-              setCampusId(restrictedCampusId ? String(restrictedCampusId) : filterCampusId);
+              const multiFirst =
+                user?.wing_restricted_campus_ids && user.wing_restricted_campus_ids.length > 0
+                  ? String(user.wing_restricted_campus_ids[0])
+                  : "";
+              setCampusId(restrictedCampusId ? String(restrictedCampusId) : filterCampusId || multiFirst);
               setDrawerOpen(true);
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
@@ -644,7 +648,10 @@ export default function PushBroadcastsPage() {
                   }}
                   className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white disabled:bg-[#F6F8FA]"
                 >
-                  {!restrictedCampusId && <option value="">All Wings (Institute-Wide)</option>}
+                  {!restrictedCampusId &&
+                    !(user?.wing_restricted_campus_ids && user.wing_restricted_campus_ids.length > 0) && (
+                      <option value="">All Wings (Institute-Wide)</option>
+                    )}
                   {campuses
                     .filter((c) => !restrictedCampusId || c.id === restrictedCampusId)
                     .map((c) => (

@@ -176,6 +176,7 @@ export interface AuthUser {
   must_change_password?: boolean;
   two_factor_otp_enabled?: boolean;
   wing_restricted_campus_id?: number | null;
+  wing_restricted_campus_ids?: number[] | null;
   permissions?: string[];
   campus: Campus | null;
   assigned_building?: { id: number; code: string; name: string } | null;

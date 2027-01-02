@@ -54,12 +54,12 @@ final class MidLectureShiftController extends Controller
                 'message' => 'Forbidden: only Academic Head or Super Admin can shift teachers mid-lecture.',
             ], 403);
         }
-        $wingId = $user->wingRestrictedCampusId();
+        $wingIds = $user->wingRestrictedCampusIds();
         $campusId = (int) $validated['campus_id'];
-        if ($wingId !== null && $campusId !== $wingId) {
+        if ($wingIds !== null && ! in_array($campusId, $wingIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can inspect teacher availability only inside their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can inspect teacher availability only inside their assigned wing(s).',
             ], 403);
         }
 

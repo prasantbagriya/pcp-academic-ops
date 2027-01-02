@@ -39,7 +39,7 @@ final class StaffNoticeController extends Controller
 
     public function recipients(Request $request): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $roleFilter = strtoupper(trim((string) $request->query('role', '')));
         $allowedRoles = NoticeTemplate::STAFF_TARGET_ROLES;
         $roles = in_array($roleFilter, $allowedRoles, true) ? [$roleFilter] : $allowedRoles;
@@ -48,11 +48,11 @@ final class StaffNoticeController extends Controller
             ->with(['campus:id,code,name', 'assignedBuilding:id,code,name,campus_id', 'assignedBuildings:id,code,name,campus_id'])
             ->where('is_active', true)
             ->whereIn('role', $roles)
-            ->when($wingCampusId !== null, static function ($q) use ($wingCampusId): void {
-                $q->where(static function ($sub) use ($wingCampusId): void {
-                    $sub->where('campus_id', $wingCampusId)
-                        ->orWhereHas('assignedBuilding', fn ($bq) => $bq->where('campus_id', $wingCampusId))
-                        ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('campus_id', $wingCampusId));
+            ->when($wingCampusIds !== null, static function ($q) use ($wingCampusIds): void {
+                $q->where(static function ($sub) use ($wingCampusIds): void {
+                    $sub->whereIn('campus_id', $wingCampusIds)
+                        ->orWhereHas('assignedBuilding', fn ($bq) => $bq->whereIn('campus_id', $wingCampusIds))
+                        ->orWhereHas('assignedBuildings', fn ($bq) => $bq->whereIn('campus_id', $wingCampusIds));
                 });
             })
             ->orderBy('role')
@@ -100,14 +100,14 @@ final class StaffNoticeController extends Controller
             ]);
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $roleFilter = strtoupper(trim((string) $request->query('recipient_role', '')));
         $userId = $request->query('recipient_user_id');
         $replyStatus = $request->query('reply_status');
         $todayIst = now('Asia/Kolkata')->toDateString();
 
         $baseQuery = StaffNotice::query()
-            ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId))
+            ->when($wingCampusIds !== null, fn ($q) => $q->visibleInWings($wingCampusIds))
             ->when(in_array($roleFilter, NoticeTemplate::STAFF_TARGET_ROLES, true), fn ($q) => $q->where('recipient_role', $roleFilter))
             ->when(is_numeric($userId), fn ($q) => $q->where('recipient_user_id', (int) $userId));
 
@@ -155,20 +155,20 @@ final class StaffNoticeController extends Controller
             'template_id' => ['nullable', 'integer', 'exists:notice_templates,id'],
         ]);
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $recipient = ! empty($data['recipient_user_id'])
             ? User::query()->with(['campus', 'assignedBuilding', 'assignedBuildings'])->find((int) $data['recipient_user_id'])
             : null;
-        if ($recipient !== null && ! $this->isStaffAllowedForWing($recipient, $wingCampusId)) {
+        if ($recipient !== null && ! $this->isStaffAllowedForWing($recipient, $wingCampusIds)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: recipient belongs to another wing.'], 403);
         }
-        if ($wingCampusId !== null && isset($data['campus_id']) && (int) $data['campus_id'] !== $wingCampusId) {
-            return response()->json(['success' => false, 'message' => 'Forbidden: campus is outside your assigned wing.'], 403);
+        if ($wingCampusIds !== null && isset($data['campus_id']) && ! in_array((int) $data['campus_id'], $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: campus is outside your assigned wing(s).'], 403);
         }
-        $campusId = $wingCampusId
-            ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null)
+        $campusId = (isset($data['campus_id']) ? (int) $data['campus_id'] : null)
             ?? $recipient?->campus_id
-            ?? $recipient?->assignedBuilding?->campus_id;
+            ?? $recipient?->assignedBuilding?->campus_id
+            ?? ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null);
         $targetRole = (string) ($data['recipient_role'] ?? $recipient?->role?->value ?? 'FLOOR_INCHARGE');
 
         $tpl = ! empty($data['template_id']) ? NoticeTemplate::query()->find((int) $data['template_id']) : null;
@@ -206,14 +206,14 @@ final class StaffNoticeController extends Controller
             return response()->json(['success' => false, 'message' => 'Selected user is not a Floor Incharge, Building Incharge, Scheduler, or Q & A Manager.'], 422);
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if (! $this->isStaffAllowedForWing($recipient, $wingCampusId)) {
-            abort(403, 'Forbidden: Wing Admin can preview notices only for staff in their assigned wing.');
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if (! $this->isStaffAllowedForWing($recipient, $wingCampusIds)) {
+            abort(403, 'Forbidden: Wing Admin can preview notices only for staff in their assigned wing(s).');
         }
         if ($tplError = $this->validateTemplateForStaff(
             isset($data['template_id']) ? (int) $data['template_id'] : null,
             (string) ($recipient->role?->value ?? ''),
-            $wingCampusId,
+            $wingCampusIds,
         )) {
             return $tplError;
         }
@@ -243,7 +243,7 @@ final class StaffNoticeController extends Controller
             signatoryDesignation: $data['signatory_designation'] ?? null,
             contactLine: $data['contact_line'] ?? null,
             contextOverrides: is_array($data['context'] ?? null) ? $data['context'] : [],
-            campusId: $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null),
+            campusId: isset($data['campus_id']) ? (int) $data['campus_id'] : ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null),
             buildingId: $buildingId,
             ahContactName: $data['ah_contact_name'] ?? null,
             ahContactPhone: $data['ah_contact_phone'] ?? null,
@@ -292,16 +292,19 @@ final class StaffNoticeController extends Controller
             return response()->json(['success' => false, 'message' => 'No valid staff recipients found.'], 404);
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $requestedCampusId = isset($data['campus_id']) && $data['campus_id'] !== null ? (int) $data['campus_id'] : null;
         $requestedBuildingId = isset($data['building_id']) && $data['building_id'] !== null ? (int) $data['building_id'] : null;
 
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Selected wing is outside your assigned access.'], 403);
+        }
         if ($requestedBuildingId !== null) {
             $bCampusId = Building::query()->whereKey($requestedBuildingId)->value('campus_id');
-            if ($wingCampusId !== null && $bCampusId !== null && (int) $bCampusId !== $wingCampusId) {
-                return response()->json(['success' => false, 'message' => 'Forbidden: Selected building is outside your wing.'], 403);
+            if ($wingCampusIds !== null && $bCampusId !== null && ! in_array((int) $bCampusId, $wingCampusIds, true)) {
+                return response()->json(['success' => false, 'message' => 'Forbidden: Selected building is outside your wing(s).'], 403);
             }
-            if ($wingCampusId === null && $requestedCampusId !== null && $bCampusId !== null && (int) $bCampusId !== $requestedCampusId) {
+            if ($wingCampusIds === null && $requestedCampusId !== null && $bCampusId !== null && (int) $bCampusId !== $requestedCampusId) {
                 return response()->json(['success' => false, 'message' => 'Selected building does not belong to the chosen wing/campus.'], 422);
             }
         }
@@ -313,16 +316,16 @@ final class StaffNoticeController extends Controller
                     'message' => "User {$recipient->name} is not a Floor Incharge, Building Incharge, OCS Scheduler, or Q & A Manager.",
                 ], 422);
             }
-            if (! $this->isStaffAllowedForWing($recipient, $wingCampusId)) {
+            if (! $this->isStaffAllowedForWing($recipient, $wingCampusIds)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin can issue notices only to staff inside their assigned wing.',
+                    'message' => 'Forbidden: Wing Admin can issue notices only to staff inside their assigned wing(s).',
                 ], 403);
             }
             if ($tplError = $this->validateTemplateForStaff(
                 isset($data['template_id']) ? (int) $data['template_id'] : null,
                 (string) ($recipient->role?->value ?? ''),
-                $wingCampusId,
+                $wingCampusIds,
             )) {
                 return $tplError;
             }
@@ -392,7 +395,7 @@ final class StaffNoticeController extends Controller
                 sendEmail: (bool) ($data['send_email'] ?? true),
                 sendPush: (bool) ($data['send_push'] ?? true),
                 contextOverrides: is_array($data['context'] ?? null) ? $data['context'] : [],
-                campusId: $wingCampusId ?? $requestedCampusId,
+                campusId: $requestedCampusId ?? ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null),
                 buildingId: $requestedBuildingId,
                 ahContactName: $data['ah_contact_name'] ?? null,
                 ahContactPhone: $data['ah_contact_phone'] ?? null,
@@ -456,8 +459,8 @@ final class StaffNoticeController extends Controller
             ], 403);
         }
 
-        $wingCampusId = $admin->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ! StaffNotice::query()->whereKey($staffNotice->id)->visibleInWing($wingCampusId)->exists()) {
+        $wingCampusIds = $admin->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! StaffNotice::query()->whereKey($staffNotice->id)->visibleInWings($wingCampusIds)->exists()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Cannot review staff notices outside your wing.',
@@ -757,8 +760,8 @@ final class StaffNoticeController extends Controller
                 abort(403, 'Forbidden: You can download only your own official notices.');
             }
         } else {
-            $wingCampusId = $user->wingRestrictedCampusId();
-            if ($wingCampusId !== null && ! StaffNotice::query()->whereKey($staffNotice->id)->visibleInWing($wingCampusId)->exists()) {
+            $wingCampusIds = $user->wingRestrictedCampusIds();
+            if ($wingCampusIds !== null && ! StaffNotice::query()->whereKey($staffNotice->id)->visibleInWings($wingCampusIds)->exists()) {
                 abort(403, 'Forbidden: Wing Admin cannot download notices outside their assigned wing.');
             }
         }
@@ -778,22 +781,32 @@ final class StaffNoticeController extends Controller
         return $user->role !== null && in_array($user->role->value, NoticeTemplate::STAFF_TARGET_ROLES, true);
     }
 
-    private function isStaffAllowedForWing(User $recipient, ?int $wingCampusId): bool
+    /**
+     * @param  int|list<int>|null  $wingCampusIds
+     */
+    private function isStaffAllowedForWing(User $recipient, int|array|null $wingCampusIds): bool
     {
-        if ($wingCampusId === null) {
+        if ($wingCampusIds === null) {
             return true;
         }
-        if ((int) ($recipient->campus_id ?? 0) === $wingCampusId) {
+        $ids = array_values(array_unique(array_map('intval', is_array($wingCampusIds) ? $wingCampusIds : [$wingCampusIds])));
+        if ($ids === []) {
+            return false;
+        }
+        if (in_array((int) ($recipient->campus_id ?? 0), $ids, true)) {
             return true;
         }
-        if ($recipient->assignedBuilding !== null && (int) $recipient->assignedBuilding->campus_id === $wingCampusId) {
+        if ($recipient->assignedBuilding !== null && in_array((int) $recipient->assignedBuilding->campus_id, $ids, true)) {
             return true;
         }
 
-        return $recipient->assignedBuildings->contains(fn (Building $b): bool => (int) $b->campus_id === $wingCampusId);
+        return $recipient->assignedBuildings->contains(fn (Building $b): bool => in_array((int) $b->campus_id, $ids, true));
     }
 
-    private function validateTemplateForStaff(?int $templateId, string $recipientRole, ?int $wingCampusId): ?JsonResponse
+    /**
+     * @param  int|list<int>|null  $wingCampusIds
+     */
+    private function validateTemplateForStaff(?int $templateId, string $recipientRole, int|array|null $wingCampusIds): ?JsonResponse
     {
         if ($templateId === null || $templateId <= 0) {
             return null;
@@ -802,7 +815,10 @@ final class StaffNoticeController extends Controller
         if ($tpl === null) {
             return response()->json(['success' => false, 'message' => 'Selected notice template not found.'], 404);
         }
-        if ($wingCampusId !== null && $tpl->campus_id !== null && (int) $tpl->campus_id !== $wingCampusId) {
+        $ids = is_array($wingCampusIds)
+            ? array_values(array_unique(array_map('intval', $wingCampusIds)))
+            : ($wingCampusIds !== null ? [$wingCampusIds] : null);
+        if ($ids !== null && $tpl->campus_id !== null && ! in_array((int) $tpl->campus_id, $ids, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: template belongs to another wing.'], 403);
         }
         if (Schema::hasColumn('notice_templates', 'target_role')) {

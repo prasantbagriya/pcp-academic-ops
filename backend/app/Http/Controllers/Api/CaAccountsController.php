@@ -36,13 +36,13 @@ final class CaAccountsController extends Controller
             $billingMonth = now('Asia/Kolkata')->format('Y-m');
         }
 
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
 
-        $campusId = $wingCampusId ?? $requestedCampusId;
+        $campusId = ($requestedCampusId !== null && $requestedCampusId > 0) ? $requestedCampusId : $wingCampusIds;
         $caStatus = $request->filled('ca_status') ? strtoupper(trim((string) $request->query('ca_status'))) : null;
         $facultyId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
 
@@ -63,8 +63,8 @@ final class CaAccountsController extends Controller
         }
 
         $ledger->loadMissing('faculty');
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ($ledger->faculty === null || (int) $ledger->faculty->home_campus_id !== $wingCampusId)) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ($ledger->faculty === null || ! in_array((int) $ledger->faculty->home_campus_id, $wingCampusIds, true))) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing restriction prevents reviewing statements outside your assigned wing.',
@@ -129,13 +129,17 @@ final class CaAccountsController extends Controller
             'remarks' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        $campusId = $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null);
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        $requestedCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+        $campusIdsFilter = $requestedCampusId !== null ? [$requestedCampusId] : $wingCampusIds;
 
         $ledgers = FacultyPenaltyMonthlyLedger::query()
             ->where('billing_month', $data['billing_month'])
             ->where('ca_status', 'SENT_TO_CA')
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $campusIdsFilter)))
             ->get();
 
         $approvedCount = 0;
@@ -181,8 +185,8 @@ final class CaAccountsController extends Controller
         }
 
         if (! $isOwnerTeacher) {
-            $wingCampusId = $user->wingRestrictedCampusId();
-            if ($wingCampusId !== null && (int) $ledger->faculty->home_campus_id !== $wingCampusId) {
+            $wingCampusIds = $user->wingRestrictedCampusIds();
+            if ($wingCampusIds !== null && ! in_array((int) $ledger->faculty->home_campus_id, $wingCampusIds, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Wing restriction prevents downloading notice PDFs outside your assigned wing.',
@@ -209,8 +213,12 @@ final class CaAccountsController extends Controller
             $billingMonth = now('Asia/Kolkata')->format('Y-m');
         }
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+        $campusId = ($requestedCampusId !== null && $requestedCampusId > 0) ? $requestedCampusId : $wingCampusIds;
         $caStatus = $request->filled('ca_status') ? strtoupper(trim((string) $request->query('ca_status'))) : null;
         $includeReasons = filter_var($request->query('include_reasons', '1'), FILTER_VALIDATE_BOOLEAN);
         $includeCarry = filter_var($request->query('include_carry', '1'), FILTER_VALIDATE_BOOLEAN);
@@ -242,8 +250,12 @@ final class CaAccountsController extends Controller
             $billingMonth = now('Asia/Kolkata')->format('Y-m');
         }
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+        $campusId = ($requestedCampusId !== null && $requestedCampusId > 0) ? $requestedCampusId : $wingCampusIds;
         $caStatus = $request->filled('ca_status') ? strtoupper(trim((string) $request->query('ca_status'))) : null;
         $includeReasons = filter_var($request->query('include_reasons', '1'), FILTER_VALIDATE_BOOLEAN);
         $includeCarry = filter_var($request->query('include_carry', '1'), FILTER_VALIDATE_BOOLEAN);

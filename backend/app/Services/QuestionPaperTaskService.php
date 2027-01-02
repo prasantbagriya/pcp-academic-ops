@@ -717,8 +717,12 @@ final class QuestionPaperTaskService
             $dateFrom = $toC->copy()->subDays(self::MAX_REPORT_DAYS)->toDateString();
         }
 
-        $wingCampusId = $viewer->wingRestrictedCampusId();
-        $campusId = $wingCampusId ?? (isset($params['campus_id']) && (int) $params['campus_id'] > 0 ? (int) $params['campus_id'] : null);
+        $wingCampusIds = $viewer->wingRestrictedCampusIds();
+        $requestedCampusId = isset($params['campus_id']) && (int) $params['campus_id'] > 0 ? (int) $params['campus_id'] : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            abort(403, 'Wing access is restricted to your assigned wing(s).');
+        }
+        $campusIdsFilter = $requestedCampusId !== null ? [$requestedCampusId] : $wingCampusIds;
         $facultyId = isset($params['faculty_id']) && (int) $params['faculty_id'] > 0 ? (int) $params['faculty_id'] : null;
         if (! self::canAssignOrManage($viewer) && ! self::canApproveAndFinalize($viewer) && ! $viewer->hasPermission('reports_all_faculty')) {
             $facultyId = $viewer->faculty?->id ?? -1;
@@ -729,7 +733,7 @@ final class QuestionPaperTaskService
             ->where('status', '!=', 'CANCELLED')
             ->where('due_at', '>=', self::toStorageTz(Carbon::createFromFormat('Y-m-d H:i:s', "{$dateFrom} 00:00:00", self::TZ)))
             ->where('due_at', '<=', self::toStorageTz(Carbon::createFromFormat('Y-m-d H:i:s', "{$dateTo} 23:59:59", self::TZ)))
-            ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('campus_id', $campusIdsFilter))
             ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
             ->orderByDesc('due_at')
             ->orderByDesc('id');
@@ -907,9 +911,9 @@ final class QuestionPaperTaskService
             })
             ->get()
             ->filter(function (User $u) use ($campusId): bool {
-                $wingId = $u->wingRestrictedCampusId();
-
-                return $wingId === null || ($campusId > 0 && $wingId === $campusId);
+                return $campusId > 0
+                    ? $u->hasWingAccess($campusId)
+                    : $u->wingRestrictedCampusIds() === null;
             })
             ->unique('id');
 
@@ -968,9 +972,10 @@ final class QuestionPaperTaskService
                 if (! $isQaOrHead) {
                     return false;
                 }
-                $wingId = $u->wingRestrictedCampusId();
 
-                return $wingId === null || ($campusId > 0 && $wingId === $campusId);
+                return $campusId > 0
+                    ? $u->hasWingAccess($campusId)
+                    : $u->wingRestrictedCampusIds() === null;
             })
             ->unique('id');
 

@@ -26,16 +26,16 @@ final class RoomBreakSlotController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing(s).',
             ], 403);
         }
 
-        $campusId = $wingCampusId ?? $requestedCampusId;
+        $campusIdsFilter = ($requestedCampusId !== null && $requestedCampusId > 0) ? [$requestedCampusId] : $wingCampusIds;
         $buildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
         $roomId = $request->filled('room_id') ? (int) $request->query('room_id') : null;
         $date = trim((string) $request->query('date', ''));
@@ -49,7 +49,7 @@ final class RoomBreakSlotController extends Controller
         $hasEffCols = Schema::hasColumn('room_break_slots', 'effective_from');
         $query = RoomBreakSlot::query()
             ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,floor_label'])
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('campus_id', $campusIdsFilter))
             ->when($buildingId !== null && $buildingId > 0, fn ($q) => $q->where('building_id', $buildingId))
             ->when($roomId !== null && $roomId > 0, fn ($q) => $q->where('room_id', $roomId));
 
@@ -130,12 +130,12 @@ final class RoomBreakSlotController extends Controller
             ], 404);
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         foreach ($rooms as $room) {
-            if ($wingCampusId !== null && (int) $room->campus_id !== $wingCampusId) {
+            if ($wingCampusIds !== null && ! in_array((int) $room->campus_id, $wingCampusIds, true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin can configure room breaks only for rooms in their assigned wing.',
+                    'message' => 'Forbidden: Wing Admin can configure room breaks only for rooms in their assigned wing(s).',
                 ], 403);
             }
         }
@@ -253,11 +253,11 @@ final class RoomBreakSlotController extends Controller
 
     public function update(Request $request, RoomBreakSlot $roomBreakSlot): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $roomBreakSlot->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $roomBreakSlot->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can update breaks only inside their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can update breaks only inside their assigned wing(s).',
             ], 403);
         }
 
@@ -366,11 +366,11 @@ final class RoomBreakSlotController extends Controller
 
     public function destroy(Request $request, RoomBreakSlot $roomBreakSlot): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $roomBreakSlot->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $roomBreakSlot->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can remove breaks only inside their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can remove breaks only inside their assigned wing(s).',
             ], 403);
         }
 

@@ -51,9 +51,9 @@ final class MetaController extends Controller
         );
         $canViewTopology = $user->hasPermission('ocs_scheduler', 'floor_manager', 'faculty_dpr');
         $canViewBatches = $canViewTopology || $user->hasPermission('qa_paper_manager');
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $todayIst = now('Asia/Kolkata')->toDateString();
-        $coveringCampusIds = ($wingCampusId !== null && Schema::hasTable('staff_coverage_overrides'))
+        $coveringCampusIds = ($wingCampusIds !== null && Schema::hasTable('staff_coverage_overrides'))
             ? DateFilter::gte(
                 StaffCoverageOverride::query()
                     ->where('replacement_user_id', $user->id)
@@ -63,9 +63,15 @@ final class MetaController extends Controller
                 $todayIst,
             )->pluck('campus_id')->map(static fn ($id): int => (int) $id)->unique()->values()->all()
             : [];
-        $allowedMetaCampusIds = $wingCampusId !== null
-            ? array_values(array_unique([$wingCampusId, ...$coveringCampusIds]))
+        $allowedMetaCampusIds = $wingCampusIds !== null
+            ? array_values(array_unique(array_merge(
+                array_filter($wingCampusIds, static fn (int $id): bool => $id > 0),
+                $coveringCampusIds,
+            )))
             : null;
+        if ($allowedMetaCampusIds !== null && $allowedMetaCampusIds === []) {
+            $allowedMetaCampusIds = [-1];
+        }
 
         $globalPolicy = OperationalPolicy::forDate($todayIst);
         $visibleCampusIds = (! $user->isSuperAdmin() && ! $user->isSupportOwner() && ! $user->isGlobalVisibility())

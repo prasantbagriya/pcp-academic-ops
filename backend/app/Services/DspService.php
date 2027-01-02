@@ -807,12 +807,21 @@ final class DspService
     /**
      * Build Admin adherence summary across active DSP plans.
      *
+    /**
+     * @param  int|list<int>|null  $campusId
      * @return Collection<int, array<string, mixed>>
      */
-    public function buildAdherenceOverview(?int $campusId = null): Collection
+    public function buildAdherenceOverview(int|array|null $campusId = null): Collection
     {
         if (! Schema::hasTable('dsp_plans')) {
             return collect();
+        }
+
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
         }
 
         $todayStr = now('Asia/Kolkata')->toDateString();
@@ -825,7 +834,7 @@ final class DspService
             ->with(['campus:id,code,name', 'lectures'])
             ->where('status', 'ACTIVE')
             ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
             ->orderByDesc('id')
             ->get();
 

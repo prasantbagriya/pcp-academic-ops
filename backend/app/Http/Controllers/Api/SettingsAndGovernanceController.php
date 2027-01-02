@@ -46,9 +46,9 @@ final class SettingsAndGovernanceController extends Controller
         $policy = OperationalPolicy::current()->loadMissing('updatedBy:id,name');
         $effectiveToday = OperationalPolicy::forDate(now('Asia/Kolkata')->toDateString());
         $effectiveToday->setRelation('updatedBy', $policy->updatedBy);
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
 
-        $payload = $this->serializePolicyResponse($effectiveToday, $wingCampusId);
+        $payload = $this->serializePolicyResponse($effectiveToday, $wingCampusIds);
         if (! $request->user()->isSuperAdmin()) {
             unset(
                 $payload['updated_by'],
@@ -475,29 +475,29 @@ final class SettingsAndGovernanceController extends Controller
             [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
         }
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $facultyId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing(s).',
             ], 403);
         }
 
-        $campusId = $wingCampusId ?? $requestedCampusId;
+        $campusIds = ($requestedCampusId !== null && $requestedCampusId > 0) ? [$requestedCampusId] : $wingCampusIds;
 
         $tasksQuery = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'campus', 'creditCampus', 'monitoringLog'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
-            ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
             ->orderByDesc('schedule_date')
             ->orderBy('start_time');
         $tasks = DateFilter::range($tasksQuery, 'schedule_date', $dateFrom, $dateTo)->get();
 
-        $overview = $this->governanceService->evaluateOverviewFlags($tasks, $dateFrom, $dateTo, $facultyId, $campusId);
+        $overview = $this->governanceService->evaluateOverviewFlags($tasks, $dateFrom, $dateTo, $facultyId, $campusIds);
         $overview['date_from'] = $dateFrom;
         $overview['date_to'] = $dateTo;
 
@@ -521,12 +521,12 @@ final class SettingsAndGovernanceController extends Controller
 
         /** @var Faculty $faculty */
         $faculty = Faculty::query()->with(['user.pushSubscriptions', 'campusAssignments'])->findOrFail((int) $data['faculty_id']);
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $flagDate = (string) ($data['flag_date'] ?? now('Asia/Kolkata')->toDateString());
         $win = $this->windowService->windowForDate($flagDate);
         $scopeFrom = $data['flag_scope'] === 'WEEKLY_LATE' ? $win['week_start'] : $flagDate;
         $scopeTo = $data['flag_scope'] === 'WEEKLY_LATE' ? $win['week_end'] : $flagDate;
-        if ($wingCampusId !== null && ! $this->isFacultyOperableInWing($faculty, $wingCampusId, $scopeFrom, $scopeTo)) {
+        if ($wingCampusIds !== null && ! $this->isFacultyOperableInWing($faculty, $wingCampusIds, $scopeFrom, $scopeTo)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can manage punctuality flags only for faculty stationed in or scheduled inside their assigned wing.',
@@ -599,12 +599,12 @@ final class SettingsAndGovernanceController extends Controller
     public function resolvePunctualityFlag(Request $request, TeacherPunctualityFlag $flag): JsonResponse
     {
         $flag->loadMissing('faculty.campusAssignments');
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $flagDate = $flag->flag_date?->toDateString() ?? now('Asia/Kolkata')->toDateString();
         $weekStart = $flag->week_start_date?->toDateString() ?? $flagDate;
         $scopeFrom = $flag->flag_scope === 'WEEKLY_LATE' ? $weekStart : $flagDate;
         $scopeTo = $flag->flag_scope === 'WEEKLY_LATE' ? Carbon::parse($weekStart, 'Asia/Kolkata')->addDays(6)->toDateString() : $flagDate;
-        if ($wingCampusId !== null && ($flag->faculty === null || ! $this->isFacultyOperableInWing($flag->faculty, $wingCampusId, $scopeFrom, $scopeTo))) {
+        if ($wingCampusIds !== null && ($flag->faculty === null || ! $this->isFacultyOperableInWing($flag->faculty, $wingCampusIds, $scopeFrom, $scopeTo))) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can resolve flags only for faculty stationed in or scheduled inside their assigned wing.',
@@ -643,14 +643,18 @@ final class SettingsAndGovernanceController extends Controller
     }
 
     /**
+     * @param  int|list<int>|null  $wingCampusIds
      * @return array<string, mixed>
      */
-    private function serializePolicyResponse(OperationalPolicy $policy, ?int $wingCampusId = null): array
+    private function serializePolicyResponse(OperationalPolicy $policy, int|array|null $wingCampusIds = null): array
     {
+        $ids = is_array($wingCampusIds)
+            ? array_values(array_unique(array_map('intval', $wingCampusIds)))
+            : ($wingCampusIds !== null && $wingCampusIds > 0 ? [$wingCampusIds] : null);
         $todayIst = now('Asia/Kolkata')->toDateString();
         $wingPolicies = Campus::query()
             ->where('is_active', true)
-            ->when($wingCampusId !== null && $wingCampusId > 0, fn ($q) => $q->where('id', $wingCampusId))
+            ->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
@@ -733,16 +737,16 @@ final class SettingsAndGovernanceController extends Controller
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can view configuration only for their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can view configuration only for their assigned wing(s).',
             ], 403);
         }
 
-        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $effectiveCampusIds = ($requestedCampusId !== null && $requestedCampusId > 0) ? [$requestedCampusId] : $wingCampusIds;
         $requestedDate = trim((string) $request->query('date', ''));
         $policyDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $requestedDate) === 1
             ? $requestedDate
@@ -756,7 +760,7 @@ final class SettingsAndGovernanceController extends Controller
         $replacementsByCampus = ($hasReplTable)
             ? WingTimeSlotReplacement::query()
                 ->with('createdBy:id,name')
-                ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+                ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effectiveCampusIds))
                 ->orderByDesc('id')
                 ->limit(100)
                 ->get()
@@ -766,7 +770,7 @@ final class SettingsAndGovernanceController extends Controller
         $todayIst = now('Asia/Kolkata')->toDateString();
         $campuses = Campus::query()
             ->where('is_active', true)
-            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('id', $effectiveCampusId))
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('id', $effectiveCampusIds))
             ->when($hasSlotsTable, fn ($q) => $q->with(['wingTimeSlots' => fn ($sq) => $includeHistory ? $sq : $sq->where('is_active', true)]))
             ->orderBy('sort_order')
             ->orderBy('name')
@@ -852,7 +856,7 @@ final class SettingsAndGovernanceController extends Controller
     public function storeWingTimeSlot(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $todayIst = now('Asia/Kolkata')->toDateString();
         $validated = $request->validate([
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
@@ -864,10 +868,10 @@ final class SettingsAndGovernanceController extends Controller
         ]);
 
         $campusId = (int) $validated['campus_id'];
-        if ($wingCampusId !== null && $campusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && ! in_array($campusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can add slots only for their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can add slots only for their assigned wing(s).',
             ], 403);
         }
 
@@ -935,8 +939,8 @@ final class SettingsAndGovernanceController extends Controller
     public function updateWingTimeSlot(Request $request, WingTimeSlot $wingTimeSlot): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $wingTimeSlot->campus_id !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $wingTimeSlot->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can edit slots only in their assigned wing.',
@@ -978,8 +982,8 @@ final class SettingsAndGovernanceController extends Controller
     public function replaceWingTimeSlot(Request $request, WingTimeSlot $wingTimeSlot): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $wingTimeSlot->campus_id !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $wingTimeSlot->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can replace slots only in their assigned wing.',
@@ -1194,8 +1198,8 @@ final class SettingsAndGovernanceController extends Controller
     public function destroyWingTimeSlot(Request $request, WingTimeSlot $wingTimeSlot): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $wingTimeSlot->campus_id !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! in_array((int) $wingTimeSlot->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can remove slots only from their assigned wing.',
@@ -1269,7 +1273,7 @@ final class SettingsAndGovernanceController extends Controller
     public function updateWingLunch(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $todayIst = now('Asia/Kolkata')->toDateString();
         $validated = $request->validate([
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
@@ -1281,10 +1285,10 @@ final class SettingsAndGovernanceController extends Controller
         ]);
 
         $campusId = (int) $validated['campus_id'];
-        if ($wingCampusId !== null && $campusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && ! in_array($campusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can configure lunch break only for their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can configure lunch break only for their assigned wing(s).',
             ], 403);
         }
 
@@ -1384,19 +1388,26 @@ final class SettingsAndGovernanceController extends Controller
         ]);
     }
 
-    private function isFacultyOperableInWing(Faculty $faculty, int $wingCampusId, string $dateFrom, string $dateTo): bool
+    /**
+     * @param  int|list<int>  $wingCampusIds
+     */
+    private function isFacultyOperableInWing(Faculty $faculty, int|array $wingCampusIds, string $dateFrom, string $dateTo): bool
     {
-        if ((int) $faculty->home_campus_id === $wingCampusId) {
+        $ids = array_values(array_unique(array_filter(array_map('intval', is_array($wingCampusIds) ? $wingCampusIds : [$wingCampusIds]), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return false;
+        }
+        if (in_array((int) $faculty->home_campus_id, $ids, true)) {
             return true;
         }
 
-        if ($faculty->campusAssignments->contains(fn ($assignment): bool => (int) $assignment->campus_id === $wingCampusId)) {
+        if ($faculty->campusAssignments->contains(fn ($assignment): bool => in_array((int) $assignment->campus_id, $ids, true))) {
             return true;
         }
 
         $taskQuery = FacultyDprTask::query()
             ->where('faculty_id', $faculty->id)
-            ->where('campus_id', $wingCampusId);
+            ->whereIn('campus_id', $ids);
 
         return DateFilter::range($taskQuery, 'schedule_date', $dateFrom, $dateTo)->exists();
     }

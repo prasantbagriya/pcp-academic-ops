@@ -51,16 +51,18 @@ final class LiveClassesController extends Controller
         $checkTimeHhmm = $isCustomTime ? $rawTime : $nowIst->format('H:i');
         $checkMins = self::toMinutes($checkTimeHhmm);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: access is restricted to your assigned wing.',
+                'message' => 'Forbidden: access is restricted to your assigned wing(s).',
             ], 403);
         }
 
-        $effectiveCampusId = $wingCampusId ?? ($requestedCampusId !== null && $requestedCampusId > 0 ? $requestedCampusId : null);
+        $effectiveCampusId = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? $requestedCampusId
+            : ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null);
 
         $isFloorViewer = $user->isFloorIncharge() && ! $user->isAdminHead() && ! $user->isSuperAdmin();
         $isBuildingViewer = $user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->isSuperAdmin();
@@ -86,7 +88,7 @@ final class LiveClassesController extends Controller
 
         $campuses = Campus::query()
             ->where('is_active', true)
-            ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('id', $wingCampusId))
+            ->when($wingCampusIds !== null && ! $isBuildingViewer, fn ($q) => $q->whereIn('id', $wingCampusIds))
             ->when($isBuildingViewer, function ($q) use ($allowedBuildingIds): void {
                 $bldCampusIds = Building::query()
                     ->whereIn('id', $allowedBuildingIds)
@@ -378,7 +380,8 @@ final class LiveClassesController extends Controller
                 'checked_time_ist' => $checkTimeHhmm,
                 'is_custom_time' => $isCustomTime,
                 'selected_campus_id' => $effectiveCampusId,
-                'wing_restricted_campus_id' => $wingCampusId,
+                'wing_restricted_campus_id' => ($wingCampusIds !== null && count($wingCampusIds) === 1) ? $wingCampusIds[0] : null,
+                'wing_restricted_campus_ids' => $wingCampusIds,
                 'floor_label_lock' => ($isScopedInchargeViewer && $user->assignedFloorLabels() !== [])
                     ? implode(', ', $user->assignedFloorLabels())
                     : null,

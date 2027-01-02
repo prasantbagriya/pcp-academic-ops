@@ -309,7 +309,10 @@ final class LeaveAndCoverageService
      *   teachers_on_leave_count: int
      * }
      */
-    public function uncoveredSlotsOnDate(string $date, ?int $campusId = null): array
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
+    public function uncoveredSlotsOnDate(string $date, int|array|null $campusId = null): array
     {
         if (! Schema::hasTable('faculty_leaves')) {
             return [
@@ -317,6 +320,13 @@ final class LeaveAndCoverageService
                 'covered_slots' => [],
                 'teachers_on_leave_count' => 0,
             ];
+        }
+
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
         }
 
         $leaves = DateFilter::eq(
@@ -345,7 +355,7 @@ final class LeaveAndCoverageService
                 ->whereIn('faculty_id', $facIds)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
                 ->orderBy('start_time'),
             'schedule_date',
             $date,
@@ -356,7 +366,7 @@ final class LeaveAndCoverageService
         $activeLeaveFacIds = [];
 
         foreach ($leaves as $lv) {
-            if ($campusId !== null && $campusId > 0 && $lv->faculty !== null && ! $lv->faculty->isVisibleInCampus($campusId)) {
+            if ($campusIds !== null && $lv->faculty !== null && ! collect($campusIds)->contains(fn (int $cid): bool => $cid > 0 && $lv->faculty->isVisibleInCampus($cid))) {
                 continue;
             }
             $activeLeaveFacIds[(int) $lv->faculty_id] = true;
@@ -894,12 +904,20 @@ final class LeaveAndCoverageService
     /**
      * Find Floor Incharges on approved leave who lack a mandatory replacement assignment for $date.
      *
+     * @param  int|list<int>|null  $campusId
      * @return list<array<string, mixed>>
      */
-    public function uncoveredFloorLeaves(string $date, ?int $campusId = null): array
+    public function uncoveredFloorLeaves(string $date, int|array|null $campusId = null): array
     {
         if (! Schema::hasTable('faculty_leaves') || ! Schema::hasTable('floor_coverage_overrides')) {
             return [];
+        }
+
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
         }
 
         $leaves = DateFilter::eq(
@@ -928,7 +946,7 @@ final class LeaveAndCoverageService
             if ($fi === null) {
                 continue;
             }
-            if ($campusId !== null && $campusId > 0 && (int) $fi->campus_id !== $campusId) {
+            if ($campusIds !== null && ! in_array((int) $fi->campus_id, $campusIds, true)) {
                 continue;
             }
             if (isset($coveredFloorUserIds[(int) $fi->id])) {
@@ -954,12 +972,20 @@ final class LeaveAndCoverageService
     /**
      * Find Schedulers or Building Incharges on approved leave who lack a covering override on $date.
      *
+     * @param  int|list<int>|null  $campusId
      * @return list<array<string, mixed>>
      */
-    public function uncoveredStaffLeaves(string $date, ?int $campusId = null): array
+    public function uncoveredStaffLeaves(string $date, int|array|null $campusId = null): array
     {
         if (! Schema::hasTable('faculty_leaves') || ! Schema::hasTable('staff_coverage_overrides')) {
             return [];
+        }
+
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
         }
 
         $leaves = DateFilter::eq(
@@ -987,7 +1013,7 @@ final class LeaveAndCoverageService
             if ($staff === null || in_array($staff->id, $coveredUserIds, true)) {
                 continue;
             }
-            if ($campusId !== null && $campusId > 0 && (int) $staff->campus_id !== $campusId) {
+            if ($campusIds !== null && ! in_array((int) $staff->campus_id, $campusIds, true)) {
                 continue;
             }
             $firstBld = $staff->assignedBuildings->first() ?? $staff->assignedBuilding;
@@ -1068,8 +1094,8 @@ final class LeaveAndCoverageService
 
     public function canSchedulerOperateCampus(User $user, int $campusId, string $date): bool
     {
-        $wingId = $user->wingRestrictedCampusId();
-        if ($wingId === null || $wingId === $campusId) {
+        $wingIds = $user->wingRestrictedCampusIds();
+        if ($wingIds === null || in_array($campusId, $wingIds, true)) {
             return true;
         }
 
@@ -1080,12 +1106,13 @@ final class LeaveAndCoverageService
      * Notify Building Incharges when a Floor Incharge leave remains uncovered without replacement.
      *
      * @param  list<int>|null  $onlyBuildingIds
+     * @param  int|list<int>|null  $onlyCampusId
      */
     public function flagUncoveredFloorsForBuildingIncharge(
         string $date,
         User $actor,
         ?array $onlyBuildingIds = null,
-        ?int $onlyCampusId = null,
+        int|array|null $onlyCampusId = null,
     ): int {
         $uncovered = $this->uncoveredFloorLeaves($date, $onlyCampusId);
         if ($onlyBuildingIds !== null) {
@@ -1335,9 +1362,9 @@ final class LeaveAndCoverageService
         if ($faculty->user !== null && ($faculty->user->isSuperAdmin() || $faculty->user->role === UserRole::ADMIN_HEAD)) {
             return false;
         }
-        $wingId = $user->wingRestrictedCampusId();
+        $wingIds = $user->wingRestrictedCampusIds();
 
-        return $wingId !== null && $user->hasPermission('ocs_scheduler') && $faculty->isVisibleInCampus($wingId);
+        return $wingIds !== null && $user->hasPermission('ocs_scheduler') && collect($wingIds)->contains(fn (int $cid): bool => $cid > 0 && $faculty->isVisibleInCampus($cid));
     }
 
     public function canManageUserLeave(User $actor, User $targetUser): bool
@@ -1360,8 +1387,8 @@ final class LeaveAndCoverageService
             return $targetUser->role === UserRole::FLOOR_INCHARGE
                 && array_intersect($targetUser->effectiveAccessibleBuildingIds(), $actor->effectiveAccessibleBuildingIds()) !== [];
         }
-        $wingId = $actor->wingRestrictedCampusId();
-        if ($wingId === null || (int) $targetUser->campus_id !== $wingId) {
+        $wingIds = $actor->wingRestrictedCampusIds();
+        if ($wingIds === null || ! in_array((int) $targetUser->campus_id, $wingIds, true)) {
             return false;
         }
         if ($actor->isAcademicHead()) {

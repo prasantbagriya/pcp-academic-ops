@@ -30,16 +30,19 @@ final class DutyHoursCalculatorService
      */
     public function buildDailyAnalytics(
         string $scheduleDate,
-        ?int $campusId = null,
+        int|array|null $campusId = null,
         ?int $facultyId = null,
         bool $publishedOnly = false,
     ): array {
         $policy = OperationalPolicy::forDate($scheduleDate);
+        $campusIdsFilter = is_array($campusId)
+            ? array_values(array_unique(array_map('intval', $campusId)))
+            : ($campusId !== null ? [(int) $campusId] : null);
 
         /** @var Collection<int, FacultyDprTask> $allTasks */
         $tasksQuery = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'substituteFaculty.homeCampus', 'monitoringLog.substituteFaculty.homeCampus', 'campus', 'creditCampus'])
-            ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('campus_id', $campusIdsFilter !== [] ? $campusIdsFilter : [-1]))
             ->when($facultyId !== null, function ($q) use ($facultyId): void {
                 $q->where(function ($sub) use ($facultyId): void {
                     $sub->where('faculty_id', $facultyId);
@@ -59,7 +62,7 @@ final class DutyHoursCalculatorService
 
         /** @var Collection<int, Campus> $campuses */
         $campuses = Campus::query()
-            ->when($campusId !== null, fn ($q) => $q->where('id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('id', $campusIdsFilter !== [] ? $campusIdsFilter : [-1]))
             ->orderBy('sort_order')
             ->get()
             ->keyBy('id');

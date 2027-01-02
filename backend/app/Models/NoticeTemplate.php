@@ -80,11 +80,23 @@ final class NoticeTemplate extends Model
 
     public function scopeVisibleToWing(Builder $query, ?int $wingCampusId): Builder
     {
+        return $this->scopeVisibleToWings($query, $wingCampusId !== null ? [$wingCampusId] : null);
+    }
+
+    /**
+     * @param  list<int>|null  $wingCampusIds
+     */
+    public function scopeVisibleToWings(Builder $query, ?array $wingCampusIds): Builder
+    {
         return $query
             ->where('is_active', true)
-            ->when($wingCampusId !== null, static function (Builder $q) use ($wingCampusId): void {
-                $q->where(static function (Builder $sub) use ($wingCampusId): void {
-                    $sub->whereNull('campus_id')->orWhere('campus_id', $wingCampusId);
+            ->when($wingCampusIds !== null, static function (Builder $q) use ($wingCampusIds): void {
+                $ids = array_values(array_unique(array_map('intval', $wingCampusIds)));
+                if ($ids === []) {
+                    $ids = [-1];
+                }
+                $q->where(static function (Builder $sub) use ($ids): void {
+                    $sub->whereNull('campus_id')->orWhereIn('campus_id', $ids);
                 });
             });
     }

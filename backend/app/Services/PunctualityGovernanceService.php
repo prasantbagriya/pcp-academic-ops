@@ -197,12 +197,15 @@ final class PunctualityGovernanceService
      * @param  Collection<int, FacultyDprTask>  $tasks
      * @return array<string, mixed>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     public function evaluateOverviewFlags(
         Collection $tasks,
         string $dateFrom,
         string $dateTo,
         ?int $facultyId = null,
-        ?int $campusId = null,
+        int|array|null $campusId = null,
     ): array {
         $policy = OperationalPolicy::forDate($dateTo);
 
@@ -320,10 +323,16 @@ final class PunctualityGovernanceService
             }
         }
 
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
+        }
         $flagsQuery = TeacherPunctualityFlag::query()
             ->with(['faculty.homeCampus', 'flaggedBy:id,name', 'resolvedBy:id,name'])
             ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
-            ->when($campusId !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)))
+            ->when($campusIds !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $campusIds)))
             ->orderByDesc('id');
         DateFilter::range($flagsQuery, 'flag_date', $dateFrom, $dateTo);
         $persistedFlags = $flagsQuery

@@ -647,8 +647,10 @@ final class PenaltyLedgerService
 
     /**
      * Transition any pending notice-linked fault points whose reply timeline has closed without objection (or AH approved).
+     *
+     * @param  int|list<int>|null  $campusId
      */
-    public function activateExpiredNoticeLinkedEntries(?int $facultyId = null, ?int $campusId = null): void
+    public function activateExpiredNoticeLinkedEntries(?int $facultyId = null, int|array|null $campusId = null): void
     {
         if (
             ! Schema::hasTable('faculty_penalty_entries')
@@ -657,12 +659,19 @@ final class PenaltyLedgerService
             return;
         }
 
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
+        }
+
         $pending = FacultyPenaltyEntry::query()
             ->with(['notice.issuer', 'faculty.user.pushSubscriptions'])
             ->where('status', 'PENDING_APPROVAL')
             ->whereNotNull('teacher_notice_id')
             ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIds !== null, fn ($q) => $q->whereIn('campus_id', $campusIds))
             ->get();
 
         if ($pending->isEmpty()) {
@@ -859,11 +868,17 @@ final class PenaltyLedgerService
     public function generateMonthlyLedgers(
         string $billingMonth,
         User $actor,
-        ?int $campusId = null,
+        int|array|null $campusId = null,
         bool $dispatchNotices = false,
         bool $preserveApproved = true,
     ): array {
         $this->activateExpiredNoticeLinkedEntries(null, $campusId);
+        $campusIdsFilter = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIdsFilter === []) {
+            $campusIdsFilter = [-1];
+        }
         $policy = OperationalPolicy::forBillingMonth($billingMonth);
         $clDeductionEnabled = Schema::hasColumn('operational_policies', 'cl_deduction_enabled')
             ? (bool) ($policy->cl_deduction_enabled ?? true)
@@ -879,7 +894,7 @@ final class PenaltyLedgerService
         $faculties = Faculty::query()
             ->excludeAdminAccounts()
             ->with(['user', 'homeCampus'])
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('home_campus_id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('home_campus_id', $campusIdsFilter))
             ->orderBy('faculty_code')
             ->get();
 
@@ -1037,15 +1052,23 @@ final class PenaltyLedgerService
     /**
      * Dispatch a billing month's CL deduction & carry-forward statement to CA / Accounts.
      *
+    /**
+     * @param  int|list<int>|null  $campusId
      * @return array<string, mixed>
      */
     public function dispatchMonthToCa(
         string $billingMonth,
         User $actor,
-        ?int $campusId = null,
+        int|array|null $campusId = null,
         bool $dispatchNotices = true,
         ?string $customAhNote = null,
     ): array {
+        $campusIdsFilter = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIdsFilter === []) {
+            $campusIdsFilter = [-1];
+        }
         $generated = $this->generateMonthlyLedgers(
             billingMonth: $billingMonth,
             actor: $actor,
@@ -1061,7 +1084,7 @@ final class PenaltyLedgerService
             $ledgerQuery = FacultyPenaltyMonthlyLedger::query()
                 ->where('billing_month', $billingMonth)
                 ->whereIn('ca_status', ['DRAFT', 'RETURNED'])
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)));
+                ->when($campusIdsFilter !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $campusIdsFilter)));
 
             $nowTs = now();
             foreach ($ledgerQuery->get() as $ledger) {
@@ -1142,13 +1165,22 @@ final class PenaltyLedgerService
      *
      * @return array<string, mixed>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     public function buildCaOverview(
         string $billingMonth,
-        ?int $campusId = null,
+        int|array|null $campusId = null,
         ?string $caStatus = null,
         ?int $facultyId = null,
     ): array {
         $this->activateExpiredNoticeLinkedEntries($facultyId, $campusId);
+        $campusIdsFilter = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIdsFilter === []) {
+            $campusIdsFilter = [-1];
+        }
         if (! Schema::hasTable('faculty_penalty_monthly_ledgers')) {
             return [
                 'billing_month' => $billingMonth,
@@ -1187,7 +1219,7 @@ final class PenaltyLedgerService
             ])
             ->where('billing_month', $billingMonth)
             ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $campusIdsFilter)))
             ->orderByDesc('cl_deducted')
             ->orderByDesc('gross_points');
 
@@ -1468,9 +1500,9 @@ final class PenaltyLedgerService
                     if ((int) $recipient->id === (int) $actor->id) {
                         return false;
                     }
-                    $wingCampusId = $recipient->wingRestrictedCampusId();
-
-                    return $wingCampusId === null || ($facultyCampusId > 0 && $wingCampusId === $facultyCampusId);
+                    return $facultyCampusId > 0
+                        ? $recipient->hasWingAccess($facultyCampusId)
+                        : $recipient->wingRestrictedCampusIds() === null;
                 });
 
             foreach ($recipients as $recipient) {

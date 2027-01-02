@@ -196,18 +196,26 @@ final class AcademicCalendarService
      * Active date map for DSP / DPR compliance: date ('Y-m-d') => weight (0.5 or 1.0).
      * Wing-specific `WORKING_OVERRIDE` removes the holiday effect for that wing.
      *
+     * @param  int|list<int>|null  $campusId
      * @return array<string, float>
      */
-    public function holidayWeightsMap(?string $dateFrom = null, ?string $dateTo = null, ?int $campusId = null, bool $includeExamsAndEvents = false): array
+    public function holidayWeightsMap(?string $dateFrom = null, ?string $dateTo = null, int|array|null $campusId = null, bool $includeExamsAndEvents = false): array
     {
         if (! Schema::hasTable('academic_calendar_days')) {
             return [];
         }
 
+        $campusIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIds === []) {
+            $campusIds = [-1];
+        }
+
         $q = AcademicCalendarDay::query()
-            ->where(function ($sub) use ($campusId): void {
-                if ($campusId !== null && $campusId > 0) {
-                    $sub->whereNull('campus_id')->orWhere('campus_id', $campusId);
+            ->where(function ($sub) use ($campusIds): void {
+                if ($campusIds !== null) {
+                    $sub->whereNull('campus_id')->orWhereIn('campus_id', $campusIds);
                 } else {
                     $sub->whereNull('campus_id');
                 }
@@ -387,13 +395,14 @@ final class AcademicCalendarService
      * Complete Holiday & Staff Leave Accountability Report (leave days per person).
      *
      * @param  Collection<int, FacultyLeave>|null  $preloadedLeaves
+     * @param  int|list<int>|null  $campusId
      * @param  Collection<int, Faculty>|null  $preloadedFaculties
      * @return array<string, mixed>
      */
     public function buildHolidayAndLeaveReport(
         string $dateFrom,
         string $dateTo,
-        ?int $campusId,
+        int|array|null $campusId,
         ?int $facultyId,
         User $viewer,
         string $effectiveScope = 'ALL',
@@ -409,15 +418,23 @@ final class AcademicCalendarService
         }
         $totalCalendarDays = max(1, (int) $start->diffInDays($end) + 1);
 
-        $wingCampusId = $viewer->wingRestrictedCampusId();
-        $effectiveCampusId = $wingCampusId ?? $campusId;
+        $wingCampusIds = $viewer->wingRestrictedCampusIds();
+        $requestedIds = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        $effectiveCampusIds = $wingCampusIds !== null
+            ? ($requestedIds !== null ? array_values(array_intersect($wingCampusIds, $requestedIds)) : $wingCampusIds)
+            : $requestedIds;
+        if ($effectiveCampusIds !== null && $effectiveCampusIds === []) {
+            $effectiveCampusIds = [-1];
+        }
 
         $calendarDays = collect();
         if (Schema::hasTable('academic_calendar_days')) {
             $cq = AcademicCalendarDay::query()
                 ->with(['campus:id,code,name', 'createdBy:id,name'])
-                ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where(function ($sub) use ($effectiveCampusId): void {
-                    $sub->whereNull('campus_id')->orWhere('campus_id', $effectiveCampusId);
+                ->when($effectiveCampusIds !== null, fn ($q) => $q->where(function ($sub) use ($effectiveCampusIds): void {
+                    $sub->whereNull('campus_id')->orWhereIn('campus_id', $effectiveCampusIds);
                 }))
                 ->orderBy('calendar_date')
                 ->orderBy('id');
@@ -462,7 +479,7 @@ final class AcademicCalendarService
                 ->with(['faculty:id,faculty_code,name,home_campus_id', 'campus:id,code'])
                 ->where('status', ScheduleStatus::PUBLISHED->value)
                 ->whereNotNull('faculty_id')
-                ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+                ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effectiveCampusIds))
                 ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId));
             DateFilter::range($dq, 'schedule_date', $dateFrom, $dateTo);
             $groupedSun = [];
@@ -509,7 +526,7 @@ final class AcademicCalendarService
         $totalSundayDutyMinutes = array_sum(array_column($sundayDutyRecords, 'duty_minutes'));
         $sundayDutyPeopleCount = count($sundayDutyByFac);
 
-        $holidayWeights = $this->holidayWeightsMap($dateFrom, $dateTo, $effectiveCampusId, false);
+        $holidayWeights = $this->holidayWeightsMap($dateFrom, $dateTo, $effectiveCampusIds, false);
         $totalHolidayDays = round(array_sum($holidayWeights), 2);
         $examDaysCount = $calendarDays->where('day_type', 'EXAM_DAY')->pluck('calendar_date')->map(fn ($d) => $d->toDateString())->unique()->count();
         $eventDaysCount = $calendarDays->where('day_type', 'EVENT')->pluck('calendar_date')->map(fn ($d) => $d->toDateString())->unique()->count();
@@ -526,7 +543,7 @@ final class AcademicCalendarService
 
         // Wing-wise holiday count map for per-person holiday attribution
         $campuses = Campus::query()
-            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('id', $effectiveCampusId))
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('id', $effectiveCampusIds))
             ->orderBy('sort_order')
             ->get(['id', 'code', 'name']);
 
@@ -591,7 +608,7 @@ final class AcademicCalendarService
             : collect();
 
         // Filter leaves by scope & wing
-        $scopedLeaves = $leaves->filter(function (FacultyLeave $lv) use ($viewer, $effectiveScope, $facultyId, $effectiveCampusId): bool {
+        $scopedLeaves = $leaves->filter(function (FacultyLeave $lv) use ($viewer, $effectiveScope, $facultyId, $effectiveCampusIds): bool {
             if ($lv->user?->role === UserRole::PLATFORM_OWNER) {
                 return false;
             }
@@ -602,11 +619,11 @@ final class AcademicCalendarService
             if ($facultyId !== null) {
                 return (int) $lv->faculty_id === $facultyId;
             }
-            if ($effectiveCampusId !== null && $effectiveCampusId > 0) {
-                $lvCampusId = $lv->faculty?->home_campus_id ?? $lv->user?->campus_id;
-                $facMatches = $lv->faculty !== null && $lv->faculty->isVisibleInCampus($effectiveCampusId);
+            if ($effectiveCampusIds !== null) {
+                $lvCampusId = (int) ($lv->faculty?->home_campus_id ?? $lv->user?->campus_id ?? 0);
+                $facMatches = $lv->faculty !== null && collect($effectiveCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $lv->faculty->isVisibleInCampus($cid));
 
-                return $facMatches || ((int) $lvCampusId === $effectiveCampusId);
+                return $facMatches || in_array($lvCampusId, $effectiveCampusIds, true);
             }
 
             return true;
@@ -618,8 +635,8 @@ final class AcademicCalendarService
             $fq = Faculty::query()->excludeAdminAccounts()->with('homeCampus')->orderBy('faculty_code');
             if ($facultyId !== null) {
                 $fq->where('id', $facultyId);
-            } elseif ($effectiveCampusId !== null && $effectiveCampusId > 0) {
-                $fq->where('home_campus_id', $effectiveCampusId);
+            } elseif ($effectiveCampusIds !== null) {
+                $fq->whereIn('home_campus_id', $effectiveCampusIds);
             }
             $faculties = $fq->get()->keyBy('id');
         }
@@ -671,7 +688,7 @@ final class AcademicCalendarService
                 if ($facultyId !== null && (int) $fac->id !== $facultyId) {
                     continue;
                 }
-                if ($effectiveCampusId !== null && $effectiveCampusId > 0 && (int) $fac->home_campus_id !== $effectiveCampusId) {
+                if ($effectiveCampusIds !== null && ! in_array((int) $fac->home_campus_id, $effectiveCampusIds, true)) {
                     continue;
                 }
                 $initPerson(

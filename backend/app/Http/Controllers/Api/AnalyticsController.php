@@ -43,22 +43,24 @@ final class AnalyticsController extends Controller
     public function daily(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing(s).',
             ], 403);
         }
 
-        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $effectiveCampusIds = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? [$requestedCampusId]
+            : $wingCampusIds;
         $date = trim((string) $request->query('date', now('Asia/Kolkata')->toDateString()));
         if (! \Illuminate\Support\Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
             $date = now('Asia/Kolkata')->toDateString();
         }
-        $analytics = $this->dutyService->buildDailyAnalytics($date, $effectiveCampusId);
+        $analytics = $this->dutyService->buildDailyAnalytics($date, $effectiveCampusIds);
 
         $clashesQuery = FacultyDprTask::query()
             ->with([
@@ -70,7 +72,7 @@ final class AnalyticsController extends Controller
                 'monitoringLog.substituteFaculty:id,faculty_code,name',
                 'monitoringLog.logger:id,name',
             ])
-            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effectiveCampusIds))
             ->where(function ($q): void {
                 $q->where('has_fac_clash', true)
                     ->orWhere('has_room_clash', true)
@@ -122,7 +124,7 @@ final class AnalyticsController extends Controller
             : collect();
 
         $clashes = $clashTasks
-            ->map(function (FacultyDprTask $t) use ($peerTasks, $peerOcsSlots, $wingCampusId): array {
+            ->map(function (FacultyDprTask $t) use ($peerTasks, $peerOcsSlots, $wingCampusIds): array {
                 $details = is_array($t->clash_details) ? $t->clash_details : [];
                 $sanitizedDetails = [];
                 $reasons = [];
@@ -145,7 +147,7 @@ final class AnalyticsController extends Controller
                     $ovText = $ov > 0 ? " ({$ov}m overlap)" : '';
                     $peerTime = (string) ($item['time'] ?? ($peer ? substr((string) $peer->start_time, 0, 5).'-'.substr((string) $peer->end_time, 0, 5) : ''));
                     $peerType = (string) ($item['task_type'] ?? $peer?->task_type ?? 'slot');
-                    $isCrossWing = $wingCampusId !== null && (($peer !== null && (int) $peer->campus_id !== $wingCampusId) || ! empty($item['cross_campus']));
+                    $isCrossWing = $wingCampusIds !== null && (($peer !== null && ! in_array((int) $peer->campus_id, $wingCampusIds, true)) || ! empty($item['cross_campus']));
                     $peerLoc = $isCrossWing
                         ? 'other wing'
                         : collect([$peer?->campus?->code ?? ($item['campus_code'] ?? null), $peer?->room?->room_no])->filter()->implode(' ');
@@ -278,8 +280,8 @@ final class AnalyticsController extends Controller
             $pubQuery->where(function ($q) use ($user): void {
                 $q->whereNull('campus_id')->orWhere('campus_id', $user->campus_id);
             });
-        } elseif ($user->wingRestrictedCampusId() !== null) {
-            $pubQuery->where('campus_id', $user->wingRestrictedCampusId());
+        } elseif ($user->wingRestrictedCampusIds() !== null) {
+            $pubQuery->whereIn('campus_id', $user->wingRestrictedCampusIds());
         }
 
         $state = $this->resolveUserNotificationState($user);
@@ -296,9 +298,10 @@ final class AnalyticsController extends Controller
 
         $statusDate = $date ?? now('Asia/Kolkata')->toDateString();
 
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        $singleWingId = ($wingCampusIds !== null && count($wingCampusIds) === 1) ? $wingCampusIds[0] : null;
         $publicationStatus = $user->hasPermission('ocs_scheduler', 'audit_alerts')
-            ? $this->publicationService->recommendedStageForDate($statusDate, $wingCampusId)
+            ? $this->publicationService->recommendedStageForDate($statusDate, $singleWingId)
             : null;
 
         return response()->json([
@@ -448,11 +451,11 @@ final class AnalyticsController extends Controller
             }
         } elseif (($user->isFloorIncharge() || $user->isBuildingIncharge()) && ! $user->hasPermission('audit_alerts')) {
             $logQuery->where('user_id', $user->id);
-        } elseif ($user->wingRestrictedCampusId() !== null) {
-            $wingCampusId = $user->wingRestrictedCampusId();
-            $logQuery->where(function ($q) use ($user, $wingCampusId): void {
+        } elseif ($user->wingRestrictedCampusIds() !== null) {
+            $wingCampusIds = $user->wingRestrictedCampusIds();
+            $logQuery->where(function ($q) use ($user, $wingCampusIds): void {
                 $q->where('user_id', $user->id)
-                    ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId));
+                    ->orWhereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $wingCampusIds));
             });
         }
 
@@ -508,15 +511,16 @@ final class AnalyticsController extends Controller
 
     public function imports(Request $request): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        $wingCode = $wingCampusId !== null
-            ? strtoupper((string) (Campus::query()->whereKey($wingCampusId)->value('code') ?? ''))
-            : '';
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $wingCodes = $wingCampusIds !== null
+            ? Campus::query()->whereIn('id', $wingCampusIds)->pluck('code')->map(static fn ($c): string => strtoupper((string) $c))->filter()->values()->all()
+            : [];
 
         $runs = ImportRun::query()
-            ->when($wingCampusId !== null, function ($q) use ($wingCode): void {
-                if ($wingCode !== '') {
-                    $q->whereRaw('UPPER(COALESCE(campus_code, "")) = ?', [$wingCode]);
+            ->when($wingCampusIds !== null, function ($q) use ($wingCodes): void {
+                if ($wingCodes !== []) {
+                    $placeholders = implode(',', array_fill(0, count($wingCodes), '?'));
+                    $q->whereRaw("UPPER(COALESCE(campus_code, '')) IN ({$placeholders})", $wingCodes);
                 } else {
                     $q->whereRaw('1 = 0');
                 }
@@ -540,15 +544,13 @@ final class AnalyticsController extends Controller
             'schedule_date' => ['required', 'date_format:Y-m-d'],
         ]);
 
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null) {
-            $targetCampusId = Campus::query()->where('code', $validated['home_campus'])->value('id');
-            if ($targetCampusId === null || (int) $targetCampusId !== $wingCampusId) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Forbidden: Wing Admin can only import legacy workbooks for their assigned wing.',
-                ], 403);
-            }
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $targetCampusId = Campus::query()->where('code', $validated['home_campus'])->value('id');
+        if ($wingCampusIds !== null && ($targetCampusId === null || ! in_array((int) $targetCampusId, $wingCampusIds, true))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only import legacy workbooks for their assigned wing(s).',
+            ], 403);
         }
 
         $file = $validated['file'];
@@ -561,7 +563,7 @@ final class AnalyticsController extends Controller
                 'division' => $validated['division'],
                 'label' => $file->getClientOriginalName(),
             ],
-        ], $validated['schedule_date'], $request->user()->id, $wingCampusId);
+        ], $validated['schedule_date'], $request->user()->id, $targetCampusId !== null ? (int) $targetCampusId : null);
 
         return response()->json([
             'success' => true,
@@ -572,31 +574,33 @@ final class AnalyticsController extends Controller
     public function exportDailyExcel(Request $request): StreamedResponse|JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing(s).',
             ], 403);
         }
 
-        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $effectiveCampusId = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? $requestedCampusId
+            : ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null);
         $facultyFilterId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
         $buildingFilterId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
         $buildingInchargeUserId = $request->filled('building_incharge_user_id') ? (int) $request->query('building_incharge_user_id') : null;
-        if ($wingCampusId !== null && $buildingFilterId !== null) {
+        if ($wingCampusIds !== null && $buildingFilterId !== null) {
             $bldCampusId = Building::query()->whereKey($buildingFilterId)->value('campus_id');
-            if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
+            if ($bldCampusId !== null && ! in_array((int) $bldCampusId, $wingCampusIds, true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin access is restricted to buildings within your assigned wing.',
+                    'message' => 'Forbidden: Wing Admin access is restricted to buildings within your assigned wing(s).',
                 ], 403);
             }
         }
-        if ($wingCampusId !== null && $facultyFilterId !== null) {
+        if ($wingCampusIds !== null && $facultyFilterId !== null) {
             $fac = Faculty::query()->with('campusAssignments')->find($facultyFilterId);
-            if ($fac !== null && ! $fac->isVisibleInCampus($wingCampusId)) {
+            if ($fac !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $fac->isVisibleInCampus($cid))) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: selected teacher is outside your assigned wing.',

@@ -1463,11 +1463,11 @@ final class TeacherPortalController extends Controller
             $faculty = $user->faculty;
         } elseif ($requestedFacultyId !== null && $user->hasPermission('faculty_dpr', 'reports_all_faculty')) {
             $faculty = Faculty::query()->with('user.pushSubscriptions')->findOrFail($requestedFacultyId);
-            $wingCampusId = $user->wingRestrictedCampusId();
-            if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+            $wingCampusIds = $user->wingRestrictedCampusIds();
+            if ($wingCampusIds !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $faculty->isVisibleInCampus($cid))) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin cannot submit EOD reports for faculty outside their assigned wing.',
+                    'message' => 'Forbidden: Wing Admin cannot submit EOD reports for faculty outside their assigned wing(s).',
                 ], 403);
             }
         } elseif ($user->faculty !== null) {
@@ -1761,8 +1761,8 @@ final class TeacherPortalController extends Controller
             if ($target === null) {
                 return null;
             }
-            $wingCampusId = $user->wingRestrictedCampusId();
-            if ($wingCampusId !== null && $user->faculty?->id !== $target->id && ! $target->isVisibleInCampus($wingCampusId)) {
+            $wingCampusIds = $user->wingRestrictedCampusIds();
+            if ($wingCampusIds !== null && $user->faculty?->id !== $target->id && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $target->isVisibleInCampus($cid))) {
                 return null;
             }
 

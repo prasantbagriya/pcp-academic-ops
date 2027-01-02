@@ -27,12 +27,14 @@ final class AcademicCalendarController extends Controller
 
         $calService = app(AcademicCalendarService::class);
         $hasExt = $calService->hasExtendedColumns();
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
-        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $effectiveCampusIds = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? [$requestedCampusId]
+            : $wingCampusIds;
         $includeArchived = filter_var($request->query('include_archived', false), FILTER_VALIDATE_BOOLEAN);
         $dayType = strtoupper(trim((string) $request->query('day_type', '')));
         $dateFrom = trim((string) $request->query('date_from', ''));
@@ -47,8 +49,8 @@ final class AcademicCalendarController extends Controller
 
         $q = AcademicCalendarDay::query()
             ->with(['campus:id,code,name', 'createdBy:id,name'])
-            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($wq) => $wq->where(function ($sub) use ($effectiveCampusId): void {
-                $sub->whereNull('campus_id')->orWhere('campus_id', $effectiveCampusId);
+            ->when($effectiveCampusIds !== null, fn ($wq) => $wq->where(function ($sub) use ($effectiveCampusIds): void {
+                $sub->whereNull('campus_id')->orWhereIn('campus_id', $effectiveCampusIds);
             }))
             ->when($hasExt && ! $includeArchived, fn ($wq) => $wq->where('is_active', true))
             ->when($dayType !== '' && in_array($dayType, AcademicCalendarDay::DAY_TYPES, true), fn ($wq) => $wq->where('day_type', $dayType))
@@ -72,9 +74,9 @@ final class AcademicCalendarController extends Controller
     public function calendarSummary(Request $request): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
         }
 
@@ -100,7 +102,7 @@ final class AcademicCalendarController extends Controller
         $report = app(AcademicCalendarService::class)->buildHolidayAndLeaveReport(
             dateFrom: $dateFrom,
             dateTo: $dateTo,
-            campusId: $wingCampusId ?? $requestedCampusId,
+            campusId: ($requestedCampusId !== null && $requestedCampusId > 0) ? $requestedCampusId : $wingCampusIds,
             facultyId: $facultyId,
             viewer: $user,
             effectiveScope: $effectiveScope,
@@ -124,9 +126,9 @@ final class AcademicCalendarController extends Controller
             'lock_schedule' => ['nullable', 'boolean'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (! isset($data['campus_id']) || (int) $data['campus_id'] !== $wingCampusId)) {
-            return response()->json(['success' => false, 'message' => 'Wing Admin can add calendar days only for their wing.'], 403);
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && (! isset($data['campus_id']) || ! in_array((int) $data['campus_id'], $wingCampusIds, true))) {
+            return response()->json(['success' => false, 'message' => 'Wing Admin can add calendar days only for their wing(s).'], 403);
         }
 
         $startCarbon = Carbon::createFromFormat('Y-m-d', $data['calendar_date'], 'Asia/Kolkata')->startOfDay();
@@ -202,8 +204,8 @@ final class AcademicCalendarController extends Controller
     public function updateCalendarDay(Request $request, AcademicCalendarDay $calendarDay): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $calendarDay->campus_id !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ($calendarDay->campus_id === null || ! in_array((int) $calendarDay->campus_id, $wingCampusIds, true))) {
             return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin cannot edit Global or other wing entries.'], 403);
         }
 
@@ -218,8 +220,8 @@ final class AcademicCalendarController extends Controller
             'lock_schedule' => ['nullable', 'boolean'],
         ]);
 
-        if ($wingCampusId !== null && array_key_exists('campus_id', $data) && (int) ($data['campus_id'] ?? 0) !== $wingCampusId) {
-            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin cannot move entries outside their wing.'], 403);
+        if ($wingCampusIds !== null && array_key_exists('campus_id', $data) && ! in_array((int) ($data['campus_id'] ?? 0), $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin cannot move entries outside their wing(s).'], 403);
         }
 
         $calService = app(AcademicCalendarService::class);
@@ -278,11 +280,11 @@ final class AcademicCalendarController extends Controller
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
         ]);
 
-        $wingCampusId = $user->wingRestrictedCampusId();
-        $targetCampusId = $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null);
-        if ($wingCampusId !== null && (! isset($data['campus_id']) || (int) $data['campus_id'] !== $wingCampusId)) {
-            return response()->json(['success' => false, 'message' => 'Wing Admin can load fixed holidays only for their assigned wing.'], 403);
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && (! isset($data['campus_id']) || ! in_array((int) $data['campus_id'], $wingCampusIds, true))) {
+            return response()->json(['success' => false, 'message' => 'Wing Admin can load fixed holidays only for their assigned wing(s).'], 403);
         }
+        $targetCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
 
         $result = app(AcademicCalendarService::class)->seedFixedHolidays((int) $data['year'], $targetCampusId, $user);
         $this->recomputeAffectedDspPlans($targetCampusId);
@@ -303,8 +305,8 @@ final class AcademicCalendarController extends Controller
     private function toggleCalendarDayArchive(Request $request, AcademicCalendarDay $calendarDay, bool $active): JsonResponse
     {
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $calendarDay->campus_id !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ($calendarDay->campus_id === null || ! in_array((int) $calendarDay->campus_id, $wingCampusIds, true))) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 

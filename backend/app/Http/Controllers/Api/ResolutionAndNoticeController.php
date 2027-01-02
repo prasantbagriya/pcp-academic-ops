@@ -49,7 +49,7 @@ final class ResolutionAndNoticeController extends Controller
     {
         $status = $request->query('status');
         $facultyId = $request->query('faculty_id');
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
 
         $query = PunctualityObjection::query()
             ->with([
@@ -59,11 +59,11 @@ final class ResolutionAndNoticeController extends Controller
                 'monitoringLog',
                 'reviewer',
             ])
-            ->when($wingCampusId !== null, fn ($q) => $q->where(function ($wq) use ($wingCampusId): void {
-                $wq->whereHas('dprTask', fn ($dq) => $dq->where('campus_id', $wingCampusId))
-                    ->orWhere(function ($fb) use ($wingCampusId): void {
+            ->when($wingCampusIds !== null, fn ($q) => $q->where(function ($wq) use ($wingCampusIds): void {
+                $wq->whereHas('dprTask', fn ($dq) => $dq->whereIn('campus_id', $wingCampusIds))
+                    ->orWhere(function ($fb) use ($wingCampusIds): void {
                         $fb->whereNull('dpr_task_id')
-                            ->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId));
+                            ->whereHas('faculty', fn ($fq) => $fq->whereIn('home_campus_id', $wingCampusIds));
                     });
             }))
             ->orderByRaw("CASE WHEN status = 'PENDING_AH' THEN 0 ELSE 1 END")
@@ -142,13 +142,13 @@ final class ResolutionAndNoticeController extends Controller
 
         $admin = $request->user();
         $objection->loadMissing(['faculty.user.pushSubscriptions', 'dprTask', 'monitoringLog']);
-        $wingCampusId = $admin->wingRestrictedCampusId();
+        $wingCampusIds = $admin->wingRestrictedCampusIds();
 
         $taskCampusId = $objection->dprTask?->campus_id ?? $objection->faculty?->home_campus_id;
-        if ($wingCampusId !== null && (int) $taskCampusId !== $wingCampusId) {
+        if ($wingCampusIds !== null && ! in_array((int) $taskCampusId, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only review resolutions for tasks inside their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only review resolutions for tasks inside their assigned wing(s).',
             ], 403);
         }
 
@@ -383,18 +383,18 @@ final class ResolutionAndNoticeController extends Controller
 
     public function indexNotices(Request $request): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $facultyId = $request->query('faculty_id');
         $replyStatus = $request->query('reply_status');
         $todayIst = now('Asia/Kolkata')->toDateString();
 
         app(\App\Services\PenaltyLedgerService::class)->activateExpiredNoticeLinkedEntries(
             is_numeric($facultyId) ? (int) $facultyId : null,
-            $wingCampusId,
+            $wingCampusIds,
         );
 
         $baseQuery = TeacherNotice::query()
-            ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId))
+            ->when($wingCampusIds !== null, fn ($q) => $q->visibleInWings($wingCampusIds))
             ->when($facultyId !== null && $facultyId !== '', fn ($q) => $q->where('faculty_id', (int) $facultyId));
 
         $activeCount = (clone $baseQuery)
@@ -452,8 +452,8 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $notice->loadMissing(['campus', 'faculty.homeCampus', 'issuer']);
-        $wingCampusId = $admin->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ! TeacherNotice::query()->whereKey($notice->id)->visibleInWing($wingCampusId)->exists()) {
+        $wingCampusIds = $admin->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! TeacherNotice::query()->whereKey($notice->id)->visibleInWings($wingCampusIds)->exists()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Academic Head can review notice objections only within their assigned wing.',
@@ -554,7 +554,7 @@ final class ResolutionAndNoticeController extends Controller
     public function indexTemplates(Request $request): JsonResponse
     {
         $this->templateService->ensureSystemTemplates();
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $requestedRole = strtoupper(trim((string) $request->query('target_role', 'TEACHER')));
         $effectiveRole = in_array($requestedRole, [...NoticeTemplate::TARGET_ROLES, 'ALL'], true)
             ? $requestedRole
@@ -562,7 +562,7 @@ final class ResolutionAndNoticeController extends Controller
 
         $templates = NoticeTemplate::query()
             ->with(['campus:id,code,name', 'penaltyRule:id,code,name,category,default_points,is_active'])
-            ->visibleToWing($wingCampusId)
+            ->visibleToWings($wingCampusIds)
             ->when(\Illuminate\Support\Facades\Schema::hasColumn('notice_templates', 'target_role'), fn ($q) => $q->forTargetRole($effectiveRole))
             ->orderByDesc('is_system')
             ->orderBy('id')
@@ -577,8 +577,12 @@ final class ResolutionAndNoticeController extends Controller
     public function storeTemplate(Request $request): JsonResponse
     {
         $data = $this->validateTemplatePayload($request);
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        $resolvedCampusId = $wingCampusId ?? ($data['campus_id'] ?? null);
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        $requestedCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: selected wing is outside your assigned access.'], 403);
+        }
+        $resolvedCampusId = $requestedCampusId ?? ($wingCampusIds !== null ? $wingCampusIds[0] : null);
         $targetRole = strtoupper((string) ($data['target_role'] ?? 'TEACHER'));
         $isTeacher = $targetRole === 'TEACHER';
         $ruleId = ($isTeacher && isset($data['penalty_rule_id']) && $data['penalty_rule_id'] !== null)
@@ -649,8 +653,8 @@ final class ResolutionAndNoticeController extends Controller
 
     public function updateTemplate(Request $request, NoticeTemplate $template): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && $template->campus_id !== null && (int) $template->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && $template->campus_id !== null && ! in_array((int) $template->campus_id, $wingCampusIds, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Cannot edit another wing notice template.',
@@ -724,10 +728,13 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         // Wing Admin customizing a Global/System preset clones a dedicated Wing copy so other wings stay intact
-        if ($wingCampusId !== null && $template->campus_id === null) {
+        if ($wingCampusIds !== null && $template->campus_id === null) {
+            $cloneCampusId = (isset($data['campus_id']) && in_array((int) $data['campus_id'], $wingCampusIds, true))
+                ? (int) $data['campus_id']
+                : $wingCampusIds[0];
             $cloned = NoticeTemplate::query()->create([
                 ...$attrs,
-                'campus_id' => $wingCampusId,
+                'campus_id' => $cloneCampusId,
                 'slug' => null,
                 'is_system' => false,
                 'is_active' => true,
@@ -741,7 +748,10 @@ final class ResolutionAndNoticeController extends Controller
             ]);
         }
 
-        if ($wingCampusId === null && array_key_exists('campus_id', $data)) {
+        if (array_key_exists('campus_id', $data)) {
+            if ($wingCampusIds !== null && ($data['campus_id'] === null || ! in_array((int) $data['campus_id'], $wingCampusIds, true))) {
+                return response()->json(['success' => false, 'message' => 'Forbidden: target wing is outside your assigned access.'], 403);
+            }
             $attrs['campus_id'] = $data['campus_id'];
         }
 
@@ -756,8 +766,8 @@ final class ResolutionAndNoticeController extends Controller
 
     public function archiveTemplate(Request $request, NoticeTemplate $template): JsonResponse
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $template->campus_id !== $wingCampusId) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ($template->campus_id === null || ! in_array((int) $template->campus_id, $wingCampusIds, true))) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can archive only templates belonging to their assigned wing.',
@@ -817,8 +827,12 @@ final class ResolutionAndNoticeController extends Controller
 
         $savedTemplate = null;
         if ($request->boolean('save_as_template', false)) {
-            $wingCampusId = $request->user()->wingRestrictedCampusId();
-            $resolvedCampusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->input('campus_id') : null);
+            $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+            $reqCid = $request->filled('campus_id') ? (int) $request->input('campus_id') : null;
+            if ($wingCampusIds !== null && $reqCid !== null && ! in_array($reqCid, $wingCampusIds, true)) {
+                return response()->json(['success' => false, 'message' => 'Forbidden: selected wing is outside your assigned access.'], 403);
+            }
+            $resolvedCampusId = $reqCid ?? ($wingCampusIds !== null ? $wingCampusIds[0] : null);
             $importTargetRole = strtoupper((string) ($request->input('target_role', 'TEACHER')));
             $createAttrs = [
                 'campus_id' => $resolvedCampusId,
@@ -877,24 +891,27 @@ final class ResolutionAndNoticeController extends Controller
         ]);
 
         $user = $request->user();
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
 
         $faculty = null;
         if (isset($data['faculty_id'])) {
             /** @var Faculty $faculty */
             $faculty = Faculty::query()->with('homeCampus')->findOrFail((int) $data['faculty_id']);
-            if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
+            if (! $this->isFacultyAllowedForWing($faculty, $wingCampusIds, $noticeDate)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin can inspect notice references only for faculty inside their wing.',
+                    'message' => 'Forbidden: Wing Admin can inspect notice references only for faculty inside their wing(s).',
                 ], 403);
             }
         }
 
         $requestedCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
-        $resolvedCampusId = $wingCampusId
-            ?? $requestedCampusId
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: selected wing is outside your assigned access.'], 403);
+        }
+        $resolvedCampusId = $requestedCampusId
+            ?? ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null)
             ?? ($faculty?->home_campus_id ? (int) $faculty->home_campus_id : null)
             ?? ($user->campus_id ? (int) $user->campus_id : null);
 
@@ -956,8 +973,8 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($tplError = $this->validateTemplateForTeacher(isset($data['template_id']) ? (int) $data['template_id'] : null, $wingCampusId)) {
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
+        if ($tplError = $this->validateTemplateForTeacher(isset($data['template_id']) ? (int) $data['template_id'] : null, $wingCampusIds)) {
             return $tplError;
         }
         $nowIst = now('Asia/Kolkata');
@@ -980,7 +997,7 @@ final class ResolutionAndNoticeController extends Controller
                     'message' => 'Referenced question paper task was not found or is cancelled.',
                 ], 422);
             }
-            if ($wingCampusId !== null && (int) $qpTask->campus_id !== $wingCampusId) {
+            if ($wingCampusIds !== null && ! in_array((int) $qpTask->campus_id, $wingCampusIds, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: question paper task belongs to another wing.',
@@ -996,7 +1013,7 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         foreach ($orderedFaculties as $faculty) {
-            if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
+            if (! $this->isFacultyAllowedForWing($faculty, $wingCampusIds, $noticeDate)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Wing Admin can issue notices only for faculty stationed in or scheduled inside their wing.',
@@ -1045,10 +1062,16 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $requestedCampusId = isset($data['campus_id']) && $data['campus_id'] !== null ? (int) $data['campus_id'] : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: selected wing is outside your assigned access.'], 403);
+        }
 
         $issued = [];
         foreach ($orderedFaculties as $faculty) {
-            $noticeWingId = $wingCampusId ?? $requestedCampusId ?? ($faculty->home_campus_id ? (int) $faculty->home_campus_id : null);
+            $noticeWingId = $requestedCampusId
+                ?? ($wingCampusIds !== null && $faculty->home_campus_id !== null && in_array((int) $faculty->home_campus_id, $wingCampusIds, true)
+                    ? (int) $faculty->home_campus_id
+                    : ($wingCampusIds !== null ? $wingCampusIds[0] : ($faculty->home_campus_id ? (int) $faculty->home_campus_id : null)));
             $issued[] = $this->noticeDispatchService->issueNotice(
                 faculty: $faculty,
                 issuer: $request->user(),
@@ -1127,14 +1150,20 @@ final class ResolutionAndNoticeController extends Controller
         /** @var Faculty $faculty */
         $faculty = Faculty::query()->with(['homeCampus'])->findOrFail($targetIds[0]);
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $requestedCampusId = isset($data['campus_id']) && $data['campus_id'] !== null ? (int) $data['campus_id'] : null;
-        $noticeWingId = $wingCampusId ?? $requestedCampusId ?? ($faculty->home_campus_id ? (int) $faculty->home_campus_id : null);
-
-        if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
-            abort(403, 'Forbidden: Wing Admin can preview notices only for faculty inside their wing.');
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: selected wing is outside your assigned access.'], 403);
         }
-        if ($tplError = $this->validateTemplateForTeacher(isset($data['template_id']) ? (int) $data['template_id'] : null, $wingCampusId)) {
+        $noticeWingId = $requestedCampusId
+            ?? ($wingCampusIds !== null && $faculty->home_campus_id !== null && in_array((int) $faculty->home_campus_id, $wingCampusIds, true)
+                ? (int) $faculty->home_campus_id
+                : ($wingCampusIds !== null ? $wingCampusIds[0] : ($faculty->home_campus_id ? (int) $faculty->home_campus_id : null)));
+
+        if (! $this->isFacultyAllowedForWing($faculty, $wingCampusIds, $noticeDate)) {
+            abort(403, 'Forbidden: Wing Admin can preview notices only for faculty inside their wing(s).');
+        }
+        if ($tplError = $this->validateTemplateForTeacher(isset($data['template_id']) ? (int) $data['template_id'] : null, $wingCampusIds)) {
             return $tplError;
         }
 
@@ -1229,8 +1258,8 @@ final class ResolutionAndNoticeController extends Controller
                     abort(403, 'Forbidden: CA / Accounts can download only active CL deduction notices or notices linked to submitted monthly payroll statements.');
                 }
             }
-            $wingCampusId = $user->wingRestrictedCampusId();
-            if ($wingCampusId !== null && ! TeacherNotice::query()->whereKey($notice->id)->visibleInWing($wingCampusId)->exists()) {
+            $wingCampusIds = $user->wingRestrictedCampusIds();
+            if ($wingCampusIds !== null && ! TeacherNotice::query()->whereKey($notice->id)->visibleInWings($wingCampusIds)->exists()) {
                 abort(403, 'Forbidden: Wing Admin cannot download notices outside their assigned wing.');
             }
         }
@@ -1337,20 +1366,33 @@ final class ResolutionAndNoticeController extends Controller
         return array_values(array_unique(array_filter($ids, static fn (int $v): bool => $v > 0)));
     }
 
-    private function isFacultyAllowedForWing(Faculty $faculty, ?int $wingCampusId, string $noticeDate): bool
+    /**
+     * @param  int|list<int>|null  $wingCampusIds
+     */
+    private function isFacultyAllowedForWing(Faculty $faculty, int|array|null $wingCampusIds, string $noticeDate): bool
     {
-        if ($wingCampusId === null || (int) $faculty->home_campus_id === $wingCampusId) {
+        if ($wingCampusIds === null) {
+            return true;
+        }
+        $ids = array_values(array_unique(array_filter(array_map('intval', is_array($wingCampusIds) ? $wingCampusIds : [$wingCampusIds]), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return false;
+        }
+        if (in_array((int) $faculty->home_campus_id, $ids, true)) {
             return true;
         }
 
         $wingCheckQuery = FacultyDprTask::query()
             ->where('faculty_id', $faculty->id)
-            ->where('campus_id', $wingCampusId);
+            ->whereIn('campus_id', $ids);
 
         return DateFilter::eq($wingCheckQuery, 'schedule_date', $noticeDate)->exists();
     }
 
-    private function validateTemplateForTeacher(?int $templateId, ?int $wingCampusId): ?JsonResponse
+    /**
+     * @param  int|list<int>|null  $wingCampusIds
+     */
+    private function validateTemplateForTeacher(?int $templateId, int|array|null $wingCampusIds): ?JsonResponse
     {
         if ($templateId === null || $templateId <= 0) {
             return null;
@@ -1359,7 +1401,10 @@ final class ResolutionAndNoticeController extends Controller
         if ($tpl === null) {
             return response()->json(['success' => false, 'message' => 'Selected notice template not found.'], 404);
         }
-        if ($wingCampusId !== null && $tpl->campus_id !== null && (int) $tpl->campus_id !== $wingCampusId) {
+        $ids = is_array($wingCampusIds)
+            ? array_values(array_unique(array_map('intval', $wingCampusIds)))
+            : ($wingCampusIds !== null ? [$wingCampusIds] : null);
+        if ($ids !== null && $tpl->campus_id !== null && ! in_array((int) $tpl->campus_id, $ids, true)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: template belongs to another wing.'], 403);
         }
         if (\Illuminate\Support\Facades\Schema::hasColumn('notice_templates', 'target_role')) {
@@ -1377,7 +1422,7 @@ final class ResolutionAndNoticeController extends Controller
 
     public function facultyReportPdf(Request $request, Faculty $faculty): Response
     {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCampusIds = $request->user()->wingRestrictedCampusIds();
         $todayIst = now('Asia/Kolkata')->toDateString();
         $dateParam = (string) ($request->query('date') ?? $request->query('date_to') ?? $todayIst);
         $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : $todayIst;
@@ -1388,17 +1433,17 @@ final class ResolutionAndNoticeController extends Controller
             $layout = 'full';
         }
 
-        if ($wingCampusId !== null && (int) $faculty->home_campus_id !== $wingCampusId) {
+        if ($wingCampusIds !== null && ! in_array((int) $faculty->home_campus_id, $wingCampusIds, true)) {
             $wingCheck = FacultyDprTask::query()
                 ->where('faculty_id', $faculty->id)
-                ->where('campus_id', $wingCampusId);
+                ->whereIn('campus_id', $wingCampusIds);
             DateFilter::range($wingCheck, 'schedule_date', $dateFrom ?: $date, $dateTo ?: $date);
             if (! $wingCheck->exists()) {
-                abort(403, 'Forbidden: Wing Admin cannot export PDF reports for faculty outside their assigned wing.');
+                abort(403, 'Forbidden: Wing Admin cannot export PDF reports for faculty outside their assigned wing(s).');
             }
         }
 
-        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, false, $layout, $wingCampusId);
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, false, $layout, $wingCampusIds);
         $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;
         $prefix = match ($layout) {
             'timetable_daily' => 'PCP_Timetable_Daily',

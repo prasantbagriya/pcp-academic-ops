@@ -295,12 +295,28 @@ final class StaffNotice extends Model
             return $query;
         }
 
-        return $query->where(static function (Builder $sub) use ($wingCampusId): void {
-            $sub->where('campus_id', $wingCampusId)
-                ->orWhere(static function (Builder $fallback) use ($wingCampusId): void {
+        return $this->scopeVisibleInWings($query, [$wingCampusId]);
+    }
+
+    /**
+     * @param  list<int>|null  $wingCampusIds
+     */
+    public function scopeVisibleInWings(Builder $query, ?array $wingCampusIds): Builder
+    {
+        if ($wingCampusIds === null) {
+            return $query;
+        }
+        $ids = array_values(array_unique(array_map('intval', $wingCampusIds)));
+        if ($ids === []) {
+            $ids = [-1];
+        }
+
+        return $query->where(static function (Builder $sub) use ($ids): void {
+            $sub->whereIn('campus_id', $ids)
+                ->orWhere(static function (Builder $fallback) use ($ids): void {
                     $fallback->whereNull('campus_id')
-                        ->whereHas('recipient', static function (Builder $uq) use ($wingCampusId): void {
-                            $uq->where('campus_id', $wingCampusId);
+                        ->whereHas('recipient', static function (Builder $uq) use ($ids): void {
+                            $uq->whereIn('campus_id', $ids);
                         });
                 });
         });

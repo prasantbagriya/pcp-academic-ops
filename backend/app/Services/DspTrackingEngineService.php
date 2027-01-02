@@ -1443,8 +1443,11 @@ final class DspTrackingEngineService
      *
      * @return array<string, mixed>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     public function buildTrackingReport(
-        ?int $campusId = null,
+        int|array|null $campusId = null,
         ?string $dateFrom = null,
         ?string $dateTo = null,
         ?string $batchDisplay = null,
@@ -1491,6 +1494,13 @@ final class DspTrackingEngineService
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
         $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
 
+        $campusIdsFilter = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIdsFilter === []) {
+            $campusIdsFilter = [-1];
+        }
+
         $plans = DspPlan::query()
             ->with([
                 'campus:id,code,name',
@@ -1500,7 +1510,7 @@ final class DspTrackingEngineService
             ])
             ->where('status', 'ACTIVE')
             ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('campus_id', $campusIdsFilter))
             ->when($batchDisplay !== null && $batchDisplay !== '' && $batchDisplay !== 'ALL', fn ($q) => $q->whereRaw('LOWER(batch_display) = ?', [strtolower($batchDisplay)]))
             ->when($facultyId !== null && $facultyId > 0 && $hasPlanCols, function ($q) use ($facultyId): void {
                 $q->where(function ($fq) use ($facultyId): void {
@@ -1859,7 +1869,7 @@ final class DspTrackingEngineService
         $pendingCr = Schema::hasTable('dsp_change_requests')
             ? DspChangeRequest::query()
                 ->where('status', 'PENDING')
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->whereHas('plan', fn ($pq) => $pq->where('campus_id', $campusId)))
+                ->when($campusIdsFilter !== null, fn ($q) => $q->whereHas('plan', fn ($pq) => $pq->whereIn('campus_id', $campusIdsFilter)))
                 ->count()
             : 0;
 
@@ -2142,13 +2152,23 @@ final class DspTrackingEngineService
      *
      * @return array<string, mixed>
      */
+    /**
+     * @param  int|list<int>|null  $campusId
+     */
     public function buildMasterSubjectComparisonReport(
-        ?int $campusId = null,
+        int|array|null $campusId = null,
         ?string $subject = null,
         ?string $classLabel = null,
     ): array {
         if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
             return ['groups' => [], 'summary' => ['master_plans_count' => 0, 'linked_batches_count' => 0, 'standalone_batches_count' => 0]];
+        }
+
+        $campusIdsFilter = is_array($campusId)
+            ? array_values(array_unique(array_filter(array_map('intval', $campusId), static fn (int $id): bool => $id > 0)))
+            : ($campusId !== null && $campusId > 0 ? [$campusId] : null);
+        if (is_array($campusId) && $campusIdsFilter === []) {
+            $campusIdsFilter = [-1];
         }
 
         $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
@@ -2169,7 +2189,7 @@ final class DspTrackingEngineService
                 ->with(['campus:id,code,name', 'lectures'])
                 ->where('status', 'ACTIVE')
                 ->where('is_master_plan', true)
-                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('campus_id', $campusIdsFilter))
                 ->when($normSub !== null, fn ($q) => $q->whereRaw('LOWER(subject) = ?', [$normSub]))
                 ->when($normClass !== null, fn ($q) => $q->whereRaw("LOWER(COALESCE(class_label, '')) = ?", [$normClass]))
                 ->orderBy('subject')
@@ -2187,7 +2207,7 @@ final class DspTrackingEngineService
             ])
             ->where('status', 'ACTIVE')
             ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
-            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($campusIdsFilter !== null, fn ($q) => $q->whereIn('campus_id', $campusIdsFilter))
             ->when($normSub !== null, fn ($q) => $q->whereRaw('LOWER(subject) = ?', [$normSub]))
             ->when($normClass !== null && $hasMasterCol, fn ($q) => $q->whereRaw("LOWER(COALESCE(class_label, '')) = ?", [$normClass]))
             ->orderBy('batch_display')

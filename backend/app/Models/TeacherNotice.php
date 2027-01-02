@@ -322,21 +322,36 @@ final class TeacherNotice extends Model
      */
     public function scopeVisibleInWing(Builder $query, int $wingCampusId): Builder
     {
-        return $query->where(function (Builder $sub) use ($wingCampusId): void {
-            $sub->where('campus_id', $wingCampusId)
-                ->orWhere(function (Builder $legacy) use ($wingCampusId): void {
+        return $this->scopeVisibleInWings($query, [$wingCampusId]);
+    }
+
+    /**
+     * Scope notices to one or more wings: prefer explicit notice campus_id, with fallback for legacy NULL-campus rows.
+     *
+     * @param  list<int>  $wingCampusIds
+     */
+    public function scopeVisibleInWings(Builder $query, array $wingCampusIds): Builder
+    {
+        $ids = array_values(array_unique(array_map('intval', $wingCampusIds)));
+        if ($ids === []) {
+            $ids = [-1];
+        }
+
+        return $query->where(function (Builder $sub) use ($ids): void {
+            $sub->whereIn('campus_id', $ids)
+                ->orWhere(function (Builder $legacy) use ($ids): void {
                     $legacy->whereNull('campus_id')
-                        ->where(function (Builder $fallback) use ($wingCampusId): void {
-                            $fallback->whereHas('issuer', static function (Builder $iq) use ($wingCampusId): void {
-                                $iq->where('campus_id', $wingCampusId)
+                        ->where(function (Builder $fallback) use ($ids): void {
+                            $fallback->whereHas('issuer', static function (Builder $iq) use ($ids): void {
+                                $iq->whereIn('campus_id', $ids)
                                     ->where('is_super_admin', false)
                                     ->where('role', '!=', UserRole::ADMIN_HEAD->value);
-                            })->orWhere(function (Builder $hq) use ($wingCampusId): void {
+                            })->orWhere(function (Builder $hq) use ($ids): void {
                                 $hq->whereDoesntHave('issuer', static function (Builder $iq): void {
                                     $iq->whereNotNull('campus_id')
                                         ->where('is_super_admin', false)
                                         ->where('role', '!=', UserRole::ADMIN_HEAD->value);
-                                })->whereHas('faculty', static fn (Builder $fq) => $fq->where('home_campus_id', $wingCampusId));
+                                })->whereHas('faculty', static fn (Builder $fq) => $fq->whereIn('home_campus_id', $ids));
                             });
                         });
                 });

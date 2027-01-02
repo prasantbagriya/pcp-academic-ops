@@ -105,7 +105,7 @@ final class StaffPenaltyController extends Controller
             return response()->json(['success' => false, 'message' => 'Invalid billing_month format. Use YYYY-MM (01–12).'], 422);
         }
         $billingMonth = $rawMonth;
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $cfg = $this->penaltyService->policyConfig($billingMonth);
 
         if (! Schema::hasTable('staff_penalty_entries')) {
@@ -125,13 +125,13 @@ final class StaffPenaltyController extends Controller
                 'staffNotice:id,reference_no,reply_status',
             ])
             ->where('billing_month', $billingMonth)
-            ->when($wingCampusId !== null, static function ($q) use ($wingCampusId): void {
-                $q->where(static function ($sub) use ($wingCampusId): void {
-                    $sub->where('campus_id', $wingCampusId)
-                        ->orWhereHas('building', fn ($bq) => $bq->where('campus_id', $wingCampusId))
-                        ->orWhereHas('recipient', fn ($rq) => $rq->where('campus_id', $wingCampusId)
-                            ->orWhereHas('assignedBuilding', fn ($bq) => $bq->where('campus_id', $wingCampusId))
-                            ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('campus_id', $wingCampusId)));
+            ->when($wingCampusIds !== null, static function ($q) use ($wingCampusIds): void {
+                $q->where(static function ($sub) use ($wingCampusIds): void {
+                    $sub->whereIn('campus_id', $wingCampusIds)
+                        ->orWhereHas('building', fn ($bq) => $bq->whereIn('campus_id', $wingCampusIds))
+                        ->orWhereHas('recipient', fn ($rq) => $rq->whereIn('campus_id', $wingCampusIds)
+                            ->orWhereHas('assignedBuilding', fn ($bq) => $bq->whereIn('campus_id', $wingCampusIds))
+                            ->orWhereHas('assignedBuildings', fn ($bq) => $bq->whereIn('campus_id', $wingCampusIds)));
                 });
             })
             ->orderByDesc('entry_date')
@@ -168,11 +168,11 @@ final class StaffPenaltyController extends Controller
             ? StaffPenaltyMonthlyLedger::query()
                 ->with(['recipient:id,name,role,campus_id', 'recipient.campus:id,code'])
                 ->where('billing_month', $billingMonth)
-                ->when($wingCampusId !== null, static function ($q) use ($wingCampusId): void {
-                    $q->whereHas('recipient', static function ($uq) use ($wingCampusId): void {
-                        $uq->where('campus_id', $wingCampusId)
-                            ->orWhereHas('assignedBuilding', fn ($bq) => $bq->where('campus_id', $wingCampusId))
-                            ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('campus_id', $wingCampusId));
+                ->when($wingCampusIds !== null, static function ($q) use ($wingCampusIds): void {
+                    $q->whereHas('recipient', static function ($uq) use ($wingCampusIds): void {
+                        $uq->whereIn('campus_id', $wingCampusIds)
+                            ->orWhereHas('assignedBuilding', fn ($bq) => $bq->whereIn('campus_id', $wingCampusIds))
+                            ->orWhereHas('assignedBuildings', fn ($bq) => $bq->whereIn('campus_id', $wingCampusIds));
                     });
                 })
                 ->orderBy('recipient_role')
@@ -230,9 +230,9 @@ final class StaffPenaltyController extends Controller
             return response()->json(['success' => false, 'message' => 'Staff fault points apply only to Floor Incharge, Building Incharge, OCS Scheduler, or Q & A Manager accounts.'], 422);
         }
 
-        $wingCampusId = $actor->wingRestrictedCampusId();
-        if (! StaffPenaltyLedgerService::isStaffAllowedInWing($recipient, $wingCampusId)) {
-            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can log staff faults only inside their assigned wing.'], 403);
+        $wingCampusIds = $actor->wingRestrictedCampusIds();
+        if (! StaffPenaltyLedgerService::isStaffAllowedInWing($recipient, $wingCampusIds)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can log staff faults only inside their assigned wing(s).'], 403);
         }
 
         $rule = ! empty($data['staff_penalty_rule_id'])
@@ -266,12 +266,12 @@ final class StaffPenaltyController extends Controller
         if (! StaffPenaltyLedgerService::canManage($actor)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
-        $wingCampusId = $actor->wingRestrictedCampusId();
+        $wingCampusIds = $actor->wingRestrictedCampusIds();
         $entry->loadMissing(['recipient.assignedBuilding', 'recipient.assignedBuildings', 'building']);
-        $allowedInWing = $wingCampusId === null
-            || (int) ($entry->campus_id ?? 0) === $wingCampusId
-            || (int) ($entry->building?->campus_id ?? 0) === $wingCampusId
-            || ($entry->recipient !== null && StaffPenaltyLedgerService::isStaffAllowedInWing($entry->recipient, $wingCampusId));
+        $allowedInWing = $wingCampusIds === null
+            || in_array((int) ($entry->campus_id ?? 0), $wingCampusIds, true)
+            || in_array((int) ($entry->building?->campus_id ?? 0), $wingCampusIds, true)
+            || ($entry->recipient !== null && StaffPenaltyLedgerService::isStaffAllowedInWing($entry->recipient, $wingCampusIds));
         if (! $allowedInWing) {
             return response()->json(['success' => false, 'message' => 'Forbidden: entry belongs to another wing.'], 403);
         }
@@ -351,7 +351,7 @@ final class StaffPenaltyController extends Controller
             $results = $this->penaltyService->generateMonthlyLedgers(
                 billingMonth: (string) $data['billing_month'],
                 actor: $actor,
-                campusId: $actor->wingRestrictedCampusId(),
+                campusId: $actor->wingRestrictedCampusIds(),
             );
         } catch (\InvalidArgumentException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
@@ -391,8 +391,8 @@ final class StaffPenaltyController extends Controller
         }
 
         $user->loadMissing(['assignedBuilding', 'assignedBuildings']);
-        $wingCampusId = $actor->wingRestrictedCampusId();
-        if (! $isSelf && ! StaffPenaltyLedgerService::isStaffAllowedInWing($user, $wingCampusId)) {
+        $wingCampusIds = $actor->wingRestrictedCampusIds();
+        if (! $isSelf && ! StaffPenaltyLedgerService::isStaffAllowedInWing($user, $wingCampusIds)) {
             abort(403, 'Forbidden: staff member belongs to another wing.');
         }
 
@@ -428,12 +428,17 @@ final class StaffPenaltyController extends Controller
         }
 
         $cfg = $this->penaltyService->policyConfig($rawMonth);
-        $wingCampusId = $actor->wingRestrictedCampusId();
+        $wingCampusIds = $actor->wingRestrictedCampusIds();
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
-            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can view only their assigned wing.'], 403);
+        if ($wingCampusIds !== null && $requestedCampusId !== null && $requestedCampusId > 0 && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can view only their assigned wing(s).'], 403);
         }
-        $effectiveCampusId = $wingCampusId ?? ($requestedCampusId !== null && $requestedCampusId > 0 ? $requestedCampusId : null);
+        $effectiveCampusId = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? $requestedCampusId
+            : ($wingCampusIds !== null && count($wingCampusIds) === 1 ? $wingCampusIds[0] : null);
+        $effectiveCampusIds = ($requestedCampusId !== null && $requestedCampusId > 0)
+            ? [$requestedCampusId]
+            : $wingCampusIds;
         $caStatusFilter = strtoupper(trim((string) $request->query('ca_status', 'ALL')));
 
         if (! Schema::hasTable('staff_penalty_monthly_ledgers')) {
@@ -465,11 +470,11 @@ final class StaffPenaltyController extends Controller
                 'caReviewedBy:id,name',
             ])
             ->where('billing_month', $rawMonth)
-            ->when($effectiveCampusId !== null, static function ($q) use ($effectiveCampusId): void {
-                $q->whereHas('recipient', static function ($uq) use ($effectiveCampusId): void {
-                    $uq->where('campus_id', $effectiveCampusId)
-                        ->orWhereHas('assignedBuilding', fn ($bq) => $bq->where('campus_id', $effectiveCampusId))
-                        ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('campus_id', $effectiveCampusId));
+            ->when($effectiveCampusIds !== null, static function ($q) use ($effectiveCampusIds): void {
+                $q->whereHas('recipient', static function ($uq) use ($effectiveCampusIds): void {
+                    $uq->whereIn('campus_id', $effectiveCampusIds)
+                        ->orWhereHas('assignedBuilding', fn ($bq) => $bq->whereIn('campus_id', $effectiveCampusIds))
+                        ->orWhereHas('assignedBuildings', fn ($bq) => $bq->whereIn('campus_id', $effectiveCampusIds));
                 });
             })
             ->orderBy('recipient_role')

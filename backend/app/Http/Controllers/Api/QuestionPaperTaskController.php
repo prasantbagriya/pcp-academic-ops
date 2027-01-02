@@ -32,12 +32,17 @@ final class QuestionPaperTaskController extends Controller
 
         $user = $request->user()->loadMissing('faculty');
         $isManager = QuestionPaperTaskService::canAssignOrManage($user) || QuestionPaperTaskService::canApproveAndFinalize($user);
-        $wingCampusId = $user->wingRestrictedCampusId();
+        $wingCampusIds = $user->wingRestrictedCampusIds();
         $requestedFacultyId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
         $requestedCampusId = $request->filled('campus_id') && (int) $request->query('campus_id') > 0
             ? (int) $request->query('campus_id')
             : null;
-        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        if ($isManager && $wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: wing outside your assigned access.'], 403);
+        }
+        $effectiveCampusIds = $requestedCampusId !== null
+            ? [$requestedCampusId]
+            : $wingCampusIds;
         $statusFilter = strtoupper(trim((string) ($request->query('qa_status') ?? $request->query('status') ?? 'ALL')));
         $examTypeFilter = trim((string) $request->query('exam_type', ''));
         $searchFilter = strtolower(trim((string) $request->query('search', '')));
@@ -50,9 +55,9 @@ final class QuestionPaperTaskController extends Controller
                 return response()->json(['success' => false, 'message' => 'Forbidden: you can view only your own question paper tasks.'], 403);
             }
             $requestedFacultyId = (int) $user->faculty->id;
-        } elseif ($requestedFacultyId !== null && $wingCampusId !== null) {
+        } elseif ($requestedFacultyId !== null && $wingCampusIds !== null) {
             $fac = Faculty::query()->find($requestedFacultyId);
-            if ($fac === null || ! $fac->isVisibleInCampus($wingCampusId)) {
+            if ($fac === null || ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $fac->isVisibleInCampus($cid))) {
                 return response()->json(['success' => false, 'message' => 'Forbidden: faculty outside your assigned wing.'], 403);
             }
         }
@@ -61,7 +66,7 @@ final class QuestionPaperTaskController extends Controller
         $query = QuestionPaperTask::query()
             ->with(QuestionPaperTaskService::defaultEagerLoads())
             ->when($requestedFacultyId !== null, fn ($q) => $q->where('faculty_id', $requestedFacultyId))
-            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+            ->when($effectiveCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $effectiveCampusIds))
             ->when($examTypeFilter !== '' && strtoupper($examTypeFilter) !== 'ALL', fn ($q) => $q->where('exam_type', $examTypeFilter))
             ->when(! $includeCancelled, fn ($q) => $q->where('status', '!=', 'CANCELLED'))
             ->orderByRaw("CASE WHEN status IN ('SUBMITTED_ON_TIME', 'SUBMITTED_LATE') THEN 0 WHEN status = 'CHANGES_REQUESTED' THEN 1 WHEN status = 'ASSIGNED' THEN 2 WHEN status = 'VERIFIED' THEN 3 ELSE 4 END")
@@ -151,12 +156,19 @@ final class QuestionPaperTaskController extends Controller
         ]);
 
         $faculty = Faculty::query()->with('user')->findOrFail((int) $data['faculty_id']);
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if ($wingCampusIds !== null && ! collect($wingCampusIds)->contains(fn (int $cid): bool => $cid > 0 && $faculty->isVisibleInCampus($cid))) {
             return response()->json(['success' => false, 'message' => 'Forbidden: cannot assign question papers outside your assigned wing.'], 403);
         }
 
-        $campusId = $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : $faculty->home_campus_id);
+        $requestedCampusId = isset($data['campus_id']) && (int) $data['campus_id'] > 0 ? (int) $data['campus_id'] : null;
+        if ($wingCampusIds !== null && $requestedCampusId !== null && ! in_array($requestedCampusId, $wingCampusIds, true)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: cannot assign question papers outside your assigned wing.'], 403);
+        }
+        $campusId = $requestedCampusId
+            ?? ($wingCampusIds !== null && $faculty->home_campus_id !== null && in_array((int) $faculty->home_campus_id, $wingCampusIds, true)
+                ? (int) $faculty->home_campus_id
+                : ($wingCampusIds !== null ? $wingCampusIds[0] : $faculty->home_campus_id));
 
         try {
             $dueIst = Carbon::parse($data['due_at'], QuestionPaperTaskService::TZ)->setTimezone(QuestionPaperTaskService::TZ);
@@ -241,8 +253,8 @@ final class QuestionPaperTaskController extends Controller
         if (! QuestionPaperTaskService::canAssignOrManage($user)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if (! $user->hasWingAccess($task->campus_id !== null ? (int) $task->campus_id : null)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: task outside your assigned wing.'], 403);
         }
 
@@ -258,8 +270,13 @@ final class QuestionPaperTaskController extends Controller
         ]);
 
         $updates = [];
-        if ($wingCampusId === null && array_key_exists('campus_id', $data) && $data['campus_id'] !== null) {
-            $updates['campus_id'] = (int) $data['campus_id'];
+        if (array_key_exists('campus_id', $data) && $data['campus_id'] !== null) {
+            if ($wingCampusIds !== null && ! in_array((int) $data['campus_id'], $wingCampusIds, true)) {
+                return response()->json(['success' => false, 'message' => 'Forbidden: target wing outside your assigned access.'], 403);
+            }
+            if ($wingCampusIds === null || count($wingCampusIds) > 1) {
+                $updates['campus_id'] = (int) $data['campus_id'];
+            }
         }
         foreach (['title', 'exam_type', 'batch_label', 'subject', 'instructions'] as $f) {
             if (array_key_exists($f, $data)) {
@@ -328,9 +345,8 @@ final class QuestionPaperTaskController extends Controller
         $user = $request->user()->loadMissing('faculty');
         $isOwner = $user->faculty !== null && (int) $user->faculty->id === (int) $task->faculty_id;
         $isManager = QuestionPaperTaskService::canAssignOrManage($user);
-        $wingCampusId = $user->wingRestrictedCampusId();
 
-        if (! $isOwner && (! $isManager || ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId))) {
+        if (! $isOwner && (! $isManager || ! $user->hasWingAccess($task->campus_id !== null ? (int) $task->campus_id : null))) {
             return response()->json(['success' => false, 'message' => 'Forbidden: only the assigned teacher or authorized admin can submit this paper.'], 403);
         }
 
@@ -482,8 +498,7 @@ final class QuestionPaperTaskController extends Controller
                 'message' => 'Forbidden: only Q & A Manager (or Academic Head / Super Admin with Q & A approval permission) can approve and finalize a question paper.',
             ], 403);
         }
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+        if (! $user->hasWingAccess($task->campus_id !== null ? (int) $task->campus_id : null)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: task outside your assigned wing.'], 403);
         }
         if (! in_array($task->status, ['SUBMITTED_ON_TIME', 'SUBMITTED_LATE', 'VERIFIED'], true)) {
@@ -607,8 +622,7 @@ final class QuestionPaperTaskController extends Controller
                 'message' => 'Forbidden: only Q & A Manager (or Academic Head / Super Admin with Q & A approval permission) can return a submitted paper for revision.',
             ], 403);
         }
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+        if (! $user->hasWingAccess($task->campus_id !== null ? (int) $task->campus_id : null)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: task outside your assigned wing.'], 403);
         }
         if ($task->status === 'VERIFIED') {
@@ -731,8 +745,8 @@ final class QuestionPaperTaskController extends Controller
         if (! QuestionPaperTaskService::canLogCorrections($user)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+        $wingCampusIds = $user->wingRestrictedCampusIds();
+        if (! $user->hasWingAccess($task->campus_id !== null ? (int) $task->campus_id : null)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: task outside your assigned wing.'], 403);
         }
 
@@ -755,8 +769,8 @@ final class QuestionPaperTaskController extends Controller
         }
         if (! empty($data['linked_notice_id'])) {
             $noticeQuery = TeacherNotice::query()->whereKey((int) $data['linked_notice_id']);
-            if ($wingCampusId !== null) {
-                $noticeQuery->visibleInWing($wingCampusId);
+            if ($wingCampusIds !== null) {
+                $noticeQuery->visibleInWings($wingCampusIds);
             }
             $notice = $noticeQuery->first();
             if ($notice !== null && (int) $notice->faculty_id === (int) $task->faculty_id) {
@@ -778,8 +792,7 @@ final class QuestionPaperTaskController extends Controller
         if (! QuestionPaperTaskService::canAssignOrManage($user)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+        if (! $user->hasWingAccess($task->campus_id !== null ? (int) $task->campus_id : null)) {
             return response()->json(['success' => false, 'message' => 'Forbidden: task outside your assigned wing.'], 403);
         }
         $cancelBlocked = \Illuminate\Support\Facades\DB::transaction(function () use ($task, $user): bool {

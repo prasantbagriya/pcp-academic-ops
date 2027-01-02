@@ -228,15 +228,25 @@ export default function UsersAccessControlPage() {
     setFormIsSuperAdmin(u.is_super_admin);
     setUseRoleDefaults(!u.custom_permissions_active);
     setSelectedPerms(u.resolved_permissions || []);
-    const effMode = u.faculty?.visibility_mode || u.visibility_mode;
-    const effIds =
-      (u.faculty?.visible_campus_ids && u.faculty.visible_campus_ids.length > 0
+    const isTeacherRole = u.role === "TEACHER";
+    const effMode = isTeacherRole
+      ? u.faculty?.visibility_mode || u.visibility_mode
+      : u.visibility_mode || u.faculty?.visibility_mode;
+    const effIds = isTeacherRole
+      ? u.faculty?.visible_campus_ids && u.faculty.visible_campus_ids.length > 0
         ? u.faculty.visible_campus_ids
         : u.visible_campus_ids && u.visible_campus_ids.length > 0
           ? u.visible_campus_ids
           : u.campus
             ? [u.campus.id]
-            : []);
+            : []
+      : u.visible_campus_ids && u.visible_campus_ids.length > 0
+        ? u.visible_campus_ids
+        : u.faculty?.visible_campus_ids && u.faculty.visible_campus_ids.length > 0
+          ? u.faculty.visible_campus_ids
+          : u.campus
+            ? [u.campus.id]
+            : [];
     setFormFacVisibilityMode(effMode === "GLOBAL" ? "GLOBAL" : "WING_SCOPED");
     setFormFacVisibleCampusIds(effIds);
     setFormErr(null);
@@ -719,15 +729,20 @@ export default function UsersAccessControlPage() {
                           u.role === "SCHEDULER" ||
                           u.role === "QA_MANAGER") && (
                           <div className="text-[10px] font-sans font-semibold mt-0.5">
-                            {(u.faculty?.visibility_mode || u.visibility_mode) === "WING_SCOPED" ? (
+                            {(u.role === "TEACHER"
+                              ? u.faculty?.visibility_mode || u.visibility_mode
+                              : u.visibility_mode || u.faculty?.visibility_mode) === "WING_SCOPED" ? (
                               <span className="px-1.5 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
                                 Wing:{" "}
-                                {(
-                                  (u.faculty?.visible_campus_ids?.length
+                                {(u.role === "TEACHER"
+                                  ? u.faculty?.visible_campus_ids?.length
                                     ? u.faculty.visible_campus_ids
-                                    : u.visible_campus_ids) || []
+                                    : u.visible_campus_ids
+                                  : u.visible_campus_ids?.length
+                                    ? u.visible_campus_ids
+                                    : u.faculty?.visible_campus_ids || []
                                 )
-                                  .map((cid) => payload?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
+                                  ?.map((cid) => payload?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
                                   .join(", ") || u.campus?.code || "Scoped"}
                               </span>
                             ) : (
@@ -967,7 +982,10 @@ export default function UsersAccessControlPage() {
                   }}
                   className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-lg bg-white"
                 >
-                  {!user?.wing_restricted_campus_id && <option value="">All / Global</option>}
+                  {!user?.wing_restricted_campus_id &&
+                    !(user?.wing_restricted_campus_ids && user.wing_restricted_campus_ids.length > 0) && (
+                      <option value="">All / Global</option>
+                    )}
                   {(payload?.campuses || []).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.code} — {c.name}
@@ -1316,7 +1334,13 @@ export default function UsersAccessControlPage() {
                   </div>
 
                   {formFacVisibilityMode === "WING_SCOPED" && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
+                    <div className="space-y-1.5 pt-1">
+                      <p className="text-[10px] text-slate-600">
+                        {formRole !== "TEACHER" && !formCampusId
+                          ? "Home Campus 'All / Global' with Particular Wing(s) checked grants access to ALL checked wings below (the first checked wing is saved as primary)."
+                          : "User will see and manage data for ALL checked wings below."}
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       {(payload?.campuses || []).map((c) => {
                         const checked = formFacVisibleCampusIds.includes(c.id);
                         return (
@@ -1343,6 +1367,7 @@ export default function UsersAccessControlPage() {
                           </label>
                         );
                       })}
+                      </div>
                     </div>
                   )}
                 </div>
