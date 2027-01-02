@@ -23,6 +23,10 @@ const DspPlanDrawer = dynamic(
   () => import("@/components/DspPlanDrawer").then((m) => m.DspPlanDrawer),
   { ssr: false }
 );
+const SlotFormDrawer = dynamic(
+  () => import("@/components/SlotFormDrawer").then((m) => m.SlotFormDrawer),
+  { ssr: false }
+);
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import {
@@ -31,6 +35,7 @@ import {
 } from "@/components/PromptConfirmDialog";
 import { SideDrawer } from "@/components/SideDrawer";
 import { StaffPenaltyPanel } from "@/components/StaffPenaltyPanel";
+import { SubstituteConflictCard } from "@/components/SubstituteConflictCard";
 import { TeacherLeaveFormDrawer } from "@/components/TeacherLeaveFormDrawer";
 import {
   SessionHistoryStrip,
@@ -38,11 +43,15 @@ import {
   type TopicProgressLectureInput,
 } from "@/components/TopicProgressList";
 import { ApiError, apiRequest, downloadClNoticePdf } from "@/lib/api";
+import { fetchConflictSlotTarget, type ConflictTargetRef } from "@/lib/clashTarget";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
+  ClashDetails,
+  DprTaskItem,
   LeaveScopeType,
+  OcsSlotItem,
   PenaltyEntryItem,
   StaffCoverageOverrideItem,
   UncoveredStaffLeaveItem,
@@ -310,6 +319,8 @@ export default function GovernancePage() {
   const canAccessLeaves = user
     ? userHasPermission(user, "ocs_scheduler", "building_incharge", "user_access_management", "reports_all_faculty")
     : false;
+  const canUseOcsScheduler = user ? userHasPermission(user, "ocs_scheduler") : false;
+  const canManageDpr = user ? userHasPermission(user, "faculty_dpr") : false;
 
   const [tab, setTab] = useState<GovTab>("dsp");
   const [dspView, setDspView] = useState<DspView>("batches");
@@ -386,6 +397,18 @@ export default function GovernancePage() {
   const [uncoveredStaffLeaves, setUncoveredStaffLeaves] = useState<UncoveredStaffLeaveItem[]>([]);
   const [uncoveredTeacherSlots, setUncoveredTeacherSlots] = useState<UncoveredTeacherSlotItem[]>([]);
   const [coveredTeacherSlots, setCoveredTeacherSlots] = useState<UncoveredTeacherSlotItem[]>([]);
+  const [slotSubBusyId, setSlotSubBusyId] = useState<number | null>(null);
+  const [slotSubConflict, setSlotSubConflict] = useState<{
+    slotId: number;
+    substituteId: number;
+    message: string;
+    clash: ClashDetails | null;
+  } | null>(null);
+  const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
+  const [editingSlotForDrawer, setEditingSlotForDrawer] = useState<OcsSlotItem | null>(null);
+  const [editingDprTaskForDrawer, setEditingDprTaskForDrawer] = useState<DprTaskItem | null>(null);
+  const [editingDateOverride, setEditingDateOverride] = useState<string | null>(null);
+  const [loadingClashKey, setLoadingClashKey] = useState<string | null>(null);
   const [staffOverrides, setStaffOverrides] = useState<StaffCoverageOverrideItem[]>([]);
   const [staffUsers, setStaffUsers] = useState<StaffUserOption[]>([]);
   const [staffReplMap, setStaffReplMap] = useState<Record<number, number>>({});
@@ -888,33 +911,61 @@ export default function GovernancePage() {
     await submitLeaveStatus(leaveId, status, null);
   }
 
-  async function handleAssignSlotSubstitute(slot: UncoveredTeacherSlotItem, substituteIdOverride?: number | null, allowClash = false) {
+  async function handleAssignSlotSubstitute(slot: UncoveredTeacherSlotItem, substituteIdOverride?: number | null) {
     const chosenId = substituteIdOverride !== undefined ? substituteIdOverride : (slotSubMap[slot.slot_id] ?? null);
     if (chosenId === 0) {
       setBanner({ type: "err", text: "Select a substitute teacher first." });
       return;
     }
     setBanner(null);
+    setSlotSubBusyId(slot.slot_id);
     try {
       const res = await apiRequest<{ message?: string }>(`/ocs/slots/${slot.slot_id}/assign-substitute`, {
         method: "POST",
-        body: JSON.stringify({ substitute_faculty_id: chosenId, allow_clash: allowClash }),
+        body: JSON.stringify({ substitute_faculty_id: chosenId }),
       });
+      setSlotSubConflict((prev) => (prev?.slotId === slot.slot_id ? null : prev));
       setBanner({ type: "ok", text: res.message || "Substitute assignment updated." });
       await loadActiveTab();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && !allowClash) {
-        setPromptDialog({
-          mode: "confirm",
-          title: "Schedule Clash Detected",
-          message: `${err.message}\n\nAssign anyway and log clash?`,
-          confirmLabel: "Assign Anyway",
-          tone: "warning",
-          onConfirm: () => handleAssignSlotSubstitute(slot, chosenId, true),
+      if (err instanceof ApiError && err.status === 409 && chosenId) {
+        const clashData = (err.data as { data?: ClashDetails } | null)?.data ?? null;
+        setSlotSubConflict({
+          slotId: slot.slot_id,
+          substituteId: chosenId,
+          message: err.message,
+          clash: clashData,
         });
         return;
       }
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to assign substitute." });
+    } finally {
+      setSlotSubBusyId(null);
+    }
+  }
+
+  async function openConflictSlotForAdjust(ref: ConflictTargetRef, key: string) {
+    if (loadingClashKey) return;
+    setLoadingClashKey(key);
+    setBanner(null);
+    try {
+      const target = await fetchConflictSlotTarget(ref);
+      setEditingDateOverride(target.scheduleDate || null);
+      if (target.kind === "ocs") {
+        setEditingDprTaskForDrawer(null);
+        setEditingSlotForDrawer(target.slot);
+      } else {
+        setEditingSlotForDrawer(null);
+        setEditingDprTaskForDrawer(target.task);
+      }
+      setSlotDrawerOpen(true);
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not load conflicting slot details.",
+      });
+    } finally {
+      setLoadingClashKey(null);
     }
   }
 
@@ -2605,54 +2656,79 @@ export default function GovernancePage() {
                   </span>
                 </div>
                 <div className="divide-y divide-slate-100">
-                  {uncoveredTeacherSlots.map((slot) => (
+                  {uncoveredTeacherSlots.map((slot) => {
+                    const rowConflict =
+                      slotSubConflict && slotSubConflict.slotId === slot.slot_id ? slotSubConflict : null;
+                    return (
                     <div
                       key={`uncov-slot-${slot.slot_id}`}
-                      className="p-3 bg-rose-50/40 flex flex-wrap items-center justify-between gap-2"
+                      className="p-3 bg-rose-50/40 space-y-2"
                     >
-                      <div>
-                        <div className="font-semibold text-[#010440]">
-                          <span className="font-mono">{slot.time_key}</span> · {slot.faculty_code} —{" "}
-                          {slot.faculty_name}{" "}
-                          <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-bold">
-                            ON LEAVE ({slot.leave_type})
-                          </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-[#010440]">
+                            <span className="font-mono">{slot.time_key}</span> · {slot.faculty_code} —{" "}
+                            {slot.faculty_name}{" "}
+                            <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-bold">
+                              ON LEAVE ({slot.leave_type})
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-700 mt-0.5">
+                            {slot.campus_code} · {slot.building_code || "Bldg"} · Room {slot.room_no} ·{" "}
+                            {slot.batch_display}
+                            {slot.subject ? ` · ${slot.subject}` : ""}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-700 mt-0.5">
-                          {slot.campus_code} · {slot.building_code || "Bldg"} · Room {slot.room_no} ·{" "}
-                          {slot.batch_display}
-                          {slot.subject ? ` · ${slot.subject}` : ""}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Select substitute for ${slot.faculty_code} ${slot.time_key}`}
+                            value={slotSubMap[slot.slot_id] || 0}
+                            onChange={(e) => {
+                              const nextId = Number(e.target.value);
+                              setSlotSubMap((prev) => ({ ...prev, [slot.slot_id]: nextId }));
+                              if (slotSubConflict?.slotId === slot.slot_id) {
+                                setSlotSubConflict(null);
+                              }
+                            }}
+                            className="px-2 py-1 border border-slate-200 rounded-lg bg-white min-w-[190px]"
+                          >
+                            <option value={0}>Select substitute teacher...</option>
+                            {(meta?.faculty || [])
+                              .filter((f) => f.id !== slot.faculty_id)
+                              .map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.faculty_code} — {f.name}
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={slotSubBusyId === slot.slot_id}
+                            onClick={() => void handleAssignSlotSubstitute(slot)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+                          >
+                            <UserCheck className="w-3.5 h-3.5" />
+                            {slotSubBusyId === slot.slot_id ? "Saving..." : "Assign Sub"}
+                          </button>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          aria-label={`Select substitute for ${slot.faculty_code} ${slot.time_key}`}
-                          value={slotSubMap[slot.slot_id] || 0}
-                          onChange={(e) =>
-                            setSlotSubMap((prev) => ({ ...prev, [slot.slot_id]: Number(e.target.value) }))
-                          }
-                          className="px-2 py-1 border border-slate-200 rounded-lg bg-white min-w-[190px]"
-                        >
-                          <option value={0}>Select substitute teacher...</option>
-                          {(meta?.faculty || [])
-                            .filter((f) => f.id !== slot.faculty_id)
-                            .map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.faculty_code} — {f.name}
-                              </option>
-                            ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => void handleAssignSlotSubstitute(slot)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold"
-                        >
-                          <UserCheck className="w-3.5 h-3.5" />
-                          Assign Sub
-                        </button>
-                      </div>
+                      {rowConflict && (
+                        <SubstituteConflictCard
+                          keyPrefix={`gov-subc-${slot.slot_id}`}
+                          message={rowConflict.message}
+                          clash={rowConflict.clash}
+                          canUseOcs={canUseOcsScheduler}
+                          canManageDpr={canManageDpr}
+                          loadingConflictKey={loadingClashKey}
+                          retrying={slotSubBusyId === slot.slot_id}
+                          onAdjustConflict={openConflictSlotForAdjust}
+                          onRetryAssign={() => void handleAssignSlotSubstitute(slot, rowConflict.substituteId)}
+                          onDismiss={() => setSlotSubConflict(null)}
+                        />
+                      )}
                     </div>
-                  ))}
+                  );
+                  })}
                   {coveredTeacherSlots.map((slot) => (
                     <div
                       key={`cov-slot-${slot.slot_id}`}
@@ -3434,6 +3510,28 @@ export default function GovernancePage() {
           }
         }}
       />
+      {slotDrawerOpen && (
+        <SlotFormDrawer
+          open={slotDrawerOpen}
+          onClose={() => {
+            setSlotDrawerOpen(false);
+            setEditingSlotForDrawer(null);
+            setEditingDprTaskForDrawer(null);
+            setEditingDateOverride(null);
+          }}
+          meta={meta}
+          scheduleDate={editingDateOverride || leaveDate}
+          user={user}
+          editingSlot={editingSlotForDrawer}
+          editingDprTask={editingDprTaskForDrawer}
+          hideGridNavigation
+          wingTimeSlots={meta?.wing_time_slots || []}
+          onSaved={async (msg) => {
+            setBanner({ type: "ok", text: msg });
+            await loadActiveTab();
+          }}
+        />
+      )}
       <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
     </AppShell>
   );

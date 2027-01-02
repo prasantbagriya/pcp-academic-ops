@@ -35,6 +35,7 @@ import {
   type PromptConfirmDialogConfig,
 } from "@/components/PromptConfirmDialog";
 import { SideDrawer } from "@/components/SideDrawer";
+import { SubstituteConflictCard } from "@/components/SubstituteConflictCard";
 const SlotFormDrawer = dynamic(
   () => import("@/components/SlotFormDrawer").then((m) => m.SlotFormDrawer),
   { ssr: false }
@@ -52,11 +53,14 @@ import {
   isSlotStartedIst,
   shiftDateYmd,
 } from "@/lib/dateIst";
+import { fetchConflictSlotTarget, type ConflictTargetRef } from "@/lib/clashTarget";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   AcademicCalendarDayItem,
   BootstrapData,
+  ClashDetails,
+  DprTaskItem,
   OcsDivision,
   OcsMatrixLeaveAlerts,
   OcsSlotItem,
@@ -362,6 +366,15 @@ export default function OcsMatrixPage() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState<OcsSlotItem | null>(null);
+  const [editingDprTask, setEditingDprTask] = useState<DprTaskItem | null>(null);
+  const [editingDateOverride, setEditingDateOverride] = useState<string | null>(null);
+  const [loadingClashKey, setLoadingClashKey] = useState<string | null>(null);
+  const [leaveSubConflict, setLeaveSubConflict] = useState<{
+    slotId: number;
+    substituteId: number;
+    message: string;
+    clash: ClashDetails | null;
+  } | null>(null);
   const [drawerPreset, setDrawerPreset] = useState<{
     divisionId?: number | null;
     campusId?: number | null;
@@ -635,8 +648,7 @@ export default function OcsMatrixPage() {
 
   async function handleQuickAssignSubstitute(
     slotId: number,
-    substituteId: number | null,
-    allowClash = false
+    substituteId: number | null
   ) {
     if (substituteId === 0) {
       setStatusBanner({ type: "err", text: "Select a substitute teacher first." });
@@ -648,20 +660,19 @@ export default function OcsMatrixPage() {
         method: "POST",
         body: JSON.stringify({
           substitute_faculty_id: substituteId,
-          allow_clash: allowClash,
         }),
       });
+      setLeaveSubConflict((prev) => (prev?.slotId === slotId ? null : prev));
       setStatusBanner({ type: "ok", text: res.message || "Substitute teacher assigned." });
       await loadMatrix();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && !allowClash) {
-        setPromptDialog({
-          mode: "confirm",
-          title: "Schedule Clash Detected",
-          message: `${err.message}\n\nAssign anyway and log clash?`,
-          confirmLabel: "Assign Anyway",
-          tone: "warning",
-          onConfirm: () => handleQuickAssignSubstitute(slotId, substituteId, true),
+      if (err instanceof ApiError && err.status === 409 && substituteId) {
+        const clashData = (err.data as { data?: ClashDetails } | null)?.data ?? null;
+        setLeaveSubConflict({
+          slotId,
+          substituteId,
+          message: err.message,
+          clash: clashData,
         });
         return;
       }
@@ -671,6 +682,31 @@ export default function OcsMatrixPage() {
       });
     } finally {
       setLeaveSubBusyId(null);
+    }
+  }
+
+  async function openConflictSlotForAdjust(ref: ConflictTargetRef, key: string) {
+    if (loadingClashKey) return;
+    setLoadingClashKey(key);
+    try {
+      const target = await fetchConflictSlotTarget(ref);
+      setEditingDateOverride(target.scheduleDate || null);
+      if (target.kind === "ocs") {
+        setEditingDprTask(null);
+        setEditingSlot(target.slot);
+      } else {
+        setEditingSlot(null);
+        setEditingDprTask(target.task);
+      }
+      setQuickDeleteSlot(null);
+      setDrawerOpen(true);
+    } catch (err) {
+      setStatusBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not load conflicting slot details.",
+      });
+    } finally {
+      setLoadingClashKey(null);
     }
   }
 
@@ -843,6 +879,8 @@ export default function OcsMatrixPage() {
     if (!matchedDiv || !meta) return;
 
     setEditingSlot(null);
+    setEditingDprTask(null);
+    setEditingDateOverride(null);
     setQuickDeleteSlot(null);
     setDrawerPreset({
       divisionId: matchedDiv.id,
@@ -858,6 +896,8 @@ export default function OcsMatrixPage() {
 
   function openEditDrawer(slot: OcsSlotItem) {
     setEditingSlot(slot);
+    setEditingDprTask(null);
+    setEditingDateOverride(null);
     setQuickDeleteSlot(null);
     setDrawerPreset({});
     setDrawerOpen(true);
@@ -1735,49 +1775,75 @@ export default function OcsMatrixPage() {
                         !uSlot.campus_id ||
                         f.visible_campus_ids.includes(uSlot.campus_id))
                   );
+                  const rowConflict =
+                    leaveSubConflict && leaveSubConflict.slotId === uSlot.slot_id
+                      ? leaveSubConflict
+                      : null;
                   return (
                     <div
                       key={`ocs-uncov-${uSlot.slot_id}`}
-                      className="px-4 py-2 bg-white/80 flex flex-wrap items-center justify-between gap-2"
+                      className="px-4 py-2 bg-white/80 space-y-2"
                     >
-                      <div className="text-[11px] text-[#010440]">
-                        <span className="font-mono font-bold">{uSlot.time_key}</span> ·{" "}
-                        <strong className="text-rose-800">
-                          {uSlot.faculty_code} ({uSlot.faculty_name})
-                        </strong>{" "}
-                        on <span className="font-semibold">{uSlot.leave_type}</span> ({uSlot.leave_scope}) ·{" "}
-                        {uSlot.campus_code} Room {uSlot.room_no} · {uSlot.batch_display}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] text-[#010440]">
+                          <span className="font-mono font-bold">{uSlot.time_key}</span> ·{" "}
+                          <strong className="text-rose-800">
+                            {uSlot.faculty_code} ({uSlot.faculty_name})
+                          </strong>{" "}
+                          on <span className="font-semibold">{uSlot.leave_type}</span> ({uSlot.leave_scope}) ·{" "}
+                          {uSlot.campus_code} Room {uSlot.room_no} · {uSlot.batch_display}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={leaveSubMap[uSlot.slot_id] || 0}
+                            onChange={(e) => {
+                              const nextId = Number(e.target.value);
+                              setLeaveSubMap((prev) => ({
+                                ...prev,
+                                [uSlot.slot_id]: nextId,
+                              }));
+                              if (leaveSubConflict?.slotId === uSlot.slot_id) {
+                                setLeaveSubConflict(null);
+                              }
+                            }}
+                            className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-[11px] min-w-[180px]"
+                          >
+                            <option value={0}>Select substitute teacher...</option>
+                            {eligibleSubs.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.faculty_code} — {f.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={leaveSubBusyId === uSlot.slot_id}
+                            onClick={() =>
+                              void handleQuickAssignSubstitute(uSlot.slot_id, leaveSubMap[uSlot.slot_id] || 0)
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold disabled:opacity-60"
+                          >
+                            <UserCheck className="w-3 h-3" />
+                            {leaveSubBusyId === uSlot.slot_id ? "Saving..." : "Assign Sub"}
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <select
-                          value={leaveSubMap[uSlot.slot_id] || 0}
-                          onChange={(e) =>
-                            setLeaveSubMap((prev) => ({
-                              ...prev,
-                              [uSlot.slot_id]: Number(e.target.value),
-                            }))
+                      {rowConflict && (
+                        <SubstituteConflictCard
+                          keyPrefix={`ocs-subc-${uSlot.slot_id}`}
+                          message={rowConflict.message}
+                          clash={rowConflict.clash}
+                          canUseOcs={userHasPermission(user, "ocs_scheduler")}
+                          canManageDpr={userHasPermission(user, "faculty_dpr")}
+                          loadingConflictKey={loadingClashKey}
+                          retrying={leaveSubBusyId === uSlot.slot_id}
+                          onAdjustConflict={openConflictSlotForAdjust}
+                          onRetryAssign={() =>
+                            void handleQuickAssignSubstitute(uSlot.slot_id, rowConflict.substituteId)
                           }
-                          className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-[11px] min-w-[180px]"
-                        >
-                          <option value={0}>Select substitute teacher...</option>
-                          {eligibleSubs.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.faculty_code} — {f.name}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          disabled={leaveSubBusyId === uSlot.slot_id}
-                          onClick={() =>
-                            void handleQuickAssignSubstitute(uSlot.slot_id, leaveSubMap[uSlot.slot_id] || 0)
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold disabled:opacity-60"
-                        >
-                          <UserCheck className="w-3 h-3" />
-                          {leaveSubBusyId === uSlot.slot_id ? "Saving..." : "Assign Sub"}
-                        </button>
-                      </div>
+                          onDismiss={() => setLeaveSubConflict(null)}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -2983,11 +3049,16 @@ export default function OcsMatrixPage() {
       {drawerOpen && (
         <SlotFormDrawer
           open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
+          onClose={() => {
+            setDrawerOpen(false);
+            setEditingDprTask(null);
+            setEditingDateOverride(null);
+          }}
           meta={meta}
-          scheduleDate={scheduleDate}
+          scheduleDate={editingDateOverride || scheduleDate}
           user={user}
           editingSlot={editingSlot}
+          editingDprTask={editingDprTask}
           presetDivisionId={drawerPreset.divisionId}
           presetCampusId={drawerPreset.campusId}
           presetBuildingId={drawerPreset.buildingId}

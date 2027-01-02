@@ -42,6 +42,7 @@ const QuestionPaperTaskDrawer = dynamic(
   { ssr: false }
 );
 import { SideDrawer } from "@/components/SideDrawer";
+import { SubstituteConflictCard } from "@/components/SubstituteConflictCard";
 import { TeacherLeaveFormDrawer } from "@/components/TeacherLeaveFormDrawer";
 const SlotFormDrawer = dynamic(
   () => import("@/components/SlotFormDrawer").then((m) => m.SlotFormDrawer),
@@ -65,6 +66,7 @@ import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   ActiveLeaveBanner,
   BootstrapData,
+  ClashDetails,
   DprTaskItem,
   FacultySummary,
   FullProfile,
@@ -250,6 +252,12 @@ export default function FacultyDprPage() {
   const upcomingReqRef = useRef(0);
   const [subTaskMap, setSubTaskMap] = useState<Record<number, number>>({});
   const [subBusyId, setSubBusyId] = useState<number | null>(null);
+  const [subConflict, setSubConflict] = useState<{
+    taskId: number;
+    substituteId: number;
+    message: string;
+    clash: ClashDetails | null;
+  } | null>(null);
   const [promptDialog, setPromptDialog] = useState<PromptConfirmDialogConfig | null>(null);
   const [applyLeaveOpen, setApplyLeaveOpen] = useState(false);
 
@@ -712,7 +720,7 @@ export default function FacultyDprPage() {
     }
   }
 
-  async function handleAssignDprSubstitute(taskId: number, substituteId: number | null, allowClash = false) {
+  async function handleAssignDprSubstitute(taskId: number, substituteId: number | null) {
     if (substituteId === 0) {
       setFormMsg("Select a substitute teacher first.");
       return;
@@ -724,20 +732,19 @@ export default function FacultyDprPage() {
         method: "POST",
         body: JSON.stringify({
           substitute_faculty_id: substituteId,
-          allow_clash: allowClash,
         }),
       });
+      setSubConflict((prev) => (prev?.taskId === taskId ? null : prev));
       setFormMsg(res.message || "Substitute updated.");
       await loadDpr();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && !allowClash) {
-        setPromptDialog({
-          mode: "confirm",
-          title: "Schedule Clash Detected",
-          message: `${err.message}\n\nAssign anyway and log clash?`,
-          confirmLabel: "Assign Anyway",
-          tone: "warning",
-          onConfirm: () => handleAssignDprSubstitute(taskId, substituteId, true),
+      if (err instanceof ApiError && err.status === 409 && substituteId) {
+        const clashData = (err.data as { data?: ClashDetails } | null)?.data ?? null;
+        setSubConflict({
+          taskId,
+          substituteId,
+          message: err.message,
+          clash: clashData,
         });
         return;
       }
@@ -1474,6 +1481,23 @@ export default function FacultyDprPage() {
                     </div>
                   );
                 })()}
+
+                {subConflict && (
+                  <SubstituteConflictCard
+                    keyPrefix={`fac-subc-${subConflict.taskId}`}
+                    message={subConflict.message}
+                    clash={subConflict.clash}
+                    canUseOcs={canUseOcsScheduler}
+                    canManageDpr={canManageDpr}
+                    loadingConflictKey={loadingClashKey}
+                    retrying={subBusyId === subConflict.taskId}
+                    onAdjustConflict={openConflictSlotForAdjust}
+                    onRetryAssign={() =>
+                      void handleAssignDprSubstitute(subConflict.taskId, subConflict.substituteId)
+                    }
+                    onDismiss={() => setSubConflict(null)}
+                  />
+                )}
               </div>
 
               {/* Teacher End-of-Day Report & Overall Remark */}

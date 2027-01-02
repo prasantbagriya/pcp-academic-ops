@@ -1796,11 +1796,16 @@ final class OcsMatrixController extends Controller
             allowClash: (bool) ($data['allow_clash'] ?? false),
         );
 
+        $responseData = $res['data'] ?? null;
+        if (($res['code'] ?? null) === 'SUBSTITUTE_CLASH' && is_array($responseData)) {
+            $responseData = $this->redactClashForWing($responseData, $request->user()->wingRestrictedCampusIds());
+        }
+
         return response()->json([
             'success' => $res['ok'],
             'code' => $res['code'] ?? null,
             'message' => $res['message'],
-            'data' => $res['data'] ?? null,
+            'data' => $responseData,
         ], $res['status']);
     }
 
