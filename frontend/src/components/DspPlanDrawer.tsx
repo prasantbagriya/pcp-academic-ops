@@ -1139,7 +1139,7 @@ export function DspPlanDrawer({
                 <div className="font-semibold truncate">
                   {title} — {batchDisplay} · {subject}
                 </div>
-                <div className="text-slate-600 tabular-nums text-[10.5px]">
+                <div className="text-slate-600 tabular-nums text-[11px]">
                   {selectedCampus?.code || "Wing"} · Teacher:{" "}
                   {selectedTeacher
                     ? `${selectedTeacher.faculty_code} (${selectedTeacher.name})`
@@ -1174,21 +1174,21 @@ export function DspPlanDrawer({
               return (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums">
                   <div className="p-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[9px] font-bold uppercase text-slate-600">Total Lectures</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-600">Total Lectures</div>
                     <div className="font-bold text-sm text-[#010440]">{rows.length}</div>
                   </div>
                   <div className="p-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[9px] font-bold uppercase text-slate-600">Classes Allotted</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-600">Classes Allotted</div>
                     <div className="font-bold text-sm text-[#010440]">{totalClasses} cls</div>
                   </div>
                   <div className="p-2 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/30">
-                    <div className="text-[9px] font-bold uppercase text-[#3B4FBF]">Total Defined Time</div>
+                    <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Total Defined Time</div>
                     <div className="font-bold text-sm text-[#3B4FBF]">
                       {totalMinutes}m ({(totalMinutes / 60).toFixed(1)}h)
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-[#99A637]/15 border border-[#99A637]/50">
-                    <div className="text-[9px] font-bold uppercase text-[#495113]">Est. Duration</div>
+                    <div className="text-[10px] font-bold uppercase text-[#495113]">Est. Duration</div>
                     <div className="font-bold text-sm text-[#495113]">
                       {estWeeks ? `~${estWeeks} wk (${weeklyRate}/wk)` : `${autoMin}m / cls`}
                     </div>
@@ -1392,7 +1392,7 @@ export function DspPlanDrawer({
                                   )
                                 )
                               }
-                              className="text-[9px] font-semibold text-[#3B4FBF] hover:underline"
+                              className="text-[10px] font-semibold text-[#3B4FBF] hover:underline"
                             >
                               {row.minutes_manual ? "Auto" : "Custom"}
                             </button>

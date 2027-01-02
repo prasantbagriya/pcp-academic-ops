@@ -384,13 +384,13 @@ export default function AnalyticsPage() {
             <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] text-slate-700 font-medium text-[11px]">
                 <tr>
-                  <th className="px-3 py-2 whitespace-nowrap">Campus</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Tasks</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Offline</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Video Rec</th>
-                  <th className="px-3 py-2 w-48 whitespace-nowrap">Credit Hours</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Clashes</th>
+                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Campus</th>
+                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Tasks</th>
+                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Offline</th>
+                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Video Rec</th>
+                  <th scope="col" className="px-3 py-2 w-48 whitespace-nowrap">Credit Hours</th>
+                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Clashes</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/50">
@@ -464,13 +464,13 @@ export default function AnalyticsPage() {
               <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] text-slate-700 text-[11px] font-medium">
                   <tr>
-                    <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                    <th className="px-3 py-2 whitespace-nowrap">EMP</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Location</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Task Type</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Time</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Clash</th>
-                    <th className="px-3 py-2">Reason</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">EMP</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Location</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Task Type</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Time</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Clash</th>
+                    <th scope="col" className="px-3 py-2">Reason</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/45">

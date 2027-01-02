@@ -652,13 +652,13 @@ export default function UsersAccessControlPage() {
               <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                   <tr>
-                    <th className="px-2.5 py-2 whitespace-nowrap">Name &amp; Code</th>
-                    <th className="px-2.5 py-2 whitespace-nowrap">Email / Mobile</th>
-                    <th className="px-2.5 py-2 whitespace-nowrap">Role</th>
-                    <th className="px-2.5 py-2 whitespace-nowrap">Campus</th>
-                    <th className="px-2.5 py-2 whitespace-nowrap">Access Scope</th>
-                    <th className="px-2.5 py-2 whitespace-nowrap">Status</th>
-                    <th className="px-2.5 py-2 whitespace-nowrap">Actions</th>
+                    <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Name &amp; Code</th>
+                    <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Email / Mobile</th>
+                    <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Role</th>
+                    <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Campus</th>
+                    <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Access Scope</th>
+                    <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Status</th>
+                    <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1186,7 +1186,7 @@ export default function UsersAccessControlPage() {
                                 </span>
                               </span>
                               <span
-                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
                                   r.room_type === "DOUBT_HALL"
                                     ? "bg-amber-100 text-amber-900 border border-amber-300"
                                     : "bg-slate-100 text-slate-700"

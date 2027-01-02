@@ -638,15 +638,19 @@ export function AppShell({
       if (canQuickJump && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
-      } else if (e.key === "Escape") {
-        setCmdOpen(false);
-        setMobileNavOpen(false);
-        setNotifOpen(false);
+      } else if (e.key === "Escape" && !e.defaultPrevented) {
+        if (cmdOpen) {
+          setCmdOpen(false);
+        } else if (notifOpen) {
+          setNotifOpen(false);
+        } else if (mobileNavOpen) {
+          setMobileNavOpen(false);
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canQuickJump]);
+  }, [canQuickJump, cmdOpen, notifOpen, mobileNavOpen]);
 
   useEffect(() => {
     if (!cmdOpen || quickMeta || !canQuickJump) return;
@@ -796,7 +800,7 @@ export function AppShell({
           {groups.map((grp) => (
             <div key={grp}>
               {!isSlim && (
-                <div className="px-2.5 mb-1.5 text-[10.5px] font-medium tracking-[0.02em] text-slate-500">
+                <div className="px-2.5 mb-1.5 text-[11px] font-medium tracking-[0.02em] text-slate-500">
                   {grp}
                 </div>
               )}
@@ -815,8 +819,9 @@ export function AppShell({
                           navigateClientHref(item.href, router, e);
                         }}
                         title={isSlim ? item.label : undefined}
+                        aria-current={active ? "page" : undefined}
                         className={`relative flex items-center ${
-                          isSlim ? "justify-center w-10 h-10 mx-auto px-0" : "gap-2.5 px-2.5 min-h-[36px] py-1.5"
+                          isSlim ? "justify-center w-10 h-10 mx-auto px-0" : "gap-2.5 px-2.5 min-h-[38px] py-1.5"
                         } rounded-lg text-[13px] border-0 btn-tactile ${
                           active
                             ? "bg-[#3B4FBF]/[0.09] text-[#010440] font-semibold"
@@ -824,9 +829,9 @@ export function AppShell({
                         }`}
                       >
                         {active && !isSlim && (
-                          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[#3B4FBF]" />
+                          <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[#3B4FBF]" />
                         )}
-                        <span className={active ? "text-[#3B4FBF]" : "text-slate-500"}>
+                        <span aria-hidden="true" className={active ? "text-[#3B4FBF]" : "text-slate-500"}>
                           {item.icon}
                         </span>
                         {!isSlim && <span className="truncate">{item.label}</span>}
@@ -909,7 +914,7 @@ export function AppShell({
                       {user.role_label}
                     </span>
                     {user.campus && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-white text-[#3B4FBF] font-mono text-[9.5px] font-semibold leading-none shrink-0">
+                      <span className="px-1.5 py-0.5 rounded-full bg-white text-[#3B4FBF] font-mono text-[10px] font-semibold leading-none shrink-0">
                         {user.campus.code}
                       </span>
                     )}
@@ -937,8 +942,13 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-[var(--surface-canvas)] text-[#010440] overflow-x-clip">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       {/* Desktop Left Navigation Rail: Quiet Slim Rail */}
       <aside
+        aria-label="Primary Navigation"
         className={`hidden lg:flex flex-col bg-white text-[#010440] border-r border-[#CCD3D9]/55 transition-[width] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] fixed inset-y-0 left-0 h-[100dvh] z-30 ${
           collapsed ? "w-[64px]" : "w-[232px] xl:w-[244px]"
         }`}
@@ -980,7 +990,8 @@ export function AppShell({
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border-0 hover:bg-[#F1F4F7] bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
+                aria-expanded={mobileNavOpen}
+                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border-0 hover:bg-[#F1F4F7] bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
               >
                 <Menu className="w-4 h-4" strokeWidth={1.6} />
               </button>
@@ -1022,6 +1033,7 @@ export function AppShell({
                   void loadNotifications({ markSeen: true });
                 }}
                 aria-label="Notifications & Change Audit"
+                aria-expanded={notifOpen}
                 className="relative inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg bg-transparent hover:bg-[#F1F4F7] border-0 text-xs font-medium text-slate-700 hover:text-[#010440] btn-tactile"
               >
                 <Bell className="w-4 h-4 text-slate-600" strokeWidth={1.6} />
@@ -1069,21 +1081,29 @@ export function AppShell({
           )}
 
           {pushMsg && (
-            <div className="bg-[#99A637]/15 border-t border-[#99A637]/30 text-[#010440] text-xs py-1.5 px-4 font-medium flex items-center justify-center gap-2">
+            <div
+              role="status"
+              aria-live="polite"
+              className="bg-[#99A637]/15 border-t border-[#99A637]/30 text-[#010440] text-xs py-1.5 px-4 font-medium flex items-center justify-center gap-2"
+            >
               <span>{pushMsg}</span>
               <button
                 type="button"
                 aria-label="Dismiss alert banner"
                 onClick={() => setPushMsg(null)}
-                className="p-0.5 rounded-md hover:bg-black/5 text-[#010440]"
+                className="p-1 rounded-md hover:bg-black/5 text-[#010440]"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           )}
         </header>
 
-        <main className="flex-1 min-w-0 w-full px-4 sm:px-6 lg:px-7 py-5 sm:py-6 pb-24 lg:pb-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 min-w-0 w-full px-4 sm:px-6 lg:px-7 py-5 sm:py-6 pb-24 lg:pb-8 focus:outline-none"
+        >
           {children}
         </main>
 
@@ -1099,14 +1119,15 @@ export function AppShell({
                 key={item.href}
                 href={item.href}
                 prefetch={!IS_STATIC_EXPORT}
+                aria-current={active ? "page" : undefined}
                 onClick={(e) => navigateClientHref(item.href, router, e)}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl border-0 text-[10px] leading-tight btn-tactile ${
+                className={`flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl border-0 text-[10px] leading-tight btn-tactile ${
                   active
                     ? "bg-[#3B4FBF]/[0.1] text-[#3B4FBF] font-semibold"
                     : "text-slate-600 font-medium hover:bg-[#F1F4F7]"
                 }`}
               >
-                <span>{item.icon}</span>
+                <span aria-hidden="true">{item.icon}</span>
                 <span className="truncate max-w-full">{item.mobileLabel}</span>
               </Link>
             );

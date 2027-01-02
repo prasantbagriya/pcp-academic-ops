@@ -1686,12 +1686,12 @@ export default function FloorQueuePage() {
                   <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                       <tr>
-                        <th className="px-2.5 py-2 whitespace-nowrap">Slot</th>
-                        <th className="px-2.5 py-2">Faculty</th>
-                        <th className="px-2.5 py-2">Block &amp; Room</th>
-                        <th className="px-2.5 py-2">Batch / Work</th>
-                        <th className="px-2.5 py-2">Entry / Exit Status</th>
-                        <th className="px-2.5 py-2 whitespace-nowrap text-right">Action</th>
+                        <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Slot</th>
+                        <th scope="col" className="px-2.5 py-2">Faculty</th>
+                        <th scope="col" className="px-2.5 py-2">Block &amp; Room</th>
+                        <th scope="col" className="px-2.5 py-2">Batch / Work</th>
+                        <th scope="col" className="px-2.5 py-2">Entry / Exit Status</th>
+                        <th scope="col" className="px-2.5 py-2 whitespace-nowrap text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#CCD3D9]/60">

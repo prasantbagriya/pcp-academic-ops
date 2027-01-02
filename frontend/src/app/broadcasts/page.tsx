@@ -502,13 +502,13 @@ export default function PushBroadcastsPage() {
             <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                 <tr>
-                  <th className="px-3 py-2">Date / Time (IST)</th>
-                  <th className="px-3 py-2">Wing · Type</th>
-                  <th className="px-3 py-2">Title &amp; Message</th>
-                  <th className="px-3 py-2">Audience</th>
-                  <th className="px-3 py-2">Delivery</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2 text-right">Action</th>
+                  <th scope="col" className="px-3 py-2">Date / Time (IST)</th>
+                  <th scope="col" className="px-3 py-2">Wing · Type</th>
+                  <th scope="col" className="px-3 py-2">Title &amp; Message</th>
+                  <th scope="col" className="px-3 py-2">Audience</th>
+                  <th scope="col" className="px-3 py-2">Delivery</th>
+                  <th scope="col" className="px-3 py-2">Status</th>
+                  <th scope="col" className="px-3 py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -853,7 +853,7 @@ export default function PushBroadcastsPage() {
                               </span>
                             </span>
                             <span
-                              className={`text-[9px] font-mono font-bold shrink-0 px-1.5 py-0.5 rounded-lg border ${
+                              className={`text-[10px] font-mono font-bold shrink-0 px-1.5 py-0.5 rounded-lg border ${
                                 u.devices_count > 0
                                   ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                   : "bg-[#F6F8FA] border-slate-200 text-slate-500"

@@ -647,11 +647,11 @@ export function ProfileLeavesAndFaultsPanel({
             <table className="w-full text-xs text-left">
               <thead className="bg-[#F6F8FA] text-[11px] font-semibold text-slate-700 border-b border-slate-200">
                 <tr>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">Type</th>
-                  <th className="px-3 py-2">Scope</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Reason / Decision Note</th>
+                  <th scope="col" className="px-3 py-2">Date</th>
+                  <th scope="col" className="px-3 py-2">Type</th>
+                  <th scope="col" className="px-3 py-2">Scope</th>
+                  <th scope="col" className="px-3 py-2">Status</th>
+                  <th scope="col" className="px-3 py-2">Reason / Decision Note</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -785,11 +785,11 @@ export function ProfileLeavesAndFaultsPanel({
                   <table className="w-full text-xs text-left">
                     <thead className="bg-[#F6F8FA] text-[11px] font-semibold text-slate-700 border-b border-slate-200">
                       <tr>
-                        <th className="px-3 py-2">Date</th>
-                        <th className="px-3 py-2">Rule / Reason</th>
-                        <th className="px-3 py-2 text-right">Pts</th>
-                        <th className="px-3 py-2">Status</th>
-                        <th className="px-3 py-2">Source</th>
+                        <th scope="col" className="px-3 py-2">Date</th>
+                        <th scope="col" className="px-3 py-2">Rule / Reason</th>
+                        <th scope="col" className="px-3 py-2 text-right">Pts</th>
+                        <th scope="col" className="px-3 py-2">Status</th>
+                        <th scope="col" className="px-3 py-2">Source</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">

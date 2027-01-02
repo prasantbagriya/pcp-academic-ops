@@ -1398,12 +1398,12 @@ export default function GovernancePage() {
                       <table className="w-full text-xs text-left tabular-nums">
                         <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                           <tr>
-                            <th className="px-3 py-2">Wing</th>
-                            <th className="px-3 py-2">Batch / Subject</th>
-                            <th className="px-3 py-2">Plan &amp; Start</th>
-                            <th className="px-3 py-2">Submitted By</th>
-                            <th className="px-3 py-2">Lectures</th>
-                            <th className="px-3 py-2 text-right">Action</th>
+                            <th scope="col" className="px-3 py-2">Wing</th>
+                            <th scope="col" className="px-3 py-2">Batch / Subject</th>
+                            <th scope="col" className="px-3 py-2">Plan &amp; Start</th>
+                            <th scope="col" className="px-3 py-2">Submitted By</th>
+                            <th scope="col" className="px-3 py-2">Lectures</th>
+                            <th scope="col" className="px-3 py-2 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -1542,13 +1542,13 @@ export default function GovernancePage() {
                     <table className="w-full text-xs text-left tabular-nums">
                       <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
                         <tr>
-                          <th className="px-3 py-2">Wing</th>
-                          <th className="px-3 py-2">Batch / Subject</th>
-                          <th className="px-3 py-2">Teacher</th>
-                          <th className="px-3 py-2">Topic Progress</th>
-                          <th className="px-3 py-2">Time (Taken / Plan)</th>
-                          <th className="px-3 py-2">Status</th>
-                          <th className="px-3 py-2 text-right">Action</th>
+                          <th scope="col" className="px-3 py-2">Wing</th>
+                          <th scope="col" className="px-3 py-2">Batch / Subject</th>
+                          <th scope="col" className="px-3 py-2">Teacher</th>
+                          <th scope="col" className="px-3 py-2">Topic Progress</th>
+                          <th scope="col" className="px-3 py-2">Time (Taken / Plan)</th>
+                          <th scope="col" className="px-3 py-2">Status</th>
+                          <th scope="col" className="px-3 py-2 text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1782,12 +1782,12 @@ export default function GovernancePage() {
                   <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
                       <tr>
-                        <th className="px-3 py-2">Wing</th>
-                        <th className="px-3 py-2">Class &amp; Subject</th>
-                        <th className="px-3 py-2">Master Plan Title</th>
-                        <th className="px-3 py-2">Lectures</th>
-                        <th className="px-3 py-2">Linked Batches / Teachers</th>
-                        <th className="px-3 py-2 text-right">Actions</th>
+                        <th scope="col" className="px-3 py-2">Wing</th>
+                        <th scope="col" className="px-3 py-2">Class &amp; Subject</th>
+                        <th scope="col" className="px-3 py-2">Master Plan Title</th>
+                        <th scope="col" className="px-3 py-2">Lectures</th>
+                        <th scope="col" className="px-3 py-2">Linked Batches / Teachers</th>
+                        <th scope="col" className="px-3 py-2 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1977,12 +1977,12 @@ export default function GovernancePage() {
                             <table className="w-full text-[11px] text-left tabular-nums">
                               <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
                                 <tr>
-                                  <th className="px-2.5 py-1.5">Class / Batch</th>
-                                  <th className="px-2.5 py-1.5">Owner &amp; Teachers Taught</th>
-                                  <th className="px-2.5 py-1.5">Progress</th>
-                                  <th className="px-2.5 py-1.5">Time (Actual / Plan)</th>
-                                  <th className="px-2.5 py-1.5">Forecast</th>
-                                  <th className="px-2.5 py-1.5">Status</th>
+                                  <th scope="col" className="px-2.5 py-1.5">Class / Batch</th>
+                                  <th scope="col" className="px-2.5 py-1.5">Owner &amp; Teachers Taught</th>
+                                  <th scope="col" className="px-2.5 py-1.5">Progress</th>
+                                  <th scope="col" className="px-2.5 py-1.5">Time (Actual / Plan)</th>
+                                  <th scope="col" className="px-2.5 py-1.5">Forecast</th>
+                                  <th scope="col" className="px-2.5 py-1.5">Status</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
@@ -2165,14 +2165,14 @@ export default function GovernancePage() {
                   <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#F6F8FA] border-b border-slate-200">
                       <tr>
-                        <th className="px-3 py-2">Faculty</th>
-                        <th className="px-3 py-2">Opening</th>
-                        <th className="px-3 py-2">Month</th>
-                        <th className="px-3 py-2">Gross</th>
-                        <th className="px-3 py-2">CL Deducted</th>
-                        <th className="px-3 py-2">Closing Carry</th>
-                        <th className="px-3 py-2">Notice</th>
-                        <th className="px-3 py-2 text-right">PDF</th>
+                        <th scope="col" className="px-3 py-2">Faculty</th>
+                        <th scope="col" className="px-3 py-2">Opening</th>
+                        <th scope="col" className="px-3 py-2">Month</th>
+                        <th scope="col" className="px-3 py-2">Gross</th>
+                        <th scope="col" className="px-3 py-2">CL Deducted</th>
+                        <th scope="col" className="px-3 py-2">Closing Carry</th>
+                        <th scope="col" className="px-3 py-2">Notice</th>
+                        <th scope="col" className="px-3 py-2 text-right">PDF</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -2320,13 +2320,13 @@ export default function GovernancePage() {
                 <table className="w-full text-xs text-left tabular-nums">
                   <thead className="bg-[#F6F8FA] border-b border-slate-200">
                     <tr>
-                      <th className="px-3 py-2">Date</th>
-                      <th className="px-3 py-2">Faculty</th>
-                      <th className="px-3 py-2">Rule / Source</th>
-                      <th className="px-3 py-2">Submitted / Approved</th>
-                      <th className="px-3 py-2">Pts</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2 text-right">Action</th>
+                      <th scope="col" className="px-3 py-2">Date</th>
+                      <th scope="col" className="px-3 py-2">Faculty</th>
+                      <th scope="col" className="px-3 py-2">Rule / Source</th>
+                      <th scope="col" className="px-3 py-2">Submitted / Approved</th>
+                      <th scope="col" className="px-3 py-2">Pts</th>
+                      <th scope="col" className="px-3 py-2">Status</th>
+                      <th scope="col" className="px-3 py-2 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -2987,13 +2987,13 @@ export default function GovernancePage() {
                 <table className="w-full text-xs text-left tabular-nums">
                   <thead className="bg-[#F6F8FA] border-b border-slate-200">
                     <tr>
-                      <th className="px-3 py-2">Wing</th>
-                      <th className="px-3 py-2">Schedule Date</th>
-                      <th className="px-3 py-2">Event</th>
-                      <th className="px-3 py-2">Cutoff</th>
-                      <th className="px-3 py-2">Early / Late</th>
-                      <th className="px-3 py-2">Details</th>
-                      <th className="px-3 py-2">Timestamp</th>
+                      <th scope="col" className="px-3 py-2">Wing</th>
+                      <th scope="col" className="px-3 py-2">Schedule Date</th>
+                      <th scope="col" className="px-3 py-2">Event</th>
+                      <th scope="col" className="px-3 py-2">Cutoff</th>
+                      <th scope="col" className="px-3 py-2">Early / Late</th>
+                      <th scope="col" className="px-3 py-2">Details</th>
+                      <th scope="col" className="px-3 py-2">Timestamp</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">

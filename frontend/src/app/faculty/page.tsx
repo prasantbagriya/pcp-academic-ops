@@ -1270,7 +1270,7 @@ export default function FacultyDprPage() {
                                   color: "#010440",
                                 }
                           }
-                          className={`absolute top-1.5 bottom-1.5 rounded border text-[9px] font-bold px-1 flex items-center truncate ${
+                          className={`absolute top-1.5 bottom-1.5 rounded border text-[10px] font-bold px-1 flex items-center truncate ${
                             clash ? "bg-rose-200 border-rose-500 text-rose-950" : ""
                           }`}
                         >
@@ -1712,11 +1712,11 @@ export default function FacultyDprPage() {
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                          <th className="px-3.5 py-2.5 whitespace-nowrap">Time</th>
-                          <th className="px-3.5 py-2.5">Class / Task</th>
-                          <th className="px-3.5 py-2.5 whitespace-nowrap">Wing / Room</th>
-                          <th className="px-3.5 py-2.5">DPR Status</th>
-                          <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th scope="col" className="px-3.5 py-2.5 whitespace-nowrap">Time</th>
+                          <th scope="col" className="px-3.5 py-2.5">Class / Task</th>
+                          <th scope="col" className="px-3.5 py-2.5 whitespace-nowrap">Wing / Room</th>
+                          <th scope="col" className="px-3.5 py-2.5">DPR Status</th>
+                          <th scope="col" className="px-3.5 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/50">
@@ -2244,13 +2244,13 @@ export default function FacultyDprPage() {
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse text-[11px]">
                           <thead>
-                            <tr className="bg-[#F6F8FA] text-slate-700 border-b border-[#CCD3D9]/60 text-[10.5px] font-semibold">
-                              <th className="px-3 py-2.5 whitespace-nowrap">Time</th>
-                              <th className="px-3 py-2.5">Task / Batch / Subject</th>
-                              <th className="px-3 py-2.5 whitespace-nowrap">Wing / Room</th>
-                              <th className="px-3 py-2.5">Floor Monitoring</th>
-                              <th className="px-3 py-2.5">Teacher EOD &amp; Topic</th>
-                              <th className="px-3 py-2.5">Lecture Plan (DSP)</th>
+                            <tr className="bg-[#F6F8FA] text-slate-700 border-b border-[#CCD3D9]/60 text-[11px] font-semibold">
+                              <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Time</th>
+                              <th scope="col" className="px-3 py-2.5">Task / Batch / Subject</th>
+                              <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Wing / Room</th>
+                              <th scope="col" className="px-3 py-2.5">Floor Monitoring</th>
+                              <th scope="col" className="px-3 py-2.5">Teacher EOD &amp; Topic</th>
+                              <th scope="col" className="px-3 py-2.5">Lecture Plan (DSP)</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200">

@@ -140,7 +140,7 @@ export function RoleAppHomeHero({
                     STAT_DOT_CLASSES[s.tone || "default"]
                   }`}
                 />
-                <span className="text-[11.5px] font-medium text-slate-600 truncate">{s.label}</span>
+                <span className="text-xs font-medium text-slate-600 truncate">{s.label}</span>
               </div>
               <div className="text-lg font-semibold tracking-[-0.01em] text-[#010440] truncate mt-1">
                 {s.value}

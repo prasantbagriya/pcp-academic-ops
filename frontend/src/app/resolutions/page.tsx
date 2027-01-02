@@ -356,12 +356,12 @@ export default function ResolutionsPage() {
               <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                   <tr>
-                    <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Category</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Reason &amp; Admin Note</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Status</th>
-                    <th className="px-3 py-2 whitespace-nowrap text-right">Action</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Category</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Reason &amp; Admin Note</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap">Status</th>
+                    <th scope="col" className="px-3 py-2 whitespace-nowrap text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/60">

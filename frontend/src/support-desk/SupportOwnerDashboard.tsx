@@ -324,12 +324,12 @@ export function SupportOwnerDashboard() {
             <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Ticket &amp; Source</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Reporter &amp; Role</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Issue Summary &amp; Page</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Screenshot</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Status</th>
-                  <th className="px-3 py-2.5 text-right whitespace-nowrap">Manage</th>
+                  <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Ticket &amp; Source</th>
+                  <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Reporter &amp; Role</th>
+                  <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Issue Summary &amp; Page</th>
+                  <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Screenshot</th>
+                  <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Status</th>
+                  <th scope="col" className="px-3 py-2.5 text-right whitespace-nowrap">Manage</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -450,7 +450,7 @@ export function SupportOwnerDashboard() {
                 </div>
               </div>
               {selected.technical_context && Object.keys(selected.technical_context).length > 0 && (
-                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 font-mono text-[10.5px] space-y-0.5">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 font-mono text-[11px] space-y-0.5">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF] font-sans mb-1">
                     Technical Context
                   </div>

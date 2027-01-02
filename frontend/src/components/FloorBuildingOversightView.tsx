@@ -717,18 +717,18 @@ export function FloorBuildingOversightView({
             <table className="w-full min-w-[640px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                 <tr>
-                  <th className="px-2.5 py-2">Building Incharge</th>
-                  <th className="px-2.5 py-2">Assigned Buildings</th>
-                  <th className="px-2 py-2 text-center">Floor Team</th>
-                  <th className="px-2 py-2 text-center">Assigned Slots</th>
-                  <th className="px-2 py-2 text-center">Completed</th>
-                  <th className="px-2 py-2 text-center">Not Submitted</th>
-                  <th className="px-2 py-2 text-center">Out-Time Pending</th>
-                  <th className="px-2 py-2 text-center">Defaults / Warn</th>
-                  <th className="px-2 py-2 text-center">Resolutions (Time)</th>
-                  <th className="px-2.5 py-2 text-right">Compliance</th>
+                  <th scope="col" className="px-2.5 py-2">Building Incharge</th>
+                  <th scope="col" className="px-2.5 py-2">Assigned Buildings</th>
+                  <th scope="col" className="px-2 py-2 text-center">Floor Team</th>
+                  <th scope="col" className="px-2 py-2 text-center">Assigned Slots</th>
+                  <th scope="col" className="px-2 py-2 text-center">Completed</th>
+                  <th scope="col" className="px-2 py-2 text-center">Not Submitted</th>
+                  <th scope="col" className="px-2 py-2 text-center">Out-Time Pending</th>
+                  <th scope="col" className="px-2 py-2 text-center">Defaults / Warn</th>
+                  <th scope="col" className="px-2 py-2 text-center">Resolutions (Time)</th>
+                  <th scope="col" className="px-2.5 py-2 text-right">Compliance</th>
                   {(canWarnBuildingIncharges || canIssueNotices) && (
-                    <th className="px-2.5 py-2 text-right">Action</th>
+                    <th scope="col" className="px-2.5 py-2 text-right">Action</th>
                   )}
                 </tr>
               </thead>
@@ -857,14 +857,14 @@ export function FloorBuildingOversightView({
             <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                 <tr>
-                  <th className="px-2.5 py-2">Building / Block</th>
-                  <th className="px-2 py-2 text-center">Floor Incharges</th>
-                  <th className="px-2 py-2 text-center">Assigned Slots</th>
-                  <th className="px-2 py-2 text-center">Completed</th>
-                  <th className="px-2 py-2 text-center">Not Submitted</th>
-                  <th className="px-2 py-2 text-center">Out-Time Pending</th>
-                  <th className="px-2 py-2 text-center">Resolutions</th>
-                  <th className="px-2.5 py-2 text-right">Compliance</th>
+                  <th scope="col" className="px-2.5 py-2">Building / Block</th>
+                  <th scope="col" className="px-2 py-2 text-center">Floor Incharges</th>
+                  <th scope="col" className="px-2 py-2 text-center">Assigned Slots</th>
+                  <th scope="col" className="px-2 py-2 text-center">Completed</th>
+                  <th scope="col" className="px-2 py-2 text-center">Not Submitted</th>
+                  <th scope="col" className="px-2 py-2 text-center">Out-Time Pending</th>
+                  <th scope="col" className="px-2 py-2 text-center">Resolutions</th>
+                  <th scope="col" className="px-2.5 py-2 text-right">Compliance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -927,15 +927,15 @@ export function FloorBuildingOversightView({
             <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                 <tr>
-                  <th className="px-3 py-2">Floor Incharge</th>
-                  <th className="px-3 py-2 text-center">Assigned</th>
-                  <th className="px-3 py-2 text-center">Completed</th>
-                  <th className="px-3 py-2 text-center">Not Submitted</th>
-                  <th className="px-3 py-2 text-center">Out-Time Pending</th>
-                  <th className="px-3 py-2 text-center">Floor Defaults</th>
-                  <th className="px-3 py-2 text-center">Resolutions (Time)</th>
-                  <th className="px-3 py-2 text-right">Compliance</th>
-                  {canIssueWarnings && <th className="px-3 py-2 text-right">Action</th>}
+                  <th scope="col" className="px-3 py-2">Floor Incharge</th>
+                  <th scope="col" className="px-3 py-2 text-center">Assigned</th>
+                  <th scope="col" className="px-3 py-2 text-center">Completed</th>
+                  <th scope="col" className="px-3 py-2 text-center">Not Submitted</th>
+                  <th scope="col" className="px-3 py-2 text-center">Out-Time Pending</th>
+                  <th scope="col" className="px-3 py-2 text-center">Floor Defaults</th>
+                  <th scope="col" className="px-3 py-2 text-center">Resolutions (Time)</th>
+                  <th scope="col" className="px-3 py-2 text-right">Compliance</th>
+                  {canIssueWarnings && <th scope="col" className="px-3 py-2 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -957,12 +957,12 @@ export function FloorBuildingOversightView({
                           <div className="font-bold text-[#010440] truncate flex flex-wrap items-center gap-1">
                             <span className="truncate">{row.incharge.name}</span>
                             {(row.kpis.approved_leave_days ?? 0) > 0 && (
-                              <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">
+                              <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
                                 {row.kpis.approved_leave_days}L
                               </span>
                             )}
                             {(row.kpis.coverage_days_count ?? 0) > 0 && (
-                              <span className="px-1 py-0.5 rounded bg-[#99A637]/25 text-[#010440] text-[9px] font-bold">
+                              <span className="px-1 py-0.5 rounded bg-[#99A637]/25 text-[#010440] text-[10px] font-bold">
                                 +{row.kpis.coverage_days_count}C
                               </span>
                             )}
@@ -1064,14 +1064,14 @@ export function FloorBuildingOversightView({
           <table className="w-full min-w-[560px] md:min-w-0 text-xs text-left tabular-nums">
             <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
               <tr>
-                <th className="px-3 py-2">Day &amp; Date</th>
-                <th className="px-3 py-2 text-center">Assigned</th>
-                <th className="px-3 py-2 text-center">Submitted</th>
-                <th className="px-3 py-2 text-center">Not Submitted</th>
-                <th className="px-3 py-2 text-center">Out-Time Pending</th>
-                <th className="px-3 py-2 text-center">Submitted Late</th>
-                <th className="px-3 py-2 text-center">Resolutions</th>
-                <th className="px-3 py-2 text-center">Wrong Time</th>
+                <th scope="col" className="px-3 py-2">Day &amp; Date</th>
+                <th scope="col" className="px-3 py-2 text-center">Assigned</th>
+                <th scope="col" className="px-3 py-2 text-center">Submitted</th>
+                <th scope="col" className="px-3 py-2 text-center">Not Submitted</th>
+                <th scope="col" className="px-3 py-2 text-center">Out-Time Pending</th>
+                <th scope="col" className="px-3 py-2 text-center">Submitted Late</th>
+                <th scope="col" className="px-3 py-2 text-center">Resolutions</th>
+                <th scope="col" className="px-3 py-2 text-center">Wrong Time</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1081,7 +1081,7 @@ export function FloorBuildingOversightView({
                     <div>
                       {d.day_name} · <span className="font-mono">{d.date}</span>
                       {d.on_leave && (
-                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 text-[9px] font-bold">
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold">
                           ON LEAVE ({d.leave_type || "LEAVE"})
                         </span>
                       )}
@@ -1122,12 +1122,12 @@ export function FloorBuildingOversightView({
             <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                 <tr>
-                  <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
-                  <th className="px-2.5 py-2">Building · Room · Floor</th>
-                  <th className="px-2.5 py-2">Batch / Activity</th>
-                  <th className="px-2.5 py-2">Floor Incharge</th>
-                  <th className="px-2.5 py-2">Entry / Exit Log</th>
-                  <th className="px-2.5 py-2 text-right">Errors (Time)</th>
+                  <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th scope="col" className="px-2.5 py-2">Building · Room · Floor</th>
+                  <th scope="col" className="px-2.5 py-2">Batch / Activity</th>
+                  <th scope="col" className="px-2.5 py-2">Floor Incharge</th>
+                  <th scope="col" className="px-2.5 py-2">Entry / Exit Log</th>
+                  <th scope="col" className="px-2.5 py-2 text-right">Errors (Time)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1206,11 +1206,11 @@ export function FloorBuildingOversightView({
             <table className="w-full min-w-[600px] md:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                 <tr>
-                  <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
-                  <th className="px-2.5 py-2">Building · Room · Floor</th>
-                  <th className="px-2.5 py-2">Teacher Arrival</th>
-                  <th className="px-2.5 py-2">Room Joined (+Delay)</th>
-                  <th className="px-2.5 py-2">Floor Delay Reason</th>
+                  <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th scope="col" className="px-2.5 py-2">Building · Room · Floor</th>
+                  <th scope="col" className="px-2.5 py-2">Teacher Arrival</th>
+                  <th scope="col" className="px-2.5 py-2">Room Joined (+Delay)</th>
+                  <th scope="col" className="px-2.5 py-2">Floor Delay Reason</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1268,12 +1268,12 @@ export function FloorBuildingOversightView({
             <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                 <tr>
-                  <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
-                  <th className="px-2.5 py-2">Building · Room · Floor</th>
-                  <th className="px-2.5 py-2">Default Type</th>
-                  <th className="px-2.5 py-2">Floor Miss Reason</th>
-                  <th className="px-2.5 py-2">Floor / Fixed By</th>
-                  {canIssueWarnings && <th className="px-2.5 py-2 text-right whitespace-nowrap">Action</th>}
+                  <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th scope="col" className="px-2.5 py-2">Building · Room · Floor</th>
+                  <th scope="col" className="px-2.5 py-2">Default Type</th>
+                  <th scope="col" className="px-2.5 py-2">Floor Miss Reason</th>
+                  <th scope="col" className="px-2.5 py-2">Floor / Fixed By</th>
+                  {canIssueWarnings && <th scope="col" className="px-2.5 py-2 text-right whitespace-nowrap">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1371,10 +1371,10 @@ export function FloorBuildingOversightView({
             <table className="w-full min-w-[580px] md:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                 <tr>
-                  <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Category</th>
-                  <th className="px-2.5 py-2">Recipient / Issuer</th>
-                  <th className="px-2.5 py-2">Warning Reason</th>
-                  <th className="px-2.5 py-2 text-right whitespace-nowrap">Status</th>
+                  <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Date &amp; Category</th>
+                  <th scope="col" className="px-2.5 py-2">Recipient / Issuer</th>
+                  <th scope="col" className="px-2.5 py-2">Warning Reason</th>
+                  <th scope="col" className="px-2.5 py-2 text-right whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">

@@ -213,7 +213,7 @@ export function DspTeacherPlansDrawer({
                       <div className="font-semibold text-xs">
                         {p.batch_display} · {p.subject}
                       </div>
-                      <div className={`text-[10.5px] tabular-nums ${isSel ? "text-[#3B4FBF]" : "text-slate-600"}`}>
+                      <div className={`text-[11px] tabular-nums ${isSel ? "text-[#3B4FBF]" : "text-slate-600"}`}>
                         {p.completed_lectures ?? 0}/{p.total_lectures} done · {p.status} · {p.title}
                       </div>
                     </button>

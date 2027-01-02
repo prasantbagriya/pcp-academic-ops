@@ -762,7 +762,7 @@ export default function AcademicCalendarPage() {
                                   {cell.dayNum}
                                 </span>
                                 {cell.isSunday && cell.items.length === 0 && (
-                                  <span className="text-[9px] font-semibold text-rose-600">Sun Off</span>
+                                  <span className="text-[10px] font-semibold text-rose-600">Sun Off</span>
                                 )}
                               </div>
                               <div className="space-y-1">
@@ -770,7 +770,7 @@ export default function AcademicCalendarPage() {
                                   (report?.sunday_duty_records || []).some(
                                     (sd) => sd.schedule_date === cell.date
                                   ) && (
-                                    <div className="px-1.5 py-0.5 rounded-md border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-[9px] font-bold truncate">
+                                    <div className="px-1.5 py-0.5 rounded-md border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-[10px] font-bold truncate">
                                       Sunday Duty (
                                       {
                                         (report?.sunday_duty_records || []).filter(
@@ -801,7 +801,7 @@ export default function AcademicCalendarPage() {
                                   );
                                 })}
                                 {cell.items.length > 3 && (
-                                  <span className="text-[9px] text-slate-600 font-semibold">
+                                  <span className="text-[10px] text-slate-600 font-semibold">
                                     +{cell.items.length - 3} more
                                   </span>
                                 )}
@@ -886,16 +886,16 @@ export default function AcademicCalendarPage() {
                     <table className="w-full text-xs">
                       <thead className="bg-[#F6F8FA] text-[#4B71BF] border-b border-slate-200">
                         <tr className="text-left text-[10px] uppercase tracking-wider">
-                          <th className="px-3 py-2">Date</th>
-                          <th className="px-3 py-2">Wing</th>
-                          <th className="px-3 py-2">Type</th>
-                          <th className="px-3 py-2">Title &amp; Note</th>
-                          <th className="px-3 py-2">Applies To</th>
-                          <th className="px-3 py-2">Weight</th>
-                          <th className="px-3 py-2">Schedule Lock</th>
-                          <th className="px-3 py-2">Preserved Schedules</th>
-                          <th className="px-3 py-2">Status</th>
-                          {canManage && <th className="px-3 py-2 text-right">Actions</th>}
+                          <th scope="col" className="px-3 py-2">Date</th>
+                          <th scope="col" className="px-3 py-2">Wing</th>
+                          <th scope="col" className="px-3 py-2">Type</th>
+                          <th scope="col" className="px-3 py-2">Title &amp; Note</th>
+                          <th scope="col" className="px-3 py-2">Applies To</th>
+                          <th scope="col" className="px-3 py-2">Weight</th>
+                          <th scope="col" className="px-3 py-2">Schedule Lock</th>
+                          <th scope="col" className="px-3 py-2">Preserved Schedules</th>
+                          <th scope="col" className="px-3 py-2">Status</th>
+                          {canManage && <th scope="col" className="px-3 py-2 text-right">Actions</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1004,15 +1004,15 @@ export default function AcademicCalendarPage() {
                     </div>
                     <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums text-[11px]">
                       <div>
-                        <p className="text-[9px] uppercase text-[#4B71BF] font-bold">Holidays</p>
+                        <p className="text-[10px] uppercase text-[#4B71BF] font-bold">Holidays</p>
                         <p className="font-bold text-amber-800">{w.holiday_days}d</p>
                       </div>
                       <div>
-                        <p className="text-[9px] uppercase text-[#4B71BF] font-bold">Exams</p>
+                        <p className="text-[10px] uppercase text-[#4B71BF] font-bold">Exams</p>
                         <p className="font-bold text-[#3B4FBF]">{w.exam_days}</p>
                       </div>
                       <div>
-                        <p className="text-[9px] uppercase text-[#4B71BF] font-bold">Working</p>
+                        <p className="text-[10px] uppercase text-[#4B71BF] font-bold">Working</p>
                         <p className="font-bold text-[#4E5A14]">{w.net_working_days}d</p>
                       </div>
                     </div>
@@ -1062,18 +1062,18 @@ export default function AcademicCalendarPage() {
                   <table className="w-full text-xs">
                     <thead className="bg-[#F6F8FA] text-[#4B71BF] border-b border-slate-200">
                       <tr className="text-left text-[10px] uppercase tracking-wider">
-                        <th className="px-3 py-2">Staff / Teacher</th>
-                        <th className="px-3 py-2">Role · Wing</th>
-                        <th className="px-3 py-2 text-right">Wing Holidays</th>
-                        <th className="px-3 py-2 text-right">Approved Leaves</th>
-                        <th className="px-3 py-2 text-right">CL / SL / EL / OD</th>
-                        <th className="px-3 py-2 text-right">Half Days</th>
-                        <th className="px-3 py-2 text-right">Pending</th>
-                        <th className="px-3 py-2 text-right">Total Off</th>
-                        <th className="px-3 py-2 text-right">Sun Off</th>
-                        <th className="px-3 py-2 text-right">Sun Duty</th>
-                        <th className="px-3 py-2 text-right">Net Working</th>
-                        <th className="px-3 py-2">Leave Dates</th>
+                        <th scope="col" className="px-3 py-2">Staff / Teacher</th>
+                        <th scope="col" className="px-3 py-2">Role · Wing</th>
+                        <th scope="col" className="px-3 py-2 text-right">Wing Holidays</th>
+                        <th scope="col" className="px-3 py-2 text-right">Approved Leaves</th>
+                        <th scope="col" className="px-3 py-2 text-right">CL / SL / EL / OD</th>
+                        <th scope="col" className="px-3 py-2 text-right">Half Days</th>
+                        <th scope="col" className="px-3 py-2 text-right">Pending</th>
+                        <th scope="col" className="px-3 py-2 text-right">Total Off</th>
+                        <th scope="col" className="px-3 py-2 text-right">Sun Off</th>
+                        <th scope="col" className="px-3 py-2 text-right">Sun Duty</th>
+                        <th scope="col" className="px-3 py-2 text-right">Net Working</th>
+                        <th scope="col" className="px-3 py-2">Leave Dates</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -1131,13 +1131,13 @@ export default function AcademicCalendarPage() {
                   <table className="w-full text-xs">
                     <thead className="bg-[#F6F8FA] text-[#4B71BF] border-b border-slate-200">
                       <tr className="text-left text-[10px] uppercase tracking-wider">
-                        <th className="px-3 py-2">Sunday Date</th>
-                        <th className="px-3 py-2">Faculty</th>
-                        <th className="px-3 py-2">Wing</th>
-                        <th className="px-3 py-2 text-right">Slots</th>
-                        <th className="px-3 py-2 text-right">Duty Hours</th>
-                        <th className="px-3 py-2">Task Types</th>
-                        <th className="px-3 py-2">Override / Note</th>
+                        <th scope="col" className="px-3 py-2">Sunday Date</th>
+                        <th scope="col" className="px-3 py-2">Faculty</th>
+                        <th scope="col" className="px-3 py-2">Wing</th>
+                        <th scope="col" className="px-3 py-2 text-right">Slots</th>
+                        <th scope="col" className="px-3 py-2 text-right">Duty Hours</th>
+                        <th scope="col" className="px-3 py-2">Task Types</th>
+                        <th scope="col" className="px-3 py-2">Override / Note</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -1176,14 +1176,14 @@ export default function AcademicCalendarPage() {
                   <table className="w-full text-xs">
                     <thead className="bg-[#F6F8FA] text-[#4B71BF] border-b border-slate-200">
                       <tr className="text-left text-[10px] uppercase tracking-wider">
-                        <th className="px-3 py-2">Date</th>
-                        <th className="px-3 py-2">Staff</th>
-                        <th className="px-3 py-2">Wing</th>
-                        <th className="px-3 py-2">Type / Scope</th>
-                        <th className="px-3 py-2 text-right">Days</th>
-                        <th className="px-3 py-2">Status</th>
-                        <th className="px-3 py-2">Replacement</th>
-                        <th className="px-3 py-2">Reason</th>
+                        <th scope="col" className="px-3 py-2">Date</th>
+                        <th scope="col" className="px-3 py-2">Staff</th>
+                        <th scope="col" className="px-3 py-2">Wing</th>
+                        <th scope="col" className="px-3 py-2">Type / Scope</th>
+                        <th scope="col" className="px-3 py-2 text-right">Days</th>
+                        <th scope="col" className="px-3 py-2">Status</th>
+                        <th scope="col" className="px-3 py-2">Replacement</th>
+                        <th scope="col" className="px-3 py-2">Reason</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1192,7 +1192,7 @@ export default function AcademicCalendarPage() {
                           <td className="px-3 py-2 font-mono font-semibold text-[#010440] whitespace-nowrap">
                             {lv.leave_date}
                             {lv.on_holiday && (
-                              <span className="ml-1 px-1 py-0.5 rounded-sm bg-amber-100 text-amber-900 text-[9px] font-bold">
+                              <span className="ml-1 px-1 py-0.5 rounded-sm bg-amber-100 text-amber-900 text-[10px] font-bold">
                                 HOLIDAY
                               </span>
                             )}

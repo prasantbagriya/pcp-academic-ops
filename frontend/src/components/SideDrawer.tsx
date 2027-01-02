@@ -1,7 +1,12 @@
 "use client";
 
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
+
+// Module-level stack so nested drawers handle Escape top-down and never unlock body scroll early.
+const openDrawerStack: string[] = [];
+let lockedScrollCount = 0;
+let savedBodyOverflow = "";
 
 export function SideDrawer({
   open,
@@ -23,24 +28,50 @@ export function SideDrawer({
   children: React.ReactNode;
 }) {
   const titleId = useId();
+  const drawerToken = useId();
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    openDrawerStack.push(drawerToken);
+    if (lockedScrollCount === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    lockedScrollCount += 1;
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusTimer = window.setTimeout(() => {
+      closeBtnRef.current?.focus();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      const idx = openDrawerStack.lastIndexOf(drawerToken);
+      if (idx !== -1) openDrawerStack.splice(idx, 1);
+      lockedScrollCount = Math.max(0, lockedScrollCount - 1);
+      if (lockedScrollCount === 0) {
+        document.body.style.overflow = savedBodyOverflow;
+      }
+      if (previousFocusRef.current && document.body.contains(previousFocusRef.current)) {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, [open, drawerToken]);
 
   useEffect(() => {
     if (!open || disableEscape) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (openDrawerStack[openDrawerStack.length - 1] !== drawerToken) return;
+      e.preventDefault();
+      onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, disableEscape, onClose]);
-
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open]);
+  }, [open, disableEscape, drawerToken, onClose]);
 
   if (!open) return null;
 
@@ -66,12 +97,13 @@ export function SideDrawer({
             )}
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 bg-transparent hover:bg-[#F1F4F7] text-slate-600 hover:text-[#010440] btn-tactile shrink-0"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-lg border-0 bg-transparent hover:bg-[#F1F4F7] text-slate-600 hover:text-[#010440] btn-tactile shrink-0"
           >
-            <X className="w-4 h-4" strokeWidth={1.75} />
+            <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 

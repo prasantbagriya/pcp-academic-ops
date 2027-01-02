@@ -1932,17 +1932,17 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[680px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                              <th className="px-3 py-2 whitespace-nowrap">EMP</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Campus / Dept</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Held / Slots</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Sched / Cred</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Norm</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Leave / Sub</th>
-                              <th className="px-3 py-2 whitespace-nowrap">EOD</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Notices</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Status</th>
-                              {canSwitchScope && <th className="px-3 py-2 whitespace-nowrap">Action</th>}
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">EMP</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Campus / Dept</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Held / Slots</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Sched / Cred</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Norm</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Leave / Sub</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">EOD</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Notices</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Status</th>
+                              {canSwitchScope && <th scope="col" className="px-3 py-2 whitespace-nowrap">Action</th>}
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2044,14 +2044,14 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Campus / Room</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Work Type</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Actual In–Out</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Status</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Credit</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Campus / Room</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Work Type</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Actual In–Out</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Status</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Credit</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2076,7 +2076,7 @@ export function ReportsWorkspace({
                                       {r.faculty_name}
                                     </div>
                                     {r.is_substitute_duty && (
-                                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-[#99A637]/25 text-[#010440] text-[9px] font-bold">
+                                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-[#99A637]/25 text-[#010440] text-[10px] font-bold">
                                         Substitute Duty
                                       </span>
                                     )}
@@ -2133,14 +2133,14 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Week Cycle (Mon–Sun)</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Days</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
-                              <th className="px-3 py-2 whitespace-nowrap">EOD</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Compliance</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Window</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Week Cycle (Mon–Sun)</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Days</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">EOD</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Credited</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Compliance</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Window</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2174,14 +2174,14 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Month</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Active Days</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
-                              <th className="px-3 py-2 whitespace-nowrap">EOD Logs</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Compliance %</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Notices / Res</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Month</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Active Days</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">EOD Logs</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Credited</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Compliance %</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Notices / Res</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2217,14 +2217,14 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Subject</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Batches</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
-                              <th className="px-3 py-2 whitespace-nowrap">EOD %</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Attainment</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Subject</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Batches</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Credited</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">EOD %</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Attainment</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2258,13 +2258,13 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Batch / Division</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Campuses</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Subjects</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
-                              <th className="px-3 py-2 whitespace-nowrap">EOD %</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Batch / Division</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Campuses</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Subjects</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Credited</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">EOD %</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2380,15 +2380,15 @@ export function ReportsWorkspace({
                           <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
                             <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                               <tr>
-                                <th className="px-3 py-2 whitespace-nowrap">Batch</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Wing · Subject</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Planned Source</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Planned / OCS</th>
-                                <th className="px-3 py-2 whitespace-nowrap">DPR Held (Reg/Sub)</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Not Held / Leave / Pend</th>
-                                <th className="px-3 py-2 whitespace-nowrap">EOD Done</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Check</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Taken %</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Batch</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Wing · Subject</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Planned Source</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Planned / OCS</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">DPR Held (Reg/Sub)</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Not Held / Leave / Pend</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">EOD Done</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Check</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Taken %</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2496,14 +2496,14 @@ export function ReportsWorkspace({
                                                 <table className="w-full min-w-[640px] text-[11px] text-left tabular-nums">
                                                   <thead className="bg-slate-100 text-[#010440] font-semibold">
                                                     <tr>
-                                                      <th className="px-2.5 py-1.5">Date</th>
-                                                      <th className="px-2.5 py-1.5">Slot</th>
-                                                      <th className="px-2.5 py-1.5">Room</th>
-                                                      <th className="px-2.5 py-1.5">Faculty</th>
-                                                      <th className="px-2.5 py-1.5">DPR Status</th>
-                                                      <th className="px-2.5 py-1.5">EOD Status</th>
-                                                      <th className="px-2.5 py-1.5">Topic / Lec #</th>
-                                                      <th className="px-2.5 py-1.5">Audit</th>
+                                                      <th scope="col" className="px-2.5 py-1.5">Date</th>
+                                                      <th scope="col" className="px-2.5 py-1.5">Slot</th>
+                                                      <th scope="col" className="px-2.5 py-1.5">Room</th>
+                                                      <th scope="col" className="px-2.5 py-1.5">Faculty</th>
+                                                      <th scope="col" className="px-2.5 py-1.5">DPR Status</th>
+                                                      <th scope="col" className="px-2.5 py-1.5">EOD Status</th>
+                                                      <th scope="col" className="px-2.5 py-1.5">Topic / Lec #</th>
+                                                      <th scope="col" className="px-2.5 py-1.5">Audit</th>
                                                     </tr>
                                                   </thead>
                                                   <tbody className="divide-y divide-slate-100">
@@ -2577,14 +2577,14 @@ export function ReportsWorkspace({
                               <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
                                 <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                                   <tr>
-                                    <th className="px-3 py-2">Date</th>
-                                    <th className="px-3 py-2">Slot</th>
-                                    <th className="px-3 py-2">Subject</th>
-                                    <th className="px-3 py-2">Room</th>
-                                    <th className="px-3 py-2">Faculty</th>
-                                    <th className="px-3 py-2">DPR Status</th>
-                                    <th className="px-3 py-2">EOD Status</th>
-                                    <th className="px-3 py-2">Audit</th>
+                                    <th scope="col" className="px-3 py-2">Date</th>
+                                    <th scope="col" className="px-3 py-2">Slot</th>
+                                    <th scope="col" className="px-3 py-2">Subject</th>
+                                    <th scope="col" className="px-3 py-2">Room</th>
+                                    <th scope="col" className="px-3 py-2">Faculty</th>
+                                    <th scope="col" className="px-3 py-2">DPR Status</th>
+                                    <th scope="col" className="px-3 py-2">EOD Status</th>
+                                    <th scope="col" className="px-3 py-2">Audit</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2872,15 +2872,15 @@ export function ReportsWorkspace({
                             <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
                               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                                 <tr>
-                                  <th className="px-3 py-2">Week</th>
-                                  <th className="px-3 py-2">Batch · Subject</th>
-                                  <th className="px-3 py-2">Teacher</th>
-                                  <th className="px-3 py-2">Done / Planned</th>
-                                  <th className="px-3 py-2">Allotted</th>
-                                  <th className="px-3 py-2">Taken</th>
-                                  <th className="px-3 py-2">Variance</th>
-                                  <th className="px-3 py-2">Flagged</th>
-                                  <th className="px-3 py-2">Verify Status</th>
+                                  <th scope="col" className="px-3 py-2">Week</th>
+                                  <th scope="col" className="px-3 py-2">Batch · Subject</th>
+                                  <th scope="col" className="px-3 py-2">Teacher</th>
+                                  <th scope="col" className="px-3 py-2">Done / Planned</th>
+                                  <th scope="col" className="px-3 py-2">Allotted</th>
+                                  <th scope="col" className="px-3 py-2">Taken</th>
+                                  <th scope="col" className="px-3 py-2">Variance</th>
+                                  <th scope="col" className="px-3 py-2">Flagged</th>
+                                  <th scope="col" className="px-3 py-2">Verify Status</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2961,15 +2961,15 @@ export function ReportsWorkspace({
                               <table className="w-full min-w-[780px] lg:min-w-0 text-xs text-left tabular-nums">
                                 <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                                   <tr>
-                                    <th className="px-3 py-2">Teacher</th>
-                                    <th className="px-3 py-2">Batch · Subject</th>
-                                    <th className="px-3 py-2">Early</th>
-                                    <th className="px-3 py-2">On Time</th>
-                                    <th className="px-3 py-2">Extra Time</th>
-                                    <th className="px-3 py-2">Days Var</th>
-                                    <th className="px-3 py-2">Classes Var</th>
-                                    <th className="px-3 py-2">Min Var</th>
-                                    <th className="px-3 py-2">Topics With Extra Time</th>
+                                    <th scope="col" className="px-3 py-2">Teacher</th>
+                                    <th scope="col" className="px-3 py-2">Batch · Subject</th>
+                                    <th scope="col" className="px-3 py-2">Early</th>
+                                    <th scope="col" className="px-3 py-2">On Time</th>
+                                    <th scope="col" className="px-3 py-2">Extra Time</th>
+                                    <th scope="col" className="px-3 py-2">Days Var</th>
+                                    <th scope="col" className="px-3 py-2">Classes Var</th>
+                                    <th scope="col" className="px-3 py-2">Min Var</th>
+                                    <th scope="col" className="px-3 py-2">Topics With Extra Time</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -3028,14 +3028,14 @@ export function ReportsWorkspace({
                             <table className="w-full min-w-[820px] lg:min-w-0 text-xs text-left tabular-nums">
                               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                                 <tr>
-                                  <th className="px-3 py-2">Wk · Lec</th>
-                                  <th className="px-3 py-2">Batch · Topic / Subtopic</th>
-                                  <th className="px-3 py-2">Teacher</th>
-                                  <th className="px-3 py-2">Days (Act/Plan)</th>
-                                  <th className="px-3 py-2">Classes (Tkn/OCS/Pln)</th>
-                                  <th className="px-3 py-2">Min (Act/Plan)</th>
-                                  <th className="px-3 py-2">Variance</th>
-                                  <th className="px-3 py-2">Pace / Reason</th>
+                                  <th scope="col" className="px-3 py-2">Wk · Lec</th>
+                                  <th scope="col" className="px-3 py-2">Batch · Topic / Subtopic</th>
+                                  <th scope="col" className="px-3 py-2">Teacher</th>
+                                  <th scope="col" className="px-3 py-2">Days (Act/Plan)</th>
+                                  <th scope="col" className="px-3 py-2">Classes (Tkn/OCS/Pln)</th>
+                                  <th scope="col" className="px-3 py-2">Min (Act/Plan)</th>
+                                  <th scope="col" className="px-3 py-2">Variance</th>
+                                  <th scope="col" className="px-3 py-2">Pace / Reason</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -3077,7 +3077,7 @@ export function ReportsWorkspace({
                                                 </span>
                                                 {nodePct !== null && (
                                                   <span
-                                                    className={`shrink-0 px-1 py-0.5 rounded font-mono text-[9px] font-bold ${
+                                                    className={`shrink-0 px-1 py-0.5 rounded font-mono text-[10px] font-bold ${
                                                       nodePct >= 100
                                                         ? "bg-[#99A637]/20 text-[#495113]"
                                                         : nodePct > 0
@@ -3164,7 +3164,7 @@ export function ReportsWorkspace({
                               {dspTracking?.mismatches.map((mm) => (
                                 <div key={mm.session_id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 hover:bg-[#F6F8FA]">
                                   <div>
-                                    <span className="px-1.5 py-0.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 text-[9px] font-bold mr-1.5">
+                                    <span className="px-1.5 py-0.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 text-[10px] font-bold mr-1.5">
                                       {(mm.flag_type || "DPR_MISMATCH").replace(/_/g, " ")}
                                     </span>
                                     <span className="font-mono font-bold text-[#3B4FBF] mr-1.5">{mm.date}</span>
@@ -3219,15 +3219,15 @@ export function ReportsWorkspace({
                           <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
                             <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                               <tr>
-                                <th className="px-3 py-2 whitespace-nowrap">Room</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Building · Floor</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Configured Breaks</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Overlaps</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Not Held / Proxy</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Credited</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Utilization</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Room</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Building · Floor</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Configured Breaks</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Overlaps</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Not Held / Proxy</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Credited</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Utilization</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -3318,12 +3318,12 @@ export function ReportsWorkspace({
                                               <table className="w-full text-[11px] text-left">
                                                 <thead className="bg-slate-100 text-[#010440] font-semibold">
                                                   <tr>
-                                                    <th className="px-2.5 py-1.5">Date</th>
-                                                    <th className="px-2.5 py-1.5">Time</th>
-                                                    <th className="px-2.5 py-1.5">Faculty</th>
-                                                    <th className="px-2.5 py-1.5">Batch / Type</th>
-                                                    <th className="px-2.5 py-1.5">In / Out</th>
-                                                    <th className="px-2.5 py-1.5">Status / Break Check</th>
+                                                    <th scope="col" className="px-2.5 py-1.5">Date</th>
+                                                    <th scope="col" className="px-2.5 py-1.5">Time</th>
+                                                    <th scope="col" className="px-2.5 py-1.5">Faculty</th>
+                                                    <th scope="col" className="px-2.5 py-1.5">Batch / Type</th>
+                                                    <th scope="col" className="px-2.5 py-1.5">In / Out</th>
+                                                    <th scope="col" className="px-2.5 py-1.5">Status / Break Check</th>
                                                   </tr>
                                                 </thead>
                                                 <tbody className="divide-y divide-slate-100">
@@ -3385,13 +3385,13 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Room · Batch</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Actual In / Out</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Late / Early Exit</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Proxy / Status</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Room · Batch</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Actual In / Out</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Late / Early Exit</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Proxy / Status</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -3457,14 +3457,14 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[640px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Task &amp; Batch</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Slot</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Topic / Work Done</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Lect / Test</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Submitted At</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Status @ EOD</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Task &amp; Batch</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Slot</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Topic / Work Done</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Lect / Test</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Submitted At</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Status @ EOD</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -3536,7 +3536,7 @@ export function ReportsWorkspace({
                                     </span>
                                     {r.is_late_submission && (
                                       <span
-                                        className="px-1.5 py-0.5 rounded-lg text-[9px] font-bold border border-amber-400 bg-amber-100 text-amber-950"
+                                        className="px-1.5 py-0.5 rounded-lg text-[10px] font-bold border border-amber-400 bg-amber-100 text-amber-950"
                                         title="Submitted after 12:00 AM midnight IST — linked to DPR_PENDING"
                                       >
                                         LATE +{r.late_by_minutes ?? 0}m
@@ -3748,13 +3748,13 @@ export function ReportsWorkspace({
                           <table className="w-full min-w-[720px] lg:min-w-0 text-xs text-left tabular-nums">
                             <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                               <tr>
-                                <th className="px-3 py-2 whitespace-nowrap">Date</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Wing</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Filled / Expected</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Done / In Proc / Inc</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Submitted At (IST)</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Status @ EOD</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Date</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Filled / Expected</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Done / In Proc / Inc</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Submitted At (IST)</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Status @ EOD</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -3865,16 +3865,16 @@ export function ReportsWorkspace({
                           <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
                             <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                               <tr>
-                                <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Wing</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Open Carry</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Month Pts</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Gross</th>
-                                <th className="px-3 py-2 whitespace-nowrap">CL Deducted</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Next Carry</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Reasons Breakdown</th>
-                                <th className="px-3 py-2 whitespace-nowrap">CA Status</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">Notice</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Open Carry</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Month Pts</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Gross</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">CL Deducted</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Next Carry</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Reasons Breakdown</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">CA Status</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Notice</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -3960,14 +3960,14 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[680px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Person</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Role</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Wing</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Leave &amp; Scope</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Leave Status</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Coverage</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Substitute / Replacement</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Person</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Role</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Wing</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Leave &amp; Scope</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Leave Status</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Coverage</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Substitute / Replacement</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -4175,17 +4175,17 @@ export function ReportsWorkspace({
                           <table className="w-full min-w-[780px] lg:min-w-0 text-xs text-left tabular-nums">
                             <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                               <tr>
-                                <th className="px-3 py-2 whitespace-nowrap">Staff / Teacher</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Role · Wing</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">Wing Hol.</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">Approved</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">CL/SL/EL/OD</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">Pending</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">Total Off</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">Sun Off</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">Sun Duty</th>
-                                <th className="px-3 py-2 text-right whitespace-nowrap">Net Working</th>
-                                <th className="px-3 py-2 whitespace-nowrap">Leave Dates</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Staff / Teacher</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Role · Wing</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Wing Hol.</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Approved</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">CL/SL/EL/OD</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Pending</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Total Off</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Sun Off</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Sun Duty</th>
+                                <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Net Working</th>
+                                <th scope="col" className="px-3 py-2 whitespace-nowrap">Leave Dates</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -4240,13 +4240,13 @@ export function ReportsWorkspace({
                             <table className="w-full min-w-[680px] lg:min-w-0 text-xs text-left tabular-nums">
                               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                                 <tr>
-                                  <th className="px-3 py-2 whitespace-nowrap">Sunday Date</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Wing</th>
-                                  <th className="px-3 py-2 text-right whitespace-nowrap">Slots</th>
-                                  <th className="px-3 py-2 text-right whitespace-nowrap">Duty Hours</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Task Types</th>
-                                  <th className="px-3 py-2">Note</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Sunday Date</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                  <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Slots</th>
+                                  <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Duty Hours</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Task Types</th>
+                                  <th scope="col" className="px-3 py-2">Note</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
@@ -4283,14 +4283,14 @@ export function ReportsWorkspace({
                             <table className="w-full min-w-[680px] lg:min-w-0 text-xs text-left tabular-nums">
                               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                                 <tr>
-                                  <th className="px-3 py-2 whitespace-nowrap">Date</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Wing</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Type</th>
-                                  <th className="px-3 py-2">Title</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Applies To</th>
-                                  <th className="px-3 py-2 text-right whitespace-nowrap">Weight</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Lock</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Preserved (OCS/DPR)</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Date</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Type</th>
+                                  <th scope="col" className="px-3 py-2">Title</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Applies To</th>
+                                  <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Weight</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Lock</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Preserved (OCS/DPR)</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
@@ -4460,15 +4460,15 @@ export function ReportsWorkspace({
                               <table className="w-full min-w-[640px] lg:min-w-0 text-xs text-left tabular-nums">
                                 <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                                   <tr>
-                                    <th className="px-3 py-2">Scheduler</th>
-                                    <th className="px-3 py-2">Wings</th>
-                                    <th className="px-3 py-2 text-right">Total</th>
-                                    <th className="px-3 py-2 text-right">Early</th>
-                                    <th className="px-3 py-2 text-right">On Time</th>
-                                    <th className="px-3 py-2 text-right">Late</th>
-                                    <th className="px-3 py-2 text-right">Avg Var</th>
-                                    <th className="px-3 py-2 text-right">Max Late</th>
-                                    <th className="px-3 py-2 text-right">On-Time %</th>
+                                    <th scope="col" className="px-3 py-2">Scheduler</th>
+                                    <th scope="col" className="px-3 py-2">Wings</th>
+                                    <th scope="col" className="px-3 py-2 text-right">Total</th>
+                                    <th scope="col" className="px-3 py-2 text-right">Early</th>
+                                    <th scope="col" className="px-3 py-2 text-right">On Time</th>
+                                    <th scope="col" className="px-3 py-2 text-right">Late</th>
+                                    <th scope="col" className="px-3 py-2 text-right">Avg Var</th>
+                                    <th scope="col" className="px-3 py-2 text-right">Max Late</th>
+                                    <th scope="col" className="px-3 py-2 text-right">On-Time %</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
@@ -4503,15 +4503,15 @@ export function ReportsWorkspace({
                             <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
                               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                                 <tr>
-                                  <th className="px-3 py-2 whitespace-nowrap">Schedule Date</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Wing</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Deadline (IST)</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Submitted At</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Scheduler</th>
-                                  <th className="px-3 py-2 text-right whitespace-nowrap">Slots</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Status</th>
-                                  <th className="px-3 py-2 whitespace-nowrap">Early / Late</th>
-                                  <th className="px-3 py-2 text-right whitespace-nowrap">Post-Edits</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Schedule Date</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Deadline (IST)</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Submitted At</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Scheduler</th>
+                                  <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Slots</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Status</th>
+                                  <th scope="col" className="px-3 py-2 whitespace-nowrap">Early / Late</th>
+                                  <th scope="col" className="px-3 py-2 text-right whitespace-nowrap">Post-Edits</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
@@ -4561,13 +4561,13 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Type</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Category</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Subject / Reason</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Status</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Delivery / Outcome</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Type</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Category</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Subject / Reason</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Status</th>
+                              <th scope="col" className="px-3 py-2 whitespace-nowrap">Delivery / Outcome</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -4667,16 +4667,16 @@ export function ReportsWorkspace({
                         <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                             <tr>
-                              <th className="px-3 py-2">Faculty</th>
-                              <th className="px-3 py-2">Wing</th>
-                              <th className="px-3 py-2 text-right">Assigned</th>
-                              <th className="px-3 py-2 text-right">On Time</th>
-                              <th className="px-3 py-2 text-right">Late</th>
-                              <th className="px-3 py-2 text-right">Not Submitted</th>
-                              <th className="px-3 py-2 text-right">Verified</th>
-                              <th className="px-3 py-2 text-right">Corrections</th>
-                              <th className="px-3 py-2 text-right">Rules / Notices</th>
-                              <th className="px-3 py-2 text-right">On-Time %</th>
+                              <th scope="col" className="px-3 py-2">Faculty</th>
+                              <th scope="col" className="px-3 py-2">Wing</th>
+                              <th scope="col" className="px-3 py-2 text-right">Assigned</th>
+                              <th scope="col" className="px-3 py-2 text-right">On Time</th>
+                              <th scope="col" className="px-3 py-2 text-right">Late</th>
+                              <th scope="col" className="px-3 py-2 text-right">Not Submitted</th>
+                              <th scope="col" className="px-3 py-2 text-right">Verified</th>
+                              <th scope="col" className="px-3 py-2 text-right">Corrections</th>
+                              <th scope="col" className="px-3 py-2 text-right">Rules / Notices</th>
+                              <th scope="col" className="px-3 py-2 text-right">On-Time %</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -4706,15 +4706,15 @@ export function ReportsWorkspace({
                       <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
                         <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px] font-semibold">
                           <tr>
-                            <th className="px-3 py-2">Paper Title &amp; Batch</th>
-                            <th className="px-3 py-2">Faculty</th>
-                            <th className="px-3 py-2">Exam Type</th>
-                            <th className="px-3 py-2">Deadline (IST)</th>
-                            <th className="px-3 py-2">Submitted (IST)</th>
-                            <th className="px-3 py-2">Delay</th>
-                            <th className="px-3 py-2">Status</th>
-                            <th className="px-3 py-2 text-right">Corrections</th>
-                            <th className="px-3 py-2">Fault Rule &amp; Notice</th>
+                            <th scope="col" className="px-3 py-2">Paper Title &amp; Batch</th>
+                            <th scope="col" className="px-3 py-2">Faculty</th>
+                            <th scope="col" className="px-3 py-2">Exam Type</th>
+                            <th scope="col" className="px-3 py-2">Deadline (IST)</th>
+                            <th scope="col" className="px-3 py-2">Submitted (IST)</th>
+                            <th scope="col" className="px-3 py-2">Delay</th>
+                            <th scope="col" className="px-3 py-2">Status</th>
+                            <th scope="col" className="px-3 py-2 text-right">Corrections</th>
+                            <th scope="col" className="px-3 py-2">Fault Rule &amp; Notice</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#CCD3D9]/60">

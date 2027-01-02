@@ -992,14 +992,14 @@ export function MailAdminWorkspace() {
               </div>
               <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
                 <div className="text-slate-600">IMAP Host</div>
-                <div className="font-mono text-[10.5px] font-semibold text-[#010440] truncate">{prov?.imap_host}</div>
+                <div className="font-mono text-[11px] font-semibold text-[#010440] truncate">{prov?.imap_host}</div>
               </div>
               <div className="bg-[#F6F8FA] border border-slate-200 rounded-lg px-2.5 py-1.5">
                 <div className="text-slate-600">SMTP Host</div>
-                <div className="font-mono text-[10.5px] font-semibold text-[#010440] truncate">{prov?.smtp_host}</div>
+                <div className="font-mono text-[11px] font-semibold text-[#010440] truncate">{prov?.smtp_host}</div>
               </div>
             </div>
-            <p className="text-[10.5px] text-slate-600">
+            <p className="text-[11px] text-slate-600">
               Anti-delete active: Accounts are suspended/archived instead of hard-deleted so institute email history is preserved.
             </p>
           </div>
@@ -1128,11 +1128,11 @@ export function MailAdminWorkspace() {
                 <table className="w-full text-xs">
                   <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#475569] text-[11px]">
                     <tr>
-                      <th className="text-left px-3 py-2 font-semibold">Mailbox</th>
-                      <th className="text-left px-3 py-2 font-semibold">Type / Linked</th>
-                      <th className="text-left px-3 py-2 font-semibold min-w-[160px]">Storage Usage</th>
-                      <th className="text-left px-3 py-2 font-semibold">Status</th>
-                      <th className="text-right px-3 py-2 font-semibold">Controls</th>
+                      <th scope="col" className="text-left px-3 py-2 font-semibold">Mailbox</th>
+                      <th scope="col" className="text-left px-3 py-2 font-semibold">Type / Linked</th>
+                      <th scope="col" className="text-left px-3 py-2 font-semibold min-w-[160px]">Storage Usage</th>
+                      <th scope="col" className="text-left px-3 py-2 font-semibold">Status</th>
+                      <th scope="col" className="text-right px-3 py-2 font-semibold">Controls</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1366,9 +1366,9 @@ export function MailAdminWorkspace() {
                   <table className="w-full text-xs">
                   <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[11px] text-[#475569]">
                     <tr>
-                      <th className="text-left px-3 py-2 font-semibold">From Address</th>
-                      <th className="text-left px-3 py-2 font-semibold">Forwards To</th>
-                      <th className="text-right px-3 py-2 font-semibold">Action</th>
+                      <th scope="col" className="text-left px-3 py-2 font-semibold">From Address</th>
+                      <th scope="col" className="text-left px-3 py-2 font-semibold">Forwards To</th>
+                      <th scope="col" className="text-right px-3 py-2 font-semibold">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1670,7 +1670,7 @@ export function MailAdminWorkspace() {
             />
             <div>
               <div className="font-semibold text-[#010440]">Enable In-App Inbox Sync</div>
-              <div className="text-[10.5px] text-slate-600">
+              <div className="text-[11px] text-slate-600">
                 Stores encrypted IMAP/SMTP credential so this mailbox works inside <code>/mail</code> immediately (recommended for Shared mailboxes).
               </div>
             </div>
@@ -1838,7 +1838,7 @@ export function MailAdminWorkspace() {
             />
             <div>
               <div className="font-semibold text-[#010440]">Update encrypted In-App Inbox credential</div>
-              <div className="text-[10.5px] text-slate-600">
+              <div className="text-[11px] text-slate-600">
                 Unchecked clears the previous stored credential so stale logins do not fail repeatedly.
               </div>
             </div>
@@ -1974,7 +1974,7 @@ export function MailAdminWorkspace() {
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="font-semibold text-[#010440]">{u?.name || `User #${m.user_id}`}</div>
-                        <div className="text-[10.5px] text-slate-600">{u?.email}</div>
+                        <div className="text-[11px] text-slate-600">{u?.email}</div>
                       </div>
                       <button
                         type="button"

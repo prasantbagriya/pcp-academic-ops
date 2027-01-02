@@ -1847,14 +1847,14 @@ export default function SetupMasterPage() {
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Wing AH &amp; Notice Contact</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Divisions</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Buildings</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Batches</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
-                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Wing AH &amp; Notice Contact</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Divisions</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Buildings</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Batches</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th scope="col" className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1991,13 +1991,13 @@ export default function SetupMasterPage() {
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Division Name &amp; Code</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Campus / Wing</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Stream</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Batches</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
-                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Division Name &amp; Code</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Campus / Wing</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Stream</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Batches</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th scope="col" className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2123,13 +2123,13 @@ export default function SetupMasterPage() {
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Campus</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Stream</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Floors</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
-                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Campus</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Stream</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Floors</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th scope="col" className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2308,13 +2308,13 @@ export default function SetupMasterPage() {
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Room No.</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Building &amp; Campus</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Floor</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Type</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
-                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Room No.</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Building &amp; Campus</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Floor</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Type</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th scope="col" className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2444,12 +2444,12 @@ export default function SetupMasterPage() {
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Display Name &amp; Code</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Purpose</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Clash Behavior</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
-                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Display Name &amp; Code</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Purpose</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Clash Behavior</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th scope="col" className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2574,13 +2574,13 @@ export default function SetupMasterPage() {
                     <table className="w-full min-w-[620px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Task Name &amp; Code</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Purpose</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Dropdown Scope</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Duty &amp; Clash Rules</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Used</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
-                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Task Name &amp; Code</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Purpose</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Dropdown Scope</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Duty &amp; Clash Rules</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Used</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th scope="col" className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2780,12 +2780,12 @@ export default function SetupMasterPage() {
                     <table className="w-full min-w-[620px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Batch &amp; Code</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Campus / OCS Division</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Class Label</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
-                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
-                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Batch &amp; Code</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Campus / OCS Division</th>
+                          <th scope="col" className="px-3 py-2.5 whitespace-nowrap">Class Label</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
+                          <th scope="col" className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th scope="col" className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">

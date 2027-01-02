@@ -514,7 +514,7 @@ function NoticeDetailDrawerBody({
                 <thead>
                   <tr className="bg-[#010440] text-white">
                     {n.structured_table_json.columns.map((col, idx) => (
-                      <th key={idx} className="px-2.5 py-1.5 border border-[#010440]">
+                      <th scope="col" key={idx} className="px-2.5 py-1.5 border border-[#010440]">
                         {col}
                       </th>
                     ))}

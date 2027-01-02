@@ -1978,7 +1978,7 @@ export default function OcsMatrixPage() {
                                   <thead className="sticky top-0 z-20">
                                     {/* Row 1: OCS Division + Building + Floor */}
                                     <tr className="bg-[#F6F8FA] text-[#010440]">
-                                      <th className="sticky left-0 z-20 bg-[#F6F8FA] border-b border-r border-[#CCD3D9]/65 px-2.5 py-2 text-left font-mono text-[10px] font-semibold text-slate-600 w-[105px] min-w-[105px]">
+                                      <th scope="col" className="sticky left-0 z-20 bg-[#F6F8FA] border-b border-r border-[#CCD3D9]/65 px-2.5 py-2 text-left font-mono text-[10px] font-semibold text-slate-600 w-[105px] min-w-[105px]">
                                         DIV / BLDG
                                       </th>
                                       {shift.columns
@@ -1990,7 +1990,7 @@ export default function OcsMatrixPage() {
                                               c.floor_label === selectedFloorLabel)
                                         )
                                         .map((col) => (
-                                          <th
+                                          <th scope="col"
                                             key={`r1-${col.col_key}`}
                                             className={`border-b border-r border-[#CCD3D9]/60 px-2.5 py-1.5 text-left min-w-[138px] font-semibold ${
                                               col.has_unpublished_changes
@@ -2002,7 +2002,7 @@ export default function OcsMatrixPage() {
                                               <span className="truncate text-slate-700">
                                                 {divBlock.division_code} · {col.building_code}
                                               </span>
-                                              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white text-slate-600 whitespace-nowrap">
+                                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white text-slate-600 whitespace-nowrap">
                                                 {col.floor_label}
                                               </span>
                                             </div>
@@ -2012,7 +2012,7 @@ export default function OcsMatrixPage() {
 
                                     {/* Row 2: Room No */}
                                     <tr className="bg-white text-[#010440]">
-                                      <th className="sticky left-0 z-20 bg-white border-b border-r border-[#CCD3D9]/65 px-2.5 py-1.5 text-left font-mono text-[10px] text-slate-600 font-medium">
+                                      <th scope="col" className="sticky left-0 z-20 bg-white border-b border-r border-[#CCD3D9]/65 px-2.5 py-1.5 text-left font-mono text-[10px] text-slate-600 font-medium">
                                         Room No.
                                       </th>
                                       {shift.columns
@@ -2024,14 +2024,14 @@ export default function OcsMatrixPage() {
                                               c.floor_label === selectedFloorLabel)
                                         )
                                         .map((col) => (
-                                          <th
+                                          <th scope="col"
                                             key={`r2-${col.col_key}`}
                                             className="border-b border-r border-[#CCD3D9]/60 px-2.5 py-1.5 text-left font-semibold text-[#010440]"
                                           >
                                             <div>{col.room_no}</div>
                                             {col.break_slots && col.break_slots.length > 0 && (
                                               <div
-                                                className="mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-mono font-normal text-[9.5px] leading-tight"
+                                                className="mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-mono font-normal text-[10px] leading-tight"
                                                 title={col.break_slots
                                                   .map((bs) => `${bs.label}: ${bs.window} (${bs.duration_minutes}m)`)
                                                   .join(" · ")}
@@ -2046,7 +2046,7 @@ export default function OcsMatrixPage() {
 
                                     {/* Row 3: Batch */}
                                     <tr className="bg-[#F6F8FA] text-[#010440]">
-                                      <th className="sticky left-0 z-20 bg-[#F6F8FA] border-b border-r border-slate-200 px-2.5 py-1 text-left font-bold">
+                                      <th scope="col" className="sticky left-0 z-20 bg-[#F6F8FA] border-b border-r border-slate-200 px-2.5 py-1 text-left font-bold">
                                         Batch
                                       </th>
                                       {shift.columns
@@ -2058,7 +2058,7 @@ export default function OcsMatrixPage() {
                                               c.floor_label === selectedFloorLabel)
                                         )
                                         .map((col) => (
-                                          <th
+                                          <th scope="col"
                                             key={`r3-${col.col_key}`}
                                             className="border-b border-r border-slate-200 px-2.5 py-1 text-left font-semibold text-[#010440] bg-[#F8FAFC]"
                                           >
@@ -2069,7 +2069,7 @@ export default function OcsMatrixPage() {
 
                                     {/* Row 4: Class / Stream */}
                                     <tr className="bg-[#99A637]/15 text-[#010440]">
-                                      <th className="sticky left-0 z-20 bg-[#99A637]/20 border-b border-r border-slate-200 px-2.5 py-1 text-left font-bold">
+                                      <th scope="col" className="sticky left-0 z-20 bg-[#99A637]/20 border-b border-r border-slate-200 px-2.5 py-1 text-left font-bold">
                                         Time / Class
                                       </th>
                                       {shift.columns
@@ -2081,7 +2081,7 @@ export default function OcsMatrixPage() {
                                               c.floor_label === selectedFloorLabel)
                                         )
                                         .map((col) => (
-                                          <th
+                                          <th scope="col"
                                             key={`r4-${col.col_key}`}
                                             className="border-b border-r border-slate-200 px-2.5 py-1 text-left font-bold text-[#495113]"
                                           >
@@ -2233,22 +2233,22 @@ export default function OcsMatrixPage() {
                                                               {cell.faculty_code || "UNASSIGNED"}
                                                             </span>
                                                             {cell.substitute_faculty_code ? (
-                                                              <span className="text-[9px] font-sans font-bold text-[#010440] bg-[#99A637]/25 px-1 rounded shrink-0">
+                                                              <span className="text-[10px] font-sans font-bold text-[#010440] bg-[#99A637]/25 px-1 rounded shrink-0">
                                                                 → {cell.substitute_faculty_code}
                                                               </span>
                                                             ) : needsSub ? (
-                                                              <span className="text-[9px] font-sans font-bold text-rose-700 uppercase shrink-0">
+                                                              <span className="text-[10px] font-sans font-bold text-rose-700 uppercase shrink-0">
                                                                 · LEAVE
                                                               </span>
                                                             ) : isChanged ? (
-                                                              <span className="text-[9px] font-sans font-bold text-amber-800 uppercase shrink-0">
+                                                              <span className="text-[10px] font-sans font-bold text-amber-800 uppercase shrink-0">
                                                                 · {cell.status === "DRAFT" ? "Draft" : "Edited"}
                                                               </span>
                                                             ) : null}
                                                           </div>
                                                           {(needsSub || isCoveredLeave) && (
                                                             <div
-                                                              className={`text-[9px] font-bold uppercase truncate mt-0.5 ${
+                                                              className={`text-[10px] font-bold uppercase truncate mt-0.5 ${
                                                                 needsSub ? "text-rose-700" : "text-emerald-800"
                                                               }`}
                                                             >
@@ -2454,11 +2454,11 @@ export default function OcsMatrixPage() {
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] uppercase text-[#010440]">
                         <tr>
-                          <th className="px-3 py-2 whitespace-nowrap">Time</th>
-                          <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                          <th className="px-3 py-2 whitespace-nowrap">Type</th>
-                          <th className="px-3 py-2 whitespace-nowrap">Location &amp; Floor</th>
-                          <th className="px-3 py-2 whitespace-nowrap">Duty / Batch / Subject</th>
+                          <th scope="col" className="px-3 py-2 whitespace-nowrap">Time</th>
+                          <th scope="col" className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                          <th scope="col" className="px-3 py-2 whitespace-nowrap">Type</th>
+                          <th scope="col" className="px-3 py-2 whitespace-nowrap">Location &amp; Floor</th>
+                          <th scope="col" className="px-3 py-2 whitespace-nowrap">Duty / Batch / Subject</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200/70">
@@ -2522,12 +2522,12 @@ export default function OcsMatrixPage() {
                 <span className="whitespace-nowrap">
                   <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong> slots
                 </span>
-                <span className="text-[#CCD3D9]">/</span>
+                <span className="text-slate-500">/</span>
                 <span className="whitespace-nowrap">
                   <strong className="text-[#010440]">{visibleColumns.length}</strong> of{" "}
                   {matrix?.columns.length || 0} rooms
                 </span>
-                <span className="text-[#CCD3D9]">/</span>
+                <span className="text-slate-500">/</span>
                 <span className="whitespace-nowrap">
                   <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong> windows
                 </span>
@@ -2641,7 +2641,7 @@ export default function OcsMatrixPage() {
               <table className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 z-20 bg-[#F6F8FA] text-[#010440]">
                   <tr>
-                    <th className="sticky left-0 z-30 bg-[#F6F8FA] border-b border-r border-[#CCD3D9]/65 px-3 py-2.5 text-left font-mono text-[10.5px] font-semibold text-slate-600 w-[112px] min-w-[112px]">
+                    <th scope="col" className="sticky left-0 z-30 bg-[#F6F8FA] border-b border-r border-[#CCD3D9]/65 px-3 py-2.5 text-left font-mono text-[11px] font-semibold text-slate-600 w-[112px] min-w-[112px]">
                       <div className="flex items-center justify-between gap-1.5">
                         <span>TIME</span>
                         <button
@@ -2664,7 +2664,7 @@ export default function OcsMatrixPage() {
                     {visibleColumns.map((col) => {
                       const count = roomSlotCounts.get(col.room_id) || 0;
                       return (
-                        <th
+                        <th scope="col"
                           key={`${col.building_id}-${col.room_id}`}
                           className={`border-b border-r border-[#CCD3D9]/60 px-3 py-2.5 text-left min-w-[172px] ${
                             col.has_unpublished_changes ? "bg-amber-50/85" : "bg-[#F6F8FA]"
@@ -2702,7 +2702,7 @@ export default function OcsMatrixPage() {
                           </div>
                           {col.break_slots && col.break_slots.length > 0 && (
                             <div
-                              className="mt-0.5 text-[9.5px] font-mono text-amber-800 truncate"
+                              className="mt-0.5 text-[10px] font-mono text-amber-800 truncate"
                               title={col.break_slots
                                 .map((b) => `${b.label}: ${b.window}`)
                                 .join(" · ")}
@@ -2777,7 +2777,7 @@ export default function OcsMatrixPage() {
                       >
                         <div>{timeKey}</div>
                         {isLiveRow && (
-                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-[#010440] text-[#99A637] text-[9px] font-bold uppercase tracking-wide">
+                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-[#010440] text-[#99A637] text-[10px] font-bold uppercase tracking-wide">
                             Live Now
                           </span>
                         )}
@@ -2907,21 +2907,21 @@ export default function OcsMatrixPage() {
                                             slot.task_type}
                                         </span>
                                         {needsSub ? (
-                                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-rose-700 shrink-0">
+                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-700 shrink-0">
                                             <AlertTriangle className="w-2.5 h-2.5" />
                                             LEAVE · SUB
                                           </span>
                                         ) : isCoveredLeave ? (
-                                          <span className="font-mono font-bold text-[9px] text-emerald-800 shrink-0">
+                                          <span className="font-mono font-bold text-[10px] text-emerald-800 shrink-0">
                                             COVERED
                                           </span>
                                         ) : clash ? (
-                                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-rose-700 shrink-0">
+                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-700 shrink-0">
                                             <AlertTriangle className="w-2.5 h-2.5" />
                                             CLASH
                                           </span>
                                         ) : isChanged ? (
-                                          <span className="font-mono font-bold text-[9px] text-amber-900 shrink-0">
+                                          <span className="font-mono font-bold text-[10px] text-amber-900 shrink-0">
                                             {slot.status === "DRAFT" ? "DRAFT" : "EDITED"}
                                           </span>
                                         ) : null}
@@ -3860,23 +3860,23 @@ export default function OcsMatrixPage() {
             <div className="p-2.5 space-y-1.5 text-[11px]">
               <div className="grid grid-cols-2 gap-1.5">
                 <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
-                  <span className="text-slate-600 block text-[9px] uppercase">Division</span>
+                  <span className="text-slate-600 block text-[10px] uppercase">Division</span>
                   <strong className="text-[#010440]">
                     {c.ocs_division_name || c.ocs_division_code || "—"}
                   </strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
-                  <span className="text-slate-600 block text-[9px] uppercase">Room Type</span>
+                  <span className="text-slate-600 block text-[10px] uppercase">Room Type</span>
                   <strong className="text-[#010440]">
                     {roomTypeNameByCode.get(c.room_type) || c.room_type}
                   </strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
-                  <span className="text-slate-600 block text-[9px] uppercase">Primary Batch</span>
+                  <span className="text-slate-600 block text-[10px] uppercase">Primary Batch</span>
                   <strong className="text-[#010440]">{c.primary_batch || "—"}</strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
-                  <span className="text-slate-600 block text-[9px] uppercase">Class Label</span>
+                  <span className="text-slate-600 block text-[10px] uppercase">Class Label</span>
                   <strong className="text-[#010440]">{c.primary_class || "—"}</strong>
                 </div>
               </div>

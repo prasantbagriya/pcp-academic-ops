@@ -223,7 +223,13 @@ export default function QaManagerPage() {
 
   useEffect(() => {
     if (!user) return;
-    void loadMeta();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadMeta();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [user, loadMeta]);
 
   useEffect(() => {
@@ -236,7 +242,13 @@ export default function QaManagerPage() {
 
   useEffect(() => {
     if (!user || activeTab !== "faculty_summary") return;
-    void loadReport();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadReport();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [user, activeTab, loadReport]);
 
   const selectedTask = useMemo(
@@ -598,7 +610,7 @@ export default function QaManagerPage() {
   return (
     <AppShell
       user={user}
-      title="Q & A Manager — Question Paper Desk"
+      title="Q & A Manager"
       subtitle={
         canManagePapers || canDispatchNotices
           ? "Review teacher submissions, approve & finalize papers, return revisions, and manage linked Academic Head notices"
@@ -899,17 +911,17 @@ export default function QaManagerPage() {
               <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                   <tr>
-                    <th className="px-3 py-2.5">Faculty</th>
-                    <th className="px-3 py-2.5">Wing</th>
-                    <th className="px-3 py-2.5 text-right">Assigned</th>
-                    <th className="px-3 py-2.5 text-right">Pending Q&amp;A</th>
-                    <th className="px-3 py-2.5 text-right">Changes Req.</th>
-                    <th className="px-3 py-2.5 text-right">Final Approved</th>
-                    <th className="px-3 py-2.5 text-right">Overdue</th>
-                    <th className="px-3 py-2.5 text-right">Late</th>
-                    <th className="px-3 py-2.5 text-right">Corrections</th>
-                    <th className="px-3 py-2.5 text-right">Notices</th>
-                    <th className="px-3 py-2.5 text-right">On-Time %</th>
+                    <th scope="col" className="px-3 py-2.5">Faculty</th>
+                    <th scope="col" className="px-3 py-2.5">Wing</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">Assigned</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">Pending Q&amp;A</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">Changes Req.</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">Final Approved</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">Overdue</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">Late</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">Corrections</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">Notices</th>
+                    <th scope="col" className="px-3 py-2.5 text-right">On-Time %</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/60">

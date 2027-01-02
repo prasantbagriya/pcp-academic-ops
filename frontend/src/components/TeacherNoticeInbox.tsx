@@ -260,7 +260,7 @@ export function TeacherNoticeInbox({
                   key={chip.id}
                   type="button"
                   onClick={() => setFilter(chip.id)}
-                  className={`px-2 py-1 sm:px-2.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 btn-tactile ${
+                  className={`px-2 py-1 sm:px-2.5 rounded-lg text-[11px] sm:text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 btn-tactile ${
                     filter === chip.id
                       ? "bg-[#3B4FBF]/[0.10] text-[#010440] border-[#3B4FBF]/35"
                       : chip.id === "action" && counts.action > 0

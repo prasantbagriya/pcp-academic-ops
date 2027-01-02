@@ -149,7 +149,7 @@ function BioItem({
           {icon}
           <span>{label}</span>
           {isPrivate && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200/70 text-[9px] font-semibold uppercase text-slate-700 leading-none">
+            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200/70 text-[10px] font-semibold uppercase text-slate-700 leading-none">
               <Lock className="w-2.5 h-2.5" />
               Private
             </span>

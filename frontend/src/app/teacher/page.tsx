@@ -2093,14 +2093,14 @@ export default function TeacherPortalPage() {
                     <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                       <tr>
-                        <th className="px-2.5 py-2 whitespace-nowrap">Time</th>
-                        <th className="px-2.5 py-2">Location</th>
-                        <th className="px-2.5 py-2">Task &amp; Batch</th>
-                        <th className="px-2.5 py-2 text-center whitespace-nowrap">Day (1–7)</th>
-                        <th className="px-2.5 py-2">Floor Status</th>
-                        <th className="px-2.5 py-2">EOD Summary</th>
-                        <th className="px-2.5 py-2">Resolution</th>
-                        <th className="px-2.5 py-2 text-right whitespace-nowrap">Actions</th>
+                        <th scope="col" className="px-2.5 py-2 whitespace-nowrap">Time</th>
+                        <th scope="col" className="px-2.5 py-2">Location</th>
+                        <th scope="col" className="px-2.5 py-2">Task &amp; Batch</th>
+                        <th scope="col" className="px-2.5 py-2 text-center whitespace-nowrap">Day (1–7)</th>
+                        <th scope="col" className="px-2.5 py-2">Floor Status</th>
+                        <th scope="col" className="px-2.5 py-2">EOD Summary</th>
+                        <th scope="col" className="px-2.5 py-2">Resolution</th>
+                        <th scope="col" className="px-2.5 py-2 text-right whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -2859,11 +2859,11 @@ export default function TeacherPortalPage() {
                   <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed border-collapse text-xs tabular-nums">
                     <thead>
                       <tr className="bg-[#3B4FBF] text-white">
-                        <th className="sticky left-0 z-10 bg-[#010440] border-b border-r border-white/15 px-2.5 py-2 text-left tabular-nums w-[90px]">
+                        <th scope="col" className="sticky left-0 z-10 bg-[#010440] border-b border-r border-white/15 px-2.5 py-2 text-left tabular-nums w-[90px]">
                           TIME
                         </th>
                         {weeklyGrid.days.map((day) => (
-                          <th
+                          <th scope="col"
                             key={day.date}
                             className={`border-b border-r border-white/15 px-2 py-2 text-left min-w-[96px] lg:min-w-0 ${
                               day.date === date ? "bg-[#010440]" : ""
@@ -2872,12 +2872,12 @@ export default function TeacherPortalPage() {
                             <div className="flex flex-wrap items-center gap-1">
                               <span className="font-bold">{day.day_heading || day.short_day}</span>
                               {day.is_tomorrow_final && (
-                                <span className="px-1 py-0.2 rounded bg-[#99A637] text-[#010440] text-[9px] font-bold leading-tight">
+                                <span className="px-1 py-0.2 rounded bg-[#99A637] text-[#010440] text-[10px] font-bold leading-tight">
                                   FINAL
                                 </span>
                               )}
                               {!day.is_tomorrow_final && day.is_tentative && (
-                                <span className="px-1 py-0.2 rounded bg-amber-200 text-amber-950 text-[9px] font-bold leading-tight">
+                                <span className="px-1 py-0.2 rounded bg-amber-200 text-amber-950 text-[10px] font-bold leading-tight">
                                   PLAN
                                 </span>
                               )}
@@ -3028,12 +3028,12 @@ export default function TeacherPortalPage() {
                 <table className="w-full min-w-[600px] md:min-w-0 text-xs text-left tabular-nums">
                   <thead className="bg-[#F6F8FA] text-slate-700 text-[11px] font-medium">
                     <tr>
-                      <th className="px-3 py-2 whitespace-nowrap">Date</th>
-                      <th className="px-3 py-2">Week Cycle</th>
-                      <th className="px-3 py-2">Tasks / Held</th>
-                      <th className="px-3 py-2">Sched / Cred</th>
-                      <th className="px-3 py-2">Resolution</th>
-                      <th className="px-3 py-2 whitespace-nowrap">Action</th>
+                      <th scope="col" className="px-3 py-2 whitespace-nowrap">Date</th>
+                      <th scope="col" className="px-3 py-2">Week Cycle</th>
+                      <th scope="col" className="px-3 py-2">Tasks / Held</th>
+                      <th scope="col" className="px-3 py-2">Sched / Cred</th>
+                      <th scope="col" className="px-3 py-2">Resolution</th>
+                      <th scope="col" className="px-3 py-2 whitespace-nowrap">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#CCD3D9]/50">

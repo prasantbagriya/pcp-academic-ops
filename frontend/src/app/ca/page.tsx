@@ -467,15 +467,15 @@ export default function CaAccountsPortalPage() {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[10px] uppercase whitespace-nowrap">
-                    <th className="px-3 py-2 font-bold">Staff Member</th>
-                    <th className="px-3 py-2 font-bold">Role / Wing</th>
-                    <th className="px-3 py-2 font-bold text-right">Carry In</th>
-                    <th className="px-3 py-2 font-bold text-right">Month Pts</th>
-                    <th className="px-3 py-2 font-bold text-right">Total Pts</th>
-                    <th className="px-3 py-2 font-bold text-right">CL</th>
-                    <th className="px-3 py-2 font-bold text-right">Carry Out</th>
-                    <th className="px-3 py-2 font-bold">Status</th>
-                    <th className="px-3 py-2 font-bold text-right">Actions</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Staff Member</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Role / Wing</th>
+                    <th scope="col" className="px-3 py-2 font-bold text-right">Carry In</th>
+                    <th scope="col" className="px-3 py-2 font-bold text-right">Month Pts</th>
+                    <th scope="col" className="px-3 py-2 font-bold text-right">Total Pts</th>
+                    <th scope="col" className="px-3 py-2 font-bold text-right">CL</th>
+                    <th scope="col" className="px-3 py-2 font-bold text-right">Carry Out</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Status</th>
+                    <th scope="col" className="px-3 py-2 font-bold text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -808,16 +808,16 @@ export default function CaAccountsPortalPage() {
             <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                 <tr>
-                  <th className="px-3 py-2">Faculty</th>
-                  <th className="px-3 py-2">Open</th>
-                  <th className="px-3 py-2">Month</th>
-                  <th className="px-3 py-2">Gross</th>
-                  <th className="px-3 py-2">CL Deducted</th>
-                  <th className="px-3 py-2">Next Carry</th>
-                  <th className="px-3 py-2">Notices</th>
-                  <th className="px-3 py-2">Reasons Summary</th>
-                  <th className="px-3 py-2">CA Status</th>
-                  <th className="px-3 py-2 text-right">Actions</th>
+                  <th scope="col" className="px-3 py-2">Faculty</th>
+                  <th scope="col" className="px-3 py-2">Open</th>
+                  <th scope="col" className="px-3 py-2">Month</th>
+                  <th scope="col" className="px-3 py-2">Gross</th>
+                  <th scope="col" className="px-3 py-2">CL Deducted</th>
+                  <th scope="col" className="px-3 py-2">Next Carry</th>
+                  <th scope="col" className="px-3 py-2">Notices</th>
+                  <th scope="col" className="px-3 py-2">Reasons Summary</th>
+                  <th scope="col" className="px-3 py-2">CA Status</th>
+                  <th scope="col" className="px-3 py-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -894,7 +894,7 @@ export default function CaAccountsPortalPage() {
                               {r.ca_status.replace(/_/g, " ")}
                             </span>
                             {r.ca_reviewed_by_name && (
-                              <div className="text-[9px] text-slate-600 mt-0.5">
+                              <div className="text-[10px] text-slate-600 mt-0.5">
                                 {r.ca_reviewed_by_name}
                               </div>
                             )}
@@ -984,15 +984,16 @@ export default function CaAccountsPortalPage() {
                                     No active official notice letters recorded for {r.faculty_code} in {r.billing_month}.
                                   </div>
                                 ) : (
+                                  <div className="overflow-x-auto ocs-scroll">
                                   <table className="w-full min-w-[600px] text-[11px] text-left tabular-nums">
                                     <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 font-semibold">
                                       <tr>
-                                        <th className="px-2.5 py-1.5">Ref. No.</th>
-                                        <th className="px-2.5 py-1.5">Date</th>
-                                        <th className="px-2.5 py-1.5">Notice Title</th>
-                                        <th className="px-2.5 py-1.5">Status</th>
-                                        <th className="px-2.5 py-1.5">Points</th>
-                                        <th className="px-2.5 py-1.5 text-right">PDF</th>
+                                        <th scope="col" className="px-2.5 py-1.5">Ref. No.</th>
+                                        <th scope="col" className="px-2.5 py-1.5">Date</th>
+                                        <th scope="col" className="px-2.5 py-1.5">Notice Title</th>
+                                        <th scope="col" className="px-2.5 py-1.5">Status</th>
+                                        <th scope="col" className="px-2.5 py-1.5">Points</th>
+                                        <th scope="col" className="px-2.5 py-1.5 text-right">PDF</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
@@ -1037,6 +1038,7 @@ export default function CaAccountsPortalPage() {
                                       ))}
                                     </tbody>
                                   </table>
+                                  </div>
                                 )}
                               </div>
 
@@ -1044,12 +1046,12 @@ export default function CaAccountsPortalPage() {
                                 <table className="w-full min-w-[600px] text-[11px] text-left tabular-nums">
                                   <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 font-semibold">
                                     <tr>
-                                      <th className="px-2.5 py-1.5">Date</th>
-                                      <th className="px-2.5 py-1.5">Rule / Source</th>
-                                      <th className="px-2.5 py-1.5">Exact Reason</th>
-                                      <th className="px-2.5 py-1.5">Qty × Pt</th>
-                                      <th className="px-2.5 py-1.5">Total</th>
-                                      <th className="px-2.5 py-1.5">Status</th>
+                                      <th scope="col" className="px-2.5 py-1.5">Date</th>
+                                      <th scope="col" className="px-2.5 py-1.5">Rule / Source</th>
+                                      <th scope="col" className="px-2.5 py-1.5">Exact Reason</th>
+                                      <th scope="col" className="px-2.5 py-1.5">Qty × Pt</th>
+                                      <th scope="col" className="px-2.5 py-1.5">Total</th>
+                                      <th scope="col" className="px-2.5 py-1.5">Status</th>
                                     </tr>
                                   </thead>
                                   <tbody className="divide-y divide-slate-100">

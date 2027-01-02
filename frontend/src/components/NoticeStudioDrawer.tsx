@@ -1499,7 +1499,7 @@ function NoticeStudioDrawerBody({
                         ? "Fetching from DB..."
                         : refMeta?.reference_no || `${activeRoleOption.prefix}-${tokenMap["{{campus_code}}"]}/1/`}
                   </span>
-                  <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 shrink-0">
+                  <span className="text-[10px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 shrink-0">
                     Locked
                   </span>
                 </div>
@@ -1905,7 +1905,7 @@ function NoticeStudioDrawerBody({
                     <thead>
                       <tr>
                         {tableData.columns.map((col, ci) => (
-                          <th key={ci} className="p-1 border border-slate-200 bg-white">
+                          <th scope="col" key={ci} className="p-1 border border-slate-200 bg-white">
                             <input
                               type="text"
                               value={col}
@@ -1919,7 +1919,7 @@ function NoticeStudioDrawerBody({
                             />
                           </th>
                         ))}
-                        <th className="p-1 border border-slate-200 bg-white w-8" />
+                        <th scope="col" className="p-1 border border-slate-200 bg-white w-8" />
                       </tr>
                     </thead>
                     <tbody>
@@ -2084,7 +2084,7 @@ function NoticeStudioDrawerBody({
                     PCP
                   </span>
                   <span className="w-9 h-[1px] bg-[#3B4FBF] my-1" />
-                  <span className="text-[8px] font-bold tracking-[0.2em] text-[#99A637] leading-none">
+                  <span className="text-[10px] font-bold tracking-[0.2em] text-[#99A637] leading-none">
                     SIKAR
                   </span>
                 </div>
@@ -2172,7 +2172,7 @@ function NoticeStudioDrawerBody({
                     <thead>
                       <tr className="bg-[#010440] text-white">
                         {previewTable.columns.map((col, idx) => (
-                          <th key={idx} className="px-2 py-1 text-left border border-[#010440]">
+                          <th scope="col" key={idx} className="px-2 py-1 text-left border border-[#010440]">
                             {col}
                           </th>
                         ))}
@@ -2238,7 +2238,7 @@ function NoticeStudioDrawerBody({
                     {previewAhPhone ? ` · Contact No: ${previewAhPhone}` : ""}
                   </span>
                 </div>
-                <div className="text-[9.5px] text-slate-600">
+                <div className="text-[10px] text-slate-600">
                   PCP Official Record ({tokenMap["{{campus_name}}"]}) ·{" "}
                   {previewContact || `${tokenMap["{{wing_website}}"]} · ${tokenMap["{{wing_email}}"]}`}
                 </div>

@@ -398,14 +398,14 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
             <table className="w-full min-w-[700px] text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[11px] text-[#010440]">
                 <tr>
-                  <th className="px-3 py-2">Staff</th>
-                  <th className="px-3 py-2">Role</th>
-                  <th className="px-3 py-2 text-right">Open</th>
-                  <th className="px-3 py-2 text-right">Month</th>
-                  <th className="px-3 py-2 text-right">Gross</th>
-                  <th className="px-3 py-2 text-right">CL Deducted</th>
-                  <th className="px-3 py-2 text-right">Next Carry</th>
-                  <th className="px-3 py-2 text-right">PDF</th>
+                  <th scope="col" className="px-3 py-2">Staff</th>
+                  <th scope="col" className="px-3 py-2">Role</th>
+                  <th scope="col" className="px-3 py-2 text-right">Open</th>
+                  <th scope="col" className="px-3 py-2 text-right">Month</th>
+                  <th scope="col" className="px-3 py-2 text-right">Gross</th>
+                  <th scope="col" className="px-3 py-2 text-right">CL Deducted</th>
+                  <th scope="col" className="px-3 py-2 text-right">Next Carry</th>
+                  <th scope="col" className="px-3 py-2 text-right">PDF</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70">
@@ -478,13 +478,13 @@ export function StaffPenaltyPanel({ billingMonth }: { billingMonth: string }) {
             <table className="w-full min-w-[760px] text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[11px] text-[#010440]">
                 <tr>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">Staff &amp; Role</th>
-                  <th className="px-3 py-2">Rule</th>
-                  <th className="px-3 py-2">Reason</th>
-                  <th className="px-3 py-2 text-right">Pts</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2 text-right">Action</th>
+                  <th scope="col" className="px-3 py-2">Date</th>
+                  <th scope="col" className="px-3 py-2">Staff &amp; Role</th>
+                  <th scope="col" className="px-3 py-2">Rule</th>
+                  <th scope="col" className="px-3 py-2">Reason</th>
+                  <th scope="col" className="px-3 py-2 text-right">Pts</th>
+                  <th scope="col" className="px-3 py-2">Status</th>
+                  <th scope="col" className="px-3 py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70">

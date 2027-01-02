@@ -1018,11 +1018,11 @@ export default function SettingsPage() {
                     <table className="w-full text-xs text-left tabular-nums">
                       <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                         <tr>
-                          <th className="px-3 py-2">Label</th>
-                          <th className="px-3 py-2">Time Range</th>
-                          <th className="px-3 py-2">Duration</th>
-                          <th className="px-3 py-2">Effective Window</th>
-                          <th className="px-3 py-2 text-right">Actions</th>
+                          <th scope="col" className="px-3 py-2">Label</th>
+                          <th scope="col" className="px-3 py-2">Time Range</th>
+                          <th scope="col" className="px-3 py-2">Duration</th>
+                          <th scope="col" className="px-3 py-2">Effective Window</th>
+                          <th scope="col" className="px-3 py-2 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1181,11 +1181,11 @@ export default function SettingsPage() {
                         <table className="w-full text-[11px] text-left tabular-nums">
                           <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
                             <tr>
-                              <th className="px-2.5 py-1.5">Old Time</th>
-                              <th className="px-2.5 py-1.5">New Time</th>
-                              <th className="px-2.5 py-1.5">Effective From</th>
-                              <th className="px-2.5 py-1.5">Updated Rows</th>
-                              <th className="px-2.5 py-1.5">Reason / By</th>
+                              <th scope="col" className="px-2.5 py-1.5">Old Time</th>
+                              <th scope="col" className="px-2.5 py-1.5">New Time</th>
+                              <th scope="col" className="px-2.5 py-1.5">Effective From</th>
+                              <th scope="col" className="px-2.5 py-1.5">Updated Rows</th>
+                              <th scope="col" className="px-2.5 py-1.5">Reason / By</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -1761,14 +1761,14 @@ export default function SettingsPage() {
                       <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
                         <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                           <tr>
-                            <th className="px-3 py-2">Code</th>
-                            <th className="px-3 py-2">Rule Name</th>
-                            <th className="px-3 py-2">Category</th>
-                            <th className="px-3 py-2">Type</th>
-                            <th className="px-3 py-2">Minutes Range (Min – Max)</th>
-                            <th className="px-3 py-2">Points</th>
-                            <th className="px-3 py-2">Status</th>
-                            <th className="px-3 py-2 text-right">Action</th>
+                            <th scope="col" className="px-3 py-2">Code</th>
+                            <th scope="col" className="px-3 py-2">Rule Name</th>
+                            <th scope="col" className="px-3 py-2">Category</th>
+                            <th scope="col" className="px-3 py-2">Type</th>
+                            <th scope="col" className="px-3 py-2">Minutes Range (Min – Max)</th>
+                            <th scope="col" className="px-3 py-2">Points</th>
+                            <th scope="col" className="px-3 py-2">Status</th>
+                            <th scope="col" className="px-3 py-2 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -2219,11 +2219,11 @@ export default function SettingsPage() {
                           <table className="w-full min-w-[600px] text-[11px] text-left bg-white border border-slate-200">
                             <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440]">
                               <tr>
-                                <th className="px-2.5 py-1.5">Code</th>
-                                <th className="px-2.5 py-1.5">Role</th>
-                                <th className="px-2.5 py-1.5">Rule Name</th>
-                                <th className="px-2.5 py-1.5 text-right">Points</th>
-                                <th className="px-2.5 py-1.5 text-right">Action</th>
+                                <th scope="col" className="px-2.5 py-1.5">Code</th>
+                                <th scope="col" className="px-2.5 py-1.5">Role</th>
+                                <th scope="col" className="px-2.5 py-1.5">Rule Name</th>
+                                <th scope="col" className="px-2.5 py-1.5 text-right">Points</th>
+                                <th scope="col" className="px-2.5 py-1.5 text-right">Action</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
