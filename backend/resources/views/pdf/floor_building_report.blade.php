@@ -317,7 +317,13 @@
                         <td>{{ $row['building_code'] }} · {{ $row['room_no'] }} ({{ $row['floor_label'] }})</td>
                         <td>{{ $row['batch_display'] }}</td>
                         <td>{{ $row['logged_by_name'] }}</td>
-                        <td>{{ $row['exit_pending'] ? 'EXIT PENDING' : $row['status'] }} ({{ $row['actual_in_time'] ?? '--:--' }} -> {{ $row['actual_out_time'] ?? '--:--' }})</td>
+                        <td>
+                            @if($row['status'] === 'NAHI_HUA')
+                                <span class="badge-amber">NOT ATTENDED</span>
+                            @else
+                                {{ $row['exit_pending'] ? 'EXIT PENDING' : $row['status'] }} ({{ $row['actual_in_time'] ?? '--:--' }} -> {{ $row['actual_out_time'] ?? '--:--' }})
+                            @endif
+                        </td>
                         <td>
                             @if(($row['teacher_arrived_on_time'] ?? false) && ($row['late_room_join_minutes'] ?? 0) > 0)
                                 +{{ $row['late_room_join_minutes'] }}m wait ({{ $row['delay_reason'] ?? 'Room wait' }})

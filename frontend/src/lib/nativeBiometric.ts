@@ -1,5 +1,6 @@
 const MOBILE_BIO_LOCK_KEY = "pcp_mobile_bio_lock_enabled";
 const MOBILE_BIO_LOCK_USER_KEY = "pcp_mobile_bio_lock_user_id";
+const MOBILE_BIO_UNLOCKED_USER_KEY = "pcp_mobile_bio_unlocked_user_id";
 
 interface NativeBiometricPlugin {
   isAvailable(opts?: { useFallback?: boolean }): Promise<{
@@ -142,4 +143,32 @@ export function clearMobileBiometricLock(): void {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(MOBILE_BIO_LOCK_KEY);
   window.localStorage.removeItem(MOBILE_BIO_LOCK_USER_KEY);
+  clearMobileBiometricUnlockedForSession();
+}
+
+export function isMobileBiometricUnlockedForSession(userId: number): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(MOBILE_BIO_UNLOCKED_USER_KEY) === String(userId);
+  } catch {
+    return false;
+  }
+}
+
+export function markMobileBiometricUnlockedForSession(userId: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(MOBILE_BIO_UNLOCKED_USER_KEY, String(userId));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearMobileBiometricUnlockedForSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(MOBILE_BIO_UNLOCKED_USER_KEY);
+  } catch {
+    // ignore storage errors
+  }
 }

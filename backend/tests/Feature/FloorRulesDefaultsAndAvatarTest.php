@@ -323,4 +323,58 @@ final class FloorRulesDefaultsAndAvatarTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.avatar_url', null);
     }
+
+    public function test_not_held_requires_no_times_clears_sent_times_and_renders_not_attended_in_teacher_report(): void
+    {
+        $task = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-09',
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'NEET Morning',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 9, 8, 10, 0, 'Asia/Kolkata'));
+        Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+
+        // Even if times or arrival flags are sent, NAHI_HUA forces them null/false & 0 credit
+        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/log", [
+            'status' => 'NAHI_HUA',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:05',
+            'actual_out_time' => '09:20',
+            'teacher_arrived_on_time' => true,
+            'remark' => 'Teacher did not conduct class',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'NAHI_HUA')
+            ->assertJsonPath('data.actual_in_time', null)
+            ->assertJsonPath('data.actual_out_time', null)
+            ->assertJsonPath('data.teacher_arrived_on_time', false)
+            ->assertJsonPath('data.late_room_join_minutes', 0)
+            ->assertJsonPath('data.credit_minutes', 0)
+            ->assertJsonPath('data.is_locked', true);
+
+        // Verify real TeacherReportPdfService + Blade render shows NOT ATTENDED (badge-warn, NO In/Out line, NOT raw NAHI_HUA)
+        $reportData = app(\App\Services\TeacherReportPdfService::class)->buildReportData(
+            $this->faculty->fresh(),
+            '2026-12-09',
+            '2026-12-09',
+            '2026-12-09',
+            true
+        );
+        $html = view('pdf.teacher_report', $reportData)->render();
+
+        $this->assertStringContainsString('NOT ATTENDED', $html);
+        $this->assertStringContainsString('badge-warn', $html);
+        $this->assertStringNotContainsString('badge-ok">NAHI_HUA', $html);
+        $this->assertStringNotContainsString('In: — /', $html);
+    }
 }

@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  Download,
   ExternalLink,
   FilePlus2,
   FileText,
@@ -32,7 +31,6 @@ import { SideDrawer } from "@/components/SideDrawer";
 import {
   ApiError,
   apiRequest,
-  downloadQuestionPaperCsv,
   getSafeHttpUrl,
 } from "@/lib/api";
 import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
@@ -582,21 +580,6 @@ export default function QaManagerPage() {
     setStudioOpen(true);
   }
 
-  async function handleExportCsv() {
-    try {
-      await downloadQuestionPaperCsv({
-        dateFrom: reportFrom,
-        dateTo: reportTo,
-        campusId: campusFilter ? Number(campusFilter) : undefined,
-      });
-    } catch (err) {
-      setBanner({
-        type: "err",
-        text: err instanceof Error ? err.message : "CSV export failed.",
-      });
-    }
-  }
-
   if (loading || !user) {
     return <LoadingState label="Loading Q & A Paper Desk..." />;
   }
@@ -615,28 +598,6 @@ export default function QaManagerPage() {
         canManagePapers || canDispatchNotices
           ? "Review teacher submissions, approve & finalize papers, return revisions, and manage linked Academic Head notices"
           : "Review teacher-submitted papers, approve & finalize, return revisions, and flag errors for Academic Head"
-      }
-      headerActions={
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void handleExportCsv()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-          {canManagePapers && (
-            <button
-              type="button"
-              onClick={openAssignDrawer}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-bold whitespace-nowrap btn-tactile"
-            >
-              <FilePlus2 className="w-3.5 h-3.5" />
-              Assign Paper
-            </button>
-          )}
-        </div>
       }
     >
       <div className="w-full space-y-4">

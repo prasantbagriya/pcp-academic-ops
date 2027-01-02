@@ -1250,7 +1250,7 @@ final class ReportBuilderService
         $labels = [
             'HELD' => 'Held',
             'PENDING' => 'Arrival Pending',
-            'NAHI_HUA' => 'Not Held',
+            'NAHI_HUA' => 'Not Attended',
             'CHHUTTI' => 'On Leave',
             'CANCELLED' => 'Cancelled',
         ];

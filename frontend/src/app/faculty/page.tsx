@@ -1750,7 +1750,7 @@ export default function FacultyDprPage() {
                             mLog?.status === "CHHUTTI"
                               ? "On Leave"
                               : mLog?.status === "NAHI_HUA"
-                                ? "Not Held"
+                                ? "Not Attended"
                                 : mLog?.status
                                   ? mLog.status.replace(/_/g, " ")
                                   : "Pending";
@@ -1861,7 +1861,7 @@ export default function FacultyDprPage() {
                                   >
                                     Floor: {floorLabel}
                                   </span>
-                                  {mLog?.actual_in_time && (
+                                  {mLog?.actual_in_time && mLog?.status !== "NAHI_HUA" && (
                                     <span className="font-mono text-slate-700">
                                       {mLog.actual_in_time.slice(0, 5)}–{mLog.actual_out_time ? mLog.actual_out_time.slice(0, 5) : "…"}
                                     </span>
@@ -2260,7 +2260,7 @@ export default function FacultyDprPage() {
                                 mLog?.status === "CHHUTTI"
                                   ? "On Leave"
                                   : mLog?.status === "NAHI_HUA"
-                                    ? "Not Held"
+                                    ? "Not Attended"
                                     : mLog?.status
                                       ? mLog.status.replace(/_/g, " ")
                                       : "Pending";
@@ -2325,10 +2325,12 @@ export default function FacultyDprPage() {
                                     </span>
                                     {mLog && (
                                       <>
-                                        <div className="font-mono text-[10px] text-slate-700">
-                                          In: {mLog.actual_in_time ? mLog.actual_in_time.slice(0, 5) : "—"} · Out:{" "}
-                                          {mLog.actual_out_time ? mLog.actual_out_time.slice(0, 5) : "Pending"}
-                                        </div>
+                                        {mLog.status !== "NAHI_HUA" && (
+                                          <div className="font-mono text-[10px] text-slate-700">
+                                            In: {mLog.actual_in_time ? mLog.actual_in_time.slice(0, 5) : "—"} · Out:{" "}
+                                            {mLog.actual_out_time ? mLog.actual_out_time.slice(0, 5) : "Pending"}
+                                          </div>
+                                        )}
                                         <div className="text-[10px] text-slate-600">
                                           Credit: {formatDurationMinutes(mLog.credit_minutes)}
                                         </div>

@@ -2107,7 +2107,7 @@ export function ReportsWorkspace({
                                       }`}
                                     >
                                       {r.log_status === "NAHI_HUA"
-                                        ? "NOT HELD"
+                                        ? "NOT ATTENDED"
                                         : r.log_status === "CHHUTTI"
                                         ? "ON LEAVE"
                                         : r.log_status}

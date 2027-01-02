@@ -228,10 +228,15 @@
                         @if (in_array($task->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true))
                             <span class="badge badge-ok">{{ $task->task_type === 'ROOM_BREAK' ? 'Room Break' : 'Lunch Break' }}</span>
                         @elseif ($task->monitoringLog)
-                            <span class="badge badge-ok">{{ $task->monitoringLog->status->value }}</span>
-                            ({{ ($task->monitoringLog->credit_faculty_id !== null && (int) $task->monitoringLog->credit_faculty_id !== $faculty->id) ? 0 : $task->monitoringLog->credit_minutes }}m)<br />
-                            In: {{ $task->monitoringLog->effectiveTeacherInTime((string) $task->start_time) ?? '—' }} /
-                            Out: {{ $task->monitoringLog->actual_out_time ? substr((string) $task->monitoringLog->actual_out_time, 0, 5) : '—' }}
+                            @php($mStatus = $task->monitoringLog->status->value)
+                            @php($mLabel = match ($mStatus) { 'NAHI_HUA' => 'NOT ATTENDED', 'CHHUTTI' => 'ON LEAVE', 'CANCELLED' => 'CANCELLED', default => $mStatus })
+                            @php($mBadgeClass = $mStatus === 'HELD' ? 'badge-ok' : 'badge-warn')
+                            <span class="badge {{ $mBadgeClass }}">{{ $mLabel }}</span>
+                            ({{ ($task->monitoringLog->credit_faculty_id !== null && (int) $task->monitoringLog->credit_faculty_id !== $faculty->id) ? 0 : $task->monitoringLog->credit_minutes }}m)
+                            @if (!in_array($mStatus, ['NAHI_HUA', 'CHHUTTI', 'CANCELLED'], true))
+                                <br />In: {{ $task->monitoringLog->effectiveTeacherInTime((string) $task->start_time) ?? '—' }} /
+                                Out: {{ $task->monitoringLog->actual_out_time ? substr((string) $task->monitoringLog->actual_out_time, 0, 5) : '—' }}
+                            @endif
                         @else
                             <span class="badge">{{ $task->status->value === 'DRAFT' ? 'Unpublished' : 'Pending Floor Log' }}</span>
                         @endif
@@ -294,7 +299,9 @@
                         <td>{{ $pt->campus?->code }} {{ $pt->room?->room_no ? '· '.$pt->room->room_no : '' }} — {{ $pt->batch_display ?: \App\Models\TaskTypeOption::labelFor($pt->task_type) }}</td>
                         <td>
                             @if ($pt->monitoringLog)
-                                {{ $pt->monitoringLog->status->value }} ({{ $pt->monitoringLog->credit_minutes }}m)
+                                @php($pStatus = $pt->monitoringLog->status->value)
+                                @php($pLabel = match ($pStatus) { 'NAHI_HUA' => 'NOT ATTENDED', 'CHHUTTI' => 'ON LEAVE', 'CANCELLED' => 'CANCELLED', default => $pStatus })
+                                <span class="badge {{ $pStatus === 'HELD' ? 'badge-ok' : 'badge-warn' }}">{{ $pLabel }}</span> ({{ $pt->monitoringLog->credit_minutes }}m)
                             @else
                                 Pending
                             @endif

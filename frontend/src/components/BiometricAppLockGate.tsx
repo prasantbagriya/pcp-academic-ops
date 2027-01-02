@@ -5,15 +5,14 @@ import { Fingerprint, LogOut, ShieldCheck } from "lucide-react";
 import { apiRequest, clearAuthSession, getStoredUser } from "@/lib/api";
 import {
   checkNativeBiometricAvailability,
-  getCapacitorAppPlugin,
   getNativeBiometricPlugin,
   isMobileBiometricLockEnabled,
+  isMobileBiometricUnlockedForSession,
+  markMobileBiometricUnlockedForSession,
   promptNativeBiometricUnlock,
   setMobileBiometricLockEnabled,
-  type CapacitorListenerHandle,
 } from "@/lib/nativeBiometric";
 
-const RELOCK_BACKGROUND_MS = 15_000;
 const OFFER_BIO_LOCK_KEY = "pcp_offer_bio_lock";
 
 export function BiometricAppLockGate({ children }: { children: React.ReactNode }) {
@@ -24,7 +23,6 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
   const [offerPrompt, setOfferPrompt] = useState<{ userId: number; label: string } | null>(null);
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
-  const backgroundedAtRef = useRef<number | null>(null);
   const promptingRef = useRef(false);
   const promptedOnceRef = useRef(false);
 
@@ -36,7 +34,10 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
     try {
       const ok = await promptNativeBiometricUnlock("Confirm your identity to open PCP Academic Ops");
       if (ok) {
-        backgroundedAtRef.current = null;
+        const currentUser = getStoredUser();
+        if (currentUser) {
+          markMobileBiometricUnlockedForSession(currentUser.id);
+        }
         setLocked(false);
       } else {
         setError("Biometric unlock is unavailable on this device.");
@@ -44,7 +45,6 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
     } catch {
       setError("Verification cancelled or failed. Tap Unlock to try again.");
     } finally {
-      backgroundedAtRef.current = null;
       promptingRef.current = false;
       setUnlocking(false);
     }
@@ -74,18 +74,25 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
     const plugin = getNativeBiometricPlugin();
     if (!plugin) return;
 
+    let cancelled = false;
+
     const shouldLockNow = (): boolean => {
       if (typeof window === "undefined") return false;
       if (window.location.pathname.startsWith("/login")) return false;
       const user = getStoredUser();
       if (!user) return false;
-      return isMobileBiometricLockEnabled(user.id);
+      if (!isMobileBiometricLockEnabled(user.id)) return false;
+      // Only prompt once per login/app session — never re-lock on page/tab switches.
+      return !isMobileBiometricUnlockedForSession(user.id);
     };
 
     if (shouldLockNow() && !promptedOnceRef.current) {
       promptedOnceRef.current = true;
-      setLocked(true);
-      void attemptUnlock();
+      void Promise.resolve().then(() => {
+        if (cancelled) return;
+        setLocked(true);
+        void attemptUnlock();
+      });
     } else if (
       typeof window !== "undefined" &&
       !window.location.pathname.startsWith("/login")
@@ -114,82 +121,8 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
       }
     }
 
-    const handleBackground = () => {
-      if (promptingRef.current) return;
-      backgroundedAtRef.current = Date.now();
-    };
-
-    const handleForeground = () => {
-      if (promptingRef.current) {
-        backgroundedAtRef.current = null;
-        return;
-      }
-      const hiddenAt = backgroundedAtRef.current;
-      backgroundedAtRef.current = null;
-      if (hiddenAt && Date.now() - hiddenAt >= RELOCK_BACKGROUND_MS && shouldLockNow()) {
-        setLocked(true);
-        void attemptUnlock();
-      }
-    };
-
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        handleBackground();
-      } else {
-        handleForeground();
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVisibility);
-
-    let cancelled = false;
-    let removeCapListener: (() => void) | null = null;
-    try {
-      const capApp = getCapacitorAppPlugin();
-      if (typeof capApp?.addListener === "function") {
-        // Capacitor's injected window.Capacitor.Plugins.App.addListener returns
-        // { remove } synchronously (unlike the Promise-wrapped @capacitor/app import).
-        const attachCleanup = (handle: CapacitorListenerHandle | null | undefined) => {
-          if (!handle || typeof handle.remove !== "function") return;
-          const cleanup = () => {
-            try {
-              void Promise.resolve(handle.remove()).catch(() => {});
-            } catch {
-              // ignore bridge teardown errors
-            }
-          };
-          if (cancelled) {
-            cleanup();
-          } else {
-            removeCapListener = cleanup;
-          }
-        };
-        const handleOrPromise = capApp.addListener("appStateChange", (state) => {
-          if (!state?.isActive) {
-            handleBackground();
-          } else {
-            handleForeground();
-          }
-        });
-        if (
-          handleOrPromise &&
-          typeof (handleOrPromise as Promise<CapacitorListenerHandle>).then === "function"
-        ) {
-          void (handleOrPromise as Promise<CapacitorListenerHandle>)
-            .then(attachCleanup)
-            .catch(() => {});
-        } else {
-          attachCleanup(handleOrPromise as CapacitorListenerHandle);
-        }
-      }
-    } catch {
-      // Never let a native bridge listener error crash the root layout
-    }
-
     return () => {
       cancelled = true;
-      document.removeEventListener("visibilitychange", onVisibility);
-      removeCapListener?.();
     };
   }, [attemptUnlock]);
 
@@ -213,6 +146,8 @@ export function BiometricAppLockGate({ children }: { children: React.ReactNode }
       );
       if (ok) {
         setMobileBiometricLockEnabled(true, offerPrompt.userId);
+        // Mark current login session unlocked so navigating to other pages/tabs won't re-prompt.
+        markMobileBiometricUnlockedForSession(offerPrompt.userId);
         dismissOffer();
       } else {
         setOfferError("Biometric unlock is unavailable on this device.");

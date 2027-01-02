@@ -33,7 +33,10 @@ import {
 } from "@/lib/firebaseClient";
 import { executeCaptchaToken, loadCaptchaScript } from "@/lib/recaptcha";
 import { defaultRouteForUser } from "@/lib/useAuthGuard";
-import { isCapacitorNativeApp } from "@/lib/nativeBiometric";
+import {
+  isCapacitorNativeApp,
+  markMobileBiometricUnlockedForSession,
+} from "@/lib/nativeBiometric";
 import {
   authenticateWithPasskey,
   isWebAuthnCancelError,
@@ -278,6 +281,7 @@ export default function LoginPage() {
       }
 
       if (res.data.user) {
+        markMobileBiometricUnlockedForSession(res.data.user.id);
         if (isNativeApp) {
           try {
             window.sessionStorage.setItem("pcp_offer_bio_lock", "1");
@@ -335,6 +339,7 @@ export default function LoginPage() {
         setError("Passkey sign-in failed. Please sign in with your password.");
         return;
       }
+      markMobileBiometricUnlockedForSession(data.user.id);
       setAuthSession(data.user);
       navigateClientHref(defaultRouteForUser(data.user), router);
     } catch (err) {
@@ -372,6 +377,7 @@ export default function LoginPage() {
           remember_me: rememberMe,
         }),
       });
+      markMobileBiometricUnlockedForSession(res.data.user.id);
       if (isNativeApp) {
         try {
           window.sessionStorage.setItem("pcp_offer_bio_lock", "1");

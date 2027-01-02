@@ -191,6 +191,12 @@ export function clearAuthSession(): void {
   window.localStorage.removeItem(USER_STORAGE_KEY);
   window.localStorage.removeItem("pcp_mobile_bio_lock_enabled");
   window.localStorage.removeItem("pcp_mobile_bio_lock_user_id");
+  try {
+    window.sessionStorage.removeItem("pcp_mobile_bio_unlocked_user_id");
+    window.sessionStorage.removeItem("pcp_offer_bio_lock");
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string, revokeMs = 1500): void {

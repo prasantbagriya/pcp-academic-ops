@@ -846,14 +846,19 @@ export default function FloorQueuePage() {
           method: "POST",
           body: JSON.stringify({
             status,
-            hui_activity: huiActivity,
-            actual_in_time: inTime || null,
-            actual_out_time: outTime || null,
-            substitute_faculty_id: substituteId ? Number(substituteId) : null,
+            hui_activity: status === "NAHI_HUA" ? "AS_SCHEDULED" : huiActivity,
+            actual_in_time: status === "NAHI_HUA" ? null : (inTime || null),
+            actual_out_time: status === "NAHI_HUA" ? null : (outTime || null),
+            substitute_faculty_id: status === "NAHI_HUA" ? null : (substituteId ? Number(substituteId) : null),
             remark: remark || null,
-            teacher_arrived_on_time: teacherArrivedOnTime,
-            teacher_arrived_at: teacherArrivedOnTime ? (teacherArrivedAt || null) : null,
-            delay_reason: delayReason.trim() || null,
+            teacher_arrived_on_time: status === "NAHI_HUA" ? false : teacherArrivedOnTime,
+            teacher_arrived_at:
+              status === "NAHI_HUA"
+                ? null
+                : teacherArrivedOnTime
+                ? (teacherArrivedAt || null)
+                : null,
+            delay_reason: status === "NAHI_HUA" ? null : (delayReason.trim() || null),
             ...(isFloorEscalateMode || isWindowFixMode
               ? { floor_miss_reason: floorMissReason.trim() || null }
               : {}),
@@ -1634,6 +1639,8 @@ export default function FloorQueuePage() {
                                 )}
                                 {t.exit_pending
                                   ? `Exit Pending · In ${t.monitoring_log.actual_in_time || "—"}`
+                                  : t.monitoring_log.status === "NAHI_HUA"
+                                  ? "Not Attended (0m)"
                                   : `${t.monitoring_log.status} · ${t.monitoring_log.actual_in_time || "—"}–${t.monitoring_log.actual_out_time || "—"}`}
                               </span>
                             ) : (
@@ -1772,6 +1779,8 @@ export default function FloorQueuePage() {
                                   >
                                     {t.exit_pending
                                       ? `Exit Pending · In ${t.monitoring_log.actual_in_time || "—"}`
+                                      : t.monitoring_log.status === "NAHI_HUA"
+                                      ? "Not Attended (0m)"
                                       : `${t.monitoring_log.status} · ${t.monitoring_log.actual_in_time || "—"}–${t.monitoring_log.actual_out_time || "—"} (${
                                           t.monitoring_log.segment_credits && t.monitoring_log.segment_credits.length > 0
                                             ? t.monitoring_log.segment_credits
@@ -1878,6 +1887,8 @@ export default function FloorQueuePage() {
                           >
                             {t.exit_pending
                               ? `Exit Pending · ${t.monitoring_log.actual_in_time || "—"}`
+                              : t.monitoring_log.status === "NAHI_HUA"
+                              ? "Not Attended (0m)"
                               : `${t.monitoring_log.status} · ${
                                   t.monitoring_log.segment_credits && t.monitoring_log.segment_credits.length > 0
                                     ? t.monitoring_log.segment_credits
@@ -2283,7 +2294,21 @@ export default function FloorQueuePage() {
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setStatus(opt.id)}
+                    onClick={() => {
+                      setStatus(opt.id);
+                      if (opt.id === "NAHI_HUA") {
+                        setInTime("");
+                        setOutTime("");
+                        setTeacherArrivedOnTime(false);
+                        setTeacherArrivedAt("");
+                        setDelayReason("");
+                      } else if (!inTime && selectedTask) {
+                        setInTime(selectedTask.monitoring_log?.actual_in_time || selectedTask.start_time);
+                        if (selectedTask.exit_pending || selectedTask.has_ended) {
+                          setOutTime(selectedTask.monitoring_log?.actual_out_time || selectedTask.end_time);
+                        }
+                      }
+                    }}
                     className={`py-2 px-3 rounded-lg text-xs font-semibold border btn-tactile ${
                       status === opt.id
                         ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
@@ -2296,6 +2321,12 @@ export default function FloorQueuePage() {
               </div>
             </div>
 
+            {status === "NAHI_HUA" ? (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900">
+                <strong>Not Held selected:</strong> Arrival / Exit time entry is not required. This class will be recorded as <strong>Not Attended (0m)</strong> in the teacher&apos;s report.
+              </div>
+            ) : (
+              <>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#010440] mb-1">
@@ -2366,6 +2397,8 @@ export default function FloorQueuePage() {
                 />
               </div>
             </div>
+              </>
+            )}
 
             {status === "HELD" && (() => {
               const roomJoinDelayMins =

@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api";
 import {
   checkNativeBiometricAvailability,
   isMobileBiometricLockEnabled,
+  markMobileBiometricUnlockedForSession,
   promptNativeBiometricUnlock,
   setMobileBiometricLockEnabled,
 } from "@/lib/nativeBiometric";
@@ -166,6 +167,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
         );
         if (verified) {
           setMobileBiometricLockEnabled(true, user.id);
+          markMobileBiometricUnlockedForSession(user.id);
           setNativeBioEnabled(true);
           setMsg({
             type: "ok",
@@ -225,7 +227,7 @@ export function PasskeySecurityCard({ user }: { user: AuthUser }) {
               </div>
               <div className="text-[11px] text-slate-600 mt-0.5">
                 {nativeBioAvailable
-                  ? "Require fingerprint, face unlock, or device PIN when reopening this app."
+                  ? "Require fingerprint, face unlock, or device PIN once per login session (won't re-ask while switching pages or tabs)."
                   : "Set up fingerprint, face unlock, or a screen lock in your phone settings first."}
               </div>
             </div>

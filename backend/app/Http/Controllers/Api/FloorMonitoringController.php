@@ -951,8 +951,9 @@ final class FloorMonitoringController extends Controller
             }
         }
 
-        $inTime = isset($data['actual_in_time']) ? $data['actual_in_time'].':00' : null;
-        $outTime = isset($data['actual_out_time']) ? $data['actual_out_time'].':00' : null;
+        $isNotHeld = $status === MonitoringStatus::NAHI_HUA;
+        $inTime = $isNotHeld ? null : (isset($data['actual_in_time']) ? $data['actual_in_time'].':00' : null);
+        $outTime = $isNotHeld ? null : (isset($data['actual_out_time']) ? $data['actual_out_time'].':00' : null);
 
         if ($existingNeedsExit && $isFloorManagerOnly) {
             $existingIn = $existing->actual_in_time ? substr((string) $existing->actual_in_time, 0, 8) : null;
@@ -967,7 +968,9 @@ final class FloorMonitoringController extends Controller
             }
         }
 
-        if ($existingNeedsExit && $isFloorManagerOnly) {
+        if ($isNotHeld) {
+            $teacherArrivedOnTime = false;
+        } elseif ($existingNeedsExit && $isFloorManagerOnly) {
             $teacherArrivedOnTime = (bool) $existing->teacher_arrived_on_time;
         } else {
             $teacherArrivedOnTime = array_key_exists('teacher_arrived_on_time', $data)
@@ -986,13 +989,15 @@ final class FloorMonitoringController extends Controller
                 ], true));
             $effectiveLateBaselineHis = is_array($firstActiveSeg) ? $firstActiveSeg['start_time'] : null;
         }
-        $lateRoomJoinMinutes = (! $isShiftExtension && $effectiveLateBaselineHis !== null && $inTime !== null && $inTime > $effectiveLateBaselineHis)
+        $lateRoomJoinMinutes = (! $isNotHeld && ! $isShiftExtension && $effectiveLateBaselineHis !== null && $inTime !== null && $inTime > $effectiveLateBaselineHis)
             ? max(0, $this->clashService->toMinutes($inTime) - $this->clashService->toMinutes($effectiveLateBaselineHis))
             : 0;
 
-        $delayReason = trim((string) (array_key_exists('delay_reason', $data)
-            ? ($data['delay_reason'] ?? '')
-            : ($task->waiting_reason ?? $existing?->delay_reason ?? '')));
+        $delayReason = $isNotHeld
+            ? ''
+            : trim((string) (array_key_exists('delay_reason', $data)
+                ? ($data['delay_reason'] ?? '')
+                : ($task->waiting_reason ?? $existing?->delay_reason ?? '')));
         if (
             $status === MonitoringStatus::HELD
             && $teacherArrivedOnTime
@@ -1252,8 +1257,8 @@ final class FloorMonitoringController extends Controller
                         'proposed_payload' => [
                             'status' => $status->value,
                             'hui_activity' => $activity->value,
-                            'actual_in_time' => $data['actual_in_time'] ?? null,
-                            'actual_out_time' => $data['actual_out_time'] ?? null,
+                            'actual_in_time' => $inTime !== null ? substr($inTime, 0, 5) : null,
+                            'actual_out_time' => $outTime !== null ? substr($outTime, 0, 5) : null,
                         ],
                         'status' => $escStatus,
                         'resolved_by_user_id' => $canFixOrOverride ? $user->id : null,
@@ -1318,13 +1323,19 @@ final class FloorMonitoringController extends Controller
 
         $oldStatus = $existing ? $existing->status->value : 'Pending';
         $oldCredit = $existing ? "{$existing->credit_minutes} min" : '0 min';
+        $displayStatus = match ($status) {
+            MonitoringStatus::NAHI_HUA => 'Not Attended (Not Held)',
+            MonitoringStatus::CHHUTTI => 'On Leave',
+            MonitoringStatus::CANCELLED => 'Cancelled',
+            default => "{$status->value} ({$activity->value})",
+        };
         $actualInForTeacher = $freshLog?->effectiveTeacherInTime((string) $task->start_time) ?? ($inTime ? substr($inTime, 0, 5) : '—');
         $actualOut = $outTime ? substr($outTime, 0, 5) : '—';
         $floorChanges = [
-            ['field' => 'Monitoring Status', 'old' => $oldStatus, 'new' => "{$status->value} ({$activity->value})"],
+            ['field' => 'Monitoring Status', 'old' => $oldStatus, 'new' => $displayStatus],
             ['field' => 'Duty Credit', 'old' => $oldCredit, 'new' => "{$creditMinutes} min"],
         ];
-        if ($inTime !== null || $outTime !== null) {
+        if (! $isNotHeld && ($inTime !== null || $outTime !== null)) {
             $floorChanges[] = ['field' => 'Actual Timing', 'old' => '—', 'new' => "{$actualInForTeacher}–{$actualOut}"];
         }
         if ($freshLog?->substituteFaculty !== null) {
@@ -1336,7 +1347,9 @@ final class FloorMonitoringController extends Controller
 
         $slotTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
         $roomLabel = trim(($task->campus?->code ?? '').' '.($task->room?->room_no ?? ''));
-        $reason = "Floor Monitoring {$status->value} (Directly Applied) for {$slotTime} ({$roomLabel})";
+        $reason = $isNotHeld
+            ? "Marked Not Attended (Not Held) by Floor Monitoring for {$slotTime} ({$roomLabel})"
+            : "Floor Monitoring {$status->value} (Directly Applied) for {$slotTime} ({$roomLabel})";
 
         $this->notificationService->notifyChange(
             faculty: $task->faculty,
